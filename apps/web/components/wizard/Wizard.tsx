@@ -1,7 +1,7 @@
 'use client';
 import { type ProjectDocument } from '@blokum/schema';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, errorText, isApiError, upload } from '../../lib/api-browser';
+import { api, errorText, isApiError, uploadMedia } from '../../lib/api-browser';
 import { type MediaItem, mediaUrl } from '../../lib/editor/media';
 import { OCCASIONS, type Occasion, applyPhoto, applyTexts, editableTexts, fillScratch } from '../../lib/wizard/wizard';
 import './wizard.css';
@@ -102,9 +102,7 @@ export function Wizard() {
 
   const sendPhoto = (file: File) =>
     run(async () => {
-      const form = new FormData();
-      form.append('file', file);
-      setPhoto(await upload<MediaItem>('/media', form));
+      setPhoto(await uploadMedia<MediaItem>(file, file.name));
     });
 
   const saveContent = () =>

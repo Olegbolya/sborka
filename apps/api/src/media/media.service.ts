@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { and, eq, isNull, sql, sum } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
@@ -33,13 +34,16 @@ export interface MediaListItem extends UploadedMediaDto {
 }
 
 export interface MediaUsage {
-  kind: 'theme' | 'template' | 'library_item';
+  /** ADR-133: a project (its draft or the published version) and an own element are usages too. */
+  kind: 'theme' | 'template' | 'library_item' | 'project' | 'element';
   id: string;
   name: string;
 }
 
 @Injectable()
-export class MediaService {
+export class MediaService implements OnModuleInit, OnModuleDestroy {
+  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(MEDIA_QUEUE) private readonly queue: IMediaQueue,
@@ -90,66 +94,148 @@ export class MediaService {
     return this.storage.getPath(`tmp/${ownerId}/session_${sessionId}`);
   }
 
-  /** P4.1: Start a chunked upload session. Returns sessionId. */
+  /** P4.1 · ADR-133: the largest single file the plan accepts, whatever its kind (the kind is known only when the file is complete). */
+  private static largestFile(limits: { maxImageBytes: number; maxGifBytes: number; maxVideoBytes: number }): number {
+    return Math.max(limits.maxImageBytes, limits.maxGifBytes, limits.maxVideoBytes, LOTTIE_MAX_BYTES);
+  }
+
+  /** The temporary uploads of a user that are still open: their declared sizes (they hold room in the quota until done). */
+  private async openSessions(ownerId: string): Promise<Array<{ id: string; totalBytes: number; createdAt: number }>> {
+    const dir = path.dirname(this.uploadPath(ownerId, 'probe0'));
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const out: Array<{ id: string; totalBytes: number; createdAt: number }> = [];
+    for (const name of names) {
+      const m = /^session_([A-Za-z0-9_-]{6,64})\.json$/.exec(name);
+      if (!m) continue;
+      const meta = JSON.parse(await readFile(path.join(dir, name), 'utf8').catch(() => '{}')) as { totalBytes?: number; createdAt?: number };
+      if (typeof meta.totalBytes === 'number' && typeof meta.createdAt === 'number') out.push({ id: m[1]!, totalBytes: meta.totalBytes, createdAt: meta.createdAt });
+    }
+    return out;
+  }
+
+  private async sessionMeta(ownerId: string, sessionId: string): Promise<{ totalBytes: number; createdAt: number }> {
+    const raw = await readFile(`${this.uploadPath(ownerId, sessionId)}.json`, 'utf8').catch(() => {
+      throw makeError('NOT_FOUND', 'Сессия загрузки не найдена или истекла');
+    });
+    const meta = JSON.parse(raw) as { totalBytes?: unknown; createdAt?: unknown };
+    if (typeof meta.totalBytes !== 'number' || typeof meta.createdAt !== 'number') throw makeError('NOT_FOUND', 'Сессия загрузки не найдена или истекла');
+    return { totalBytes: meta.totalBytes, createdAt: meta.createdAt };
+  }
+
+  private async dropSession(ownerId: string, sessionId: string): Promise<void> {
+    const file = this.uploadPath(ownerId, sessionId);
+    await rm(file, { force: true });
+    await rm(`${file}.json`, { force: true });
+  }
+
+  /**
+   * P4.1 · ADR-133 · start of an upload in parts (large files; nginx takes up to 25 MB per request). The declared size is checked
+   * against the plan (the largest file of any kind) and the quota together with the other open uploads of the person; at most
+   * three uploads are open at once; an upload left for a day is removed.
+   */
   async startSession(ownerId: string, totalBytes: number): Promise<string> {
     await this.flags?.require('UPLOADS_ENABLED', 'Загрузка файлов временно отключена.');
-    // Validate against the maximum FREE-tier file limit (video 30 MB is biggest).
-    if (totalBytes > 30 * 1024 * 1024) {
-      throw makeError('FILE_TOO_LARGE', 'Файл больше 30 МБ — такой файл загрузить нельзя');
+    const limits = await this.entitlements.limitsOf(ownerId);
+    const largest = MediaService.largestFile(limits);
+    if (totalBytes > largest) {
+      throw makeError('FILE_TOO_LARGE', `Файл больше допустимого на вашем тарифе: ${Math.ceil(totalBytes / 1024 / 1024)} МБ, можно до ${Math.floor(largest / 1024 / 1024)} МБ`);
     }
-    await this.checkQuota(ownerId, totalBytes);
+    await this.purgeStaleUploads(Date.now(), ownerId);
+    const open = await this.openSessions(ownerId);
+    if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
+    await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0));
     const sessionId = createId();
     const sessionPath = this.uploadPath(ownerId, sessionId);
     await mkdir(path.dirname(sessionPath), { recursive: true });
     await writeFile(sessionPath, Buffer.alloc(0));
+    await writeFile(`${sessionPath}.json`, JSON.stringify({ totalBytes, createdAt: Date.now() }));
     return sessionId;
   }
 
-  /** P4.1: Append a chunk to an existing upload session. */
+  /** P4.1: append a chunk; more than was declared is refused and the upload is dropped. */
   async appendChunk(ownerId: string, sessionId: string, chunk: Buffer): Promise<{ received: number }> {
     const sessionPath = this.uploadPath(ownerId, sessionId);
-    await stat(sessionPath).catch(() => {
+    const meta = await this.sessionMeta(ownerId, sessionId);
+    const now = await stat(sessionPath).catch(() => {
       throw makeError('NOT_FOUND', 'Сессия загрузки не найдена или истекла');
     });
+    if (now.size + chunk.length > meta.totalBytes) {
+      await this.dropSession(ownerId, sessionId);
+      throw makeError('UPLOAD_TOO_LARGE', 'Прислано больше, чем было заявлено. Начните загрузку заново.');
+    }
     await appendFile(sessionPath, chunk);
-    const s = await stat(sessionPath);
-    return { received: s.size };
+    return { received: now.size + chunk.length };
   }
 
-  /** P4.1: Finalise a chunked upload — validate, create record, enqueue job. */
+  /** P4.1: finalise an upload in parts — the size must be the declared one; the file is checked by its head, never read whole. */
   async completeSession(ownerId: string, sessionId: string): Promise<UploadedMediaDto> {
     const sessionPath = this.uploadPath(ownerId, sessionId);
-    const buffer = await readFile(sessionPath).catch(() => {
+    const meta = await this.sessionMeta(ownerId, sessionId);
+    const size = (await stat(sessionPath).catch(() => {
       throw makeError('NOT_FOUND', 'Сессия загрузки не найдена или истекла');
-    });
-
-    const result = await checkSignature(buffer).catch((e: unknown) => {
+    })).size;
+    if (size !== meta.totalBytes) throw makeError('UPLOAD_INCOMPLETE', `Файл загружен не полностью: ${size} из ${meta.totalBytes} байт.`);
+    // The type is found by the head of the file; a Lottie JSON (≤ 5 МБ by TS-25) is read whole, nothing else is.
+    const head = await readHead(sessionPath, 64 * 1024);
+    const probe = head.subarray(0, 512).toString('utf8').trimStart().startsWith('{') && size <= LOTTIE_MAX_BYTES ? await readFile(sessionPath) : head;
+    const result = await checkSignature(probe).catch((e: unknown) => {
       if (e instanceof SignatureError) throw makeError(e.code, e.message);
       throw e;
     });
     const { kind, mime } = result;
 
     const limits = await this.entitlements.limitsOf(ownerId);
-    try { checkFileSize(kind, buffer.length, limits); } catch (e) {
+    try { checkFileSize(kind, size, limits); } catch (e) {
+      await this.dropSession(ownerId, sessionId);
       if (e instanceof QuotaError) throw makeError(e.code, e.message); throw e;
     }
-    const used = await this.checkQuota(ownerId, buffer.length);
+    const used = await this.checkQuota(ownerId, size);
 
     const mediaId = createId();
     const destPath = this.storage.getPath(`${ownerId}/${mediaId}`);
+    const sha256 = await sha256OfFile(sessionPath);
     await this.storage.move(sessionPath, destPath);
+    await rm(`${sessionPath}.json`, { force: true });
 
-    const sha256 = computeSha256(buffer);
     const [row] = await this.db
       .insert(schema.media)
-      .values({ id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: buffer.length, sha256, variants: {} })
+      .values({ id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: size, sha256, variants: {} })
       .returning();
     if (!row) throw new Error('Запись медиафайла не создана');
 
     await this.queue.add(MEDIA_PROCESS_JOB, { mediaId, ownerId, filePath: destPath, mime, kind, maxVideoHeight: limits.maxVideoHeight, maxVideoSeconds: limits.maxVideoSeconds });
-    await this.tellStorage(ownerId, used, buffer.length, limits.storageBytes);
+    await this.tellStorage(ownerId, used, size, limits.storageBytes);
 
     return rowToDto(row);
+  }
+
+  /**
+   * ADR-133 · uploads in parts left unfinished for a day are removed (the file and its note). `ownerId` limits it to one person;
+   * without it every person's temporary folder is swept (the hourly timer). Returns how many were removed.
+   */
+  async purgeStaleUploads(now = Date.now(), ownerId?: string): Promise<number> {
+    const root = this.storage.getPath('tmp');
+    const owners = ownerId ? [ownerId] : await readdir(root).catch(() => [] as string[]);
+    let removed = 0;
+    for (const owner of owners) {
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(owner)) continue;
+      for (const s of await this.openSessions(owner)) {
+        if (now - s.createdAt < STALE_UPLOAD_MS) continue;
+        await this.dropSession(owner, s.id);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  onModuleInit(): void {
+    if (process.env.NODE_ENV !== 'production') return;
+    this.sweepTimer = setInterval(() => void this.purgeStaleUploads().catch(() => undefined), 3_600_000);
+    this.sweepTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
   }
 
   /** P4.4/D-08: List user's media files with cursor pagination. */
@@ -201,7 +287,7 @@ export class MediaService {
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
     if (!row) throw makeError('NOT_FOUND', 'Медиафайл не найден');
 
-    const usages = await this.findUsages(mediaId);
+    const usages = await this.findUsages(mediaId, ownerId);
     if (usages.length > 0 && !confirm) {
       return { deleted: false, usages };
     }
@@ -219,7 +305,7 @@ export class MediaService {
     return { deleted: true, usages: [] };
   }
 
-  private async findUsages(mediaId: string): Promise<MediaUsage[]> {
+  private async findUsages(mediaId: string, ownerId: string): Promise<MediaUsage[]> {
     const usages: MediaUsage[] = [];
 
     const themes = await this.db
@@ -239,6 +325,22 @@ export class MediaService {
       .from(schema.libraryItems)
       .where(and(eq(schema.libraryItems.mediaId, mediaId), eq(schema.libraryItems.active, true)));
     for (const t of lib) usages.push({ kind: 'library_item', id: t.id, name: t.title });
+
+    // ADR-133 · the draft or the published version of a project refers to the file anywhere in its document (a block, a fill, a meme,
+    // a transition, the preview picture): an id is 16 safe characters, so the quoted id in the JSON is the reference.
+    const quoted = `%"${mediaId}"%`;
+    const projects = await this.db
+      .selectDistinct({ id: schema.projects.id, title: schema.projects.title })
+      .from(schema.projects)
+      .innerJoin(schema.projectVersions, sql`${schema.projectVersions.id} in (${schema.projects.draftVersionId}, ${schema.projects.publishedVersionId})`)
+      .where(and(eq(schema.projects.ownerId, ownerId), isNull(schema.projects.deletedAt), sql`${schema.projectVersions.document}::text like ${quoted}`));
+    for (const p of projects) usages.push({ kind: 'project', id: p.id, name: p.title });
+
+    const elements = await this.db
+      .select({ id: schema.savedElements.id, name: schema.savedElements.name })
+      .from(schema.savedElements)
+      .where(and(eq(schema.savedElements.ownerId, ownerId), isNull(schema.savedElements.deletedAt), sql`(${schema.savedElements.coverMediaId} = ${mediaId} or ${schema.savedElements.fragment}::text like ${quoted})`));
+    for (const e of elements) usages.push({ kind: 'element', id: e.id, name: e.name });
 
     return usages;
   }
@@ -289,6 +391,31 @@ function rowToDto(row: typeof schema.media.$inferSelect): UploadedMediaDto {
 
 function rowToListDto(row: typeof schema.media.$inferSelect): MediaListItem {
   return { ...rowToDto(row), variants: row.variants ?? {} };
+}
+
+/** TS-25: a Lottie file is at most 5 МБ (the same limit as in `entitlements.ts`). */
+const LOTTIE_MAX_BYTES = 5 * 1024 * 1024;
+const MAX_OPEN_UPLOADS = 3;
+const STALE_UPLOAD_MS = 24 * 3_600_000;
+
+/** The first `bytes` of a file. */
+async function readHead(file: string, bytes: number): Promise<Buffer> {
+  const handle = await open(file, 'r');
+  try {
+    const buf = Buffer.alloc(bytes);
+    const { bytesRead } = await handle.read(buf, 0, bytes, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** SHA-256 of a file read as a stream (a large video is never held in memory). */
+function sha256OfFile(file: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(file).on('data', (c) => hash.update(c)).on('end', () => resolve(hash.digest('hex'))).on('error', reject);
+  });
 }
 
 function computeSha256(buffer: Buffer): string {

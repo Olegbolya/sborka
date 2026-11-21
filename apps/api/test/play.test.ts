@@ -4,7 +4,7 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
@@ -269,6 +269,9 @@ describe('PL-01…PL-05 · публикация и открытие плеера
     });
     await pub(t, `/play/${p.slug}/media/${up.body.id as string}`).expect(404);
     await call(t, cookie, 'post', `/projects/${p.id}/publish`).expect(200);
+    // Not processed yet (no worker in this test): not served (ADR-133). The worker marks it READY — then it is.
+    await pub(t, `/play/${p.slug}/media/${up.body.id as string}`).expect(404);
+    await db.db.update(schema.media).set({ status: 'READY' }).where(inArray(schema.media.id, [up.body.id as string, other.body.id as string]));
     const file = await pub(t, `/play/${p.slug}/media/${up.body.id as string}`).expect(200);
     expect(file.headers['content-type']).toBe('image/png');
     expect(file.headers['x-content-type-options']).toBe('nosniff');
@@ -293,6 +296,10 @@ describe('PL-01…PL-05 · публикация и открытие плеера
     await db.db.update(schema.media).set({ status: 'PROCESSING' }).where(eq(schema.media.id, mediaId));
     const viewProcessing = (await pub(t, `/play/${p.slug}`).expect(200)).body;
     expect(viewProcessing.media[mediaId]).toMatchObject({ stub: 'processing' });
+    // ADR-133: the file itself is not given before it is processed — a direct link does not go round the placeholder.
+    await pub(t, `/play/${p.slug}/media/${mediaId}`).expect(404);
+    await db.db.update(schema.media).set({ status: 'UPLOADED' }).where(eq(schema.media.id, mediaId));
+    await pub(t, `/play/${p.slug}/media/${mediaId}`).expect(404);
 
     // Manually force the media to BLOCKED status (simulates a moderator or NSFW block).
     await db.db.update(schema.media).set({ status: 'BLOCKED' }).where(eq(schema.media.id, mediaId));
@@ -303,6 +310,7 @@ describe('PL-01…PL-05 · публикация и открытие плеера
     await db.db.update(schema.media).set({ status: 'READY' }).where(eq(schema.media.id, mediaId));
     const viewReady = (await pub(t, `/play/${p.slug}`).expect(200)).body;
     expect(viewReady.media[mediaId]?.stub).toBeUndefined();
+    await pub(t, `/play/${p.slug}/media/${mediaId}`).expect(200);
   });
 
   it('PL-02 · код QR ведёт на текущий адрес сборки, считает переход и переживает смену slug', async () => {

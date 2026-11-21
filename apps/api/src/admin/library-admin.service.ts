@@ -1,12 +1,24 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import AdmZip from 'adm-zip';
 import { type Db, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
-import { DB } from '../tokens.js';
+import { API_CONFIG, DB, MEDIA_QUEUE } from '../tokens.js';
+import { type ApiConfig } from '../config.js';
+import { LocalStorageService } from '../media/storage.js';
+import { MEDIA_PROCESS_JOB, type IMediaQueue } from '../media/media-jobs.js';
+import { checkSignature, type MediaKind, SignatureError } from '../media/signatures.js';
 import { AuditLogService } from '../auth/audit-log.service.js';
 import { NotificationsService } from './notifications.service.js';
 import { fail } from './errors.js';
+
+/** ADR-133 · limits of one import: files, unpacked total, one file. */
+const IMPORT_MAX_ENTRIES = 500;
+const IMPORT_MAX_TOTAL = 300 * 1024 * 1024;
+const IMPORT_MAX_FILE = 20 * 1024 * 1024;
 
 const LICENSES = ['OWN', 'OFL', 'CC0', 'MIT', 'APACHE', 'CC_BY', 'LICENSED'] as const;
 const KINDS = ['STICKERS', 'REACTIONS', 'BACKGROUNDS', 'SOUNDS', 'FONTS', 'ANIMATIONS'] as const;
@@ -35,7 +47,13 @@ export class LibraryAdminService {
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditLogService,
     private readonly notify: NotificationsService,
-  ) {}
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
+    @Optional() @Inject(MEDIA_QUEUE) private readonly queue?: IMediaQueue,
+  ) {
+    this.storage = new LocalStorageService(config.mediaDir);
+  }
+
+  private readonly storage: LocalStorageService;
 
   // ── Collections ──────────────────────────────────────────────────────────
 
@@ -125,6 +143,12 @@ export class LibraryAdminService {
   async importZip(zipBuffer: Buffer, adminId: string): Promise<{ imported: number; errors: string[] }> {
     const zip = new AdmZip(zipBuffer);
     const entries = zip.getEntries();
+    // ADR-133 · a ZIP bomb is stopped by the sizes the archive declares, before anything is unpacked.
+    if (entries.length > IMPORT_MAX_ENTRIES) throw fail(422, 'ZIP_TOO_MANY', `В архиве больше ${IMPORT_MAX_ENTRIES} файлов.`);
+    const declared = entries.reduce((n, e) => n + (e.header.size ?? 0), 0);
+    if (declared > IMPORT_MAX_TOTAL) throw fail(422, 'ZIP_TOO_LARGE', `Распакованный архив больше ${IMPORT_MAX_TOTAL / 1024 / 1024} МБ.`);
+    const tooBig = entries.find((e) => !e.isDirectory && e.header.size > IMPORT_MAX_FILE);
+    if (tooBig) throw fail(422, 'ZIP_FILE_TOO_LARGE', `Файл ${tooBig.entryName} больше ${IMPORT_MAX_FILE / 1024 / 1024} МБ.`);
 
     // Find CSV manifest
     const csvEntry = entries.find((e) => e.name.toLowerCase().endsWith('.csv') && !e.name.startsWith('__MACOSX'));
@@ -183,18 +207,32 @@ export class LibraryAdminService {
         const fileBuf = fileMap.get(filename);
         if (!fileBuf) { errors.push(`Строка ${i + 1}: файл ${filename} не найден в ZIP`); continue; }
 
-        // Сохраняем как медиафайл-заглушку для последующей обработки воркером
+        // ADR-133 · the file is checked by its content, saved and handed to the worker like any upload (antivirus, EXIF, variants);
+        // the participant sees it only once it is READY.
+        if (fileBuf.length > IMPORT_MAX_FILE) { errors.push(`Строка ${i + 1}: файл ${filename} больше ${IMPORT_MAX_FILE / 1024 / 1024} МБ`); continue; }
+        let detected: { kind: MediaKind; mime: string };
+        try {
+          detected = await checkSignature(fileBuf);
+        } catch (e) {
+          errors.push(`Строка ${i + 1}: ${e instanceof SignatureError ? e.message : 'файл не распознан'}`);
+          continue;
+        }
         const mediaId = createId();
+        const key = `${adminId}/${mediaId}`;
+        const filePath = this.storage.getPath(key);
+        await mkdir(path.dirname(filePath), { recursive: true });
+        await writeFile(filePath, fileBuf);
         await this.db.insert(schema.media).values({
           id: mediaId,
           ownerId: adminId,
-          kind: 'IMAGE',
+          kind: detected.kind,
           status: 'UPLOADED',
-          mime: 'application/octet-stream',
+          mime: detected.mime,
           bytes: fileBuf.length,
-          sha256: '',
+          sha256: createHash('sha256').update(fileBuf).digest('hex'),
           variants: {},
         });
+        await this.queue?.add(MEDIA_PROCESS_JOB, { mediaId, ownerId: adminId, filePath, mime: detected.mime, kind: detected.kind });
 
         await this.db.insert(schema.libraryItems).values({
           id: createId(),
@@ -209,7 +247,8 @@ export class LibraryAdminService {
           attribution: attribution || null,
           rightsConfirmedById: adminId,
           rightsConfirmedAt: new Date(),
-          active: false,
+          // The administrator confirmed the rights by importing; the file reaches participants only after processing (READY).
+          active: true,
         });
         imported += 1;
       } catch (e) {

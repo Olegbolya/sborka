@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
@@ -379,5 +379,40 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
     zip.addFile('test.png', Buffer.from('PNG'), '');
     await request(t.http()).post(`/${API_PREFIX}/admin/library/import`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
       .attach('file', zip.toBuffer(), { filename: 'import.zip', contentType: 'application/zip' }).expect(422);
+  });
+
+  it('LB-05 · ADR-133 · ZIP-импорт: файл распознаётся по содержимому, сохраняется на диск и уходит в обработку; единица включена', async () => {
+    if (skip()) return;
+    const cookie = await loginAsAdmin();
+    const admin = (await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', cookie).expect(200)).body as { id: string };
+    const col = (await request(t.http()).post(`/${API_PREFIX}/admin/library/collections`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ kind: 'STICKERS', title: 'Наклейки импорта' }).expect(201)).body as { id: string };
+    const AdmZip = (await import('adm-zip')).default;
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#e8572a' } }).png().toBuffer();
+    const zip = new AdmZip();
+    zip.addFile('zvezda.png', png);
+    zip.addFile('fake.png', Buffer.from('<html><script>alert(1)</script></html>'));
+    zip.addFile('opis.csv', Buffer.from(`filename,collection_id,title,license,author,source,attribution,tags\nzvezda.png,${col.id},Звезда,OWN,Владелец,своя работа,,праздник\nfake.png,${col.id},Подделка,OWN,Владелец,своя работа,,\n`));
+    const res = (await request(t.http()).post(`/${API_PREFIX}/admin/library/import`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', zip.toBuffer(), { filename: 'import.zip', contentType: 'application/zip' }).expect(200)).body as { imported: number; errors: string[] };
+    expect(res.imported).toBe(1);
+    expect(res.errors).toEqual([expect.stringContaining('Строка 3: HTML-файлы запрещены')]);
+    const [item] = await db.db.select().from(schema.libraryItems).where(eq(schema.libraryItems.title, 'Звезда'));
+    expect(item).toMatchObject({ active: true, collectionId: col.id });
+    const [m] = await db.db.select().from(schema.media).where(eq(schema.media.id, item!.mediaId!));
+    expect(m).toMatchObject({ kind: 'IMAGE', mime: 'image/png', status: 'UPLOADED', bytes: png.length, ownerId: admin.id });
+    expect(m!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(existsSync(path.join(testConfig.mediaDir, admin.id, m!.id))).toBe(true);
+  });
+
+  it('LB-05 · ADR-133 · ZIP-бомба (заявленный распакованный размер больше 300 МБ) отклоняется до распаковки', async () => {
+    if (skip()) return;
+    const cookie = await loginAsAdmin();
+    const AdmZip = (await import('adm-zip')).default;
+    const zip = new AdmZip();
+    // 21 МБ нулей сжимаются в несколько килобайт: один такой файл больше предела в 20 МБ.
+    zip.addFile('nuli.png', Buffer.alloc(21 * 1024 * 1024));
+    zip.addFile('opis.csv', Buffer.from('filename,collection_id,title,license,author,source\n'));
+    const res = await request(t.http()).post(`/${API_PREFIX}/admin/library/import`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', zip.toBuffer(), { filename: 'bomba.zip', contentType: 'application/zip' }).expect(422);
+    expect(res.body.error.code).toBe('ZIP_FILE_TOO_LARGE');
   });
 });

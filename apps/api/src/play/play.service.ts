@@ -407,7 +407,7 @@ export class PlayService {
         .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
         .where(and(eq(schema.libraryItems.id, mediaId), isNull(schema.media.deletedAt)));
       if (lib) {
-        if (!lib.active || !lib.ownerId || lib.status === 'BLOCKED' || lib.status === 'REJECTED') throw unavailable();
+        if (!lib.active || !lib.ownerId || lib.status !== 'READY') throw unavailable();
         return { path: this.storage.getPath(servedKey(lib.ownerId, lib.id, lib.variants)), mime: lib.mime };
       }
     }
@@ -431,7 +431,9 @@ export class PlayService {
       .select({ mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, p.ownerId), isNull(schema.media.deletedAt)));
-    if (!m || m.status === 'BLOCKED' || m.status === 'REJECTED') throw unavailable();
+    // TS-20, TS-21, TS-24 · ADR-133: only a processed file is served — before READY it is the original as uploaded (no antivirus yet,
+    // EXIF with places still inside); the player shows its placeholder until then.
+    if (!m || m.status !== 'READY') throw unavailable();
     return { path: this.storage.getPath(servedKey(p.ownerId, mediaId, m.variants)), mime: m.mime };
   }
 
@@ -449,7 +451,7 @@ export class PlayService {
       .select({ ownerId: schema.media.ownerId, mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), isNull(schema.media.deletedAt)));
-    if (!m || !m.ownerId || m.status === 'BLOCKED' || m.status === 'REJECTED') return null;
+    if (!m || !m.ownerId || m.status !== 'READY') return null;
     return { path: this.storage.getPath(servedKey(m.ownerId, mediaId, m.variants)), mime: m.mime };
   }
 

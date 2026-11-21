@@ -1,5 +1,5 @@
 import { type ThemeTokens } from '@blokum/schema';
-import { api, upload } from '../api-browser';
+import { api, uploadMedia } from '../api-browser';
 
 export interface ThemeSummary {
   id: string;
@@ -32,8 +32,6 @@ export const themeFromMedia = (mediaId: string, name: string): Promise<ThemeFull
 
 /** TH-02 · a picture from the computer goes to the library and a theme is made from its colours. */
 export async function themeFromFile(file: File, name: string): Promise<ThemeFull> {
-  const form = new FormData();
-  form.append('file', file);
-  const media = await upload<{ id: string }>('/media', form);
+  const media = await uploadMedia<{ id: string }>(file, file instanceof File ? file.name : 'palitra');
   return themeFromMedia(media.id, name);
 }

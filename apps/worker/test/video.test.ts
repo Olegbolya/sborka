@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { rename } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -64,6 +64,16 @@ describe('TS-20 · GIF и VIDEO перекодирование', () => {
     expect(result.width).toBeGreaterThan(0);
     expect(result.height).toBeGreaterThan(0);
     expect(result.durationMs).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!ffmpegReady)('TS-20 · B-03 · ADR-133 · GIF размером 1×1 тоже конвертируется (раньше ширина округлялась до 0 и файл отклонялся)', async () => {
+    const mediaId = 'tiny-gif-id';
+    const filePath = path.join(tmpDir, mediaId);
+    await writeFile(filePath, Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64'));
+    const result = await processGif(filePath, mediaId);
+    expect(result.width).toBeGreaterThanOrEqual(2);
+    expect(result.height).toBeGreaterThanOrEqual(2);
+    expect(existsSync(result.variants['poster'] as string)).toBe(true);
   });
 
   it.skipIf(!ffmpegReady)('TS-20 · processVideo перекодирует видео в 720p и создаёт постер', async () => {

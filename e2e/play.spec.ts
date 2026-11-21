@@ -4,6 +4,18 @@ import { freshUser, loginAndOnboard } from './helpers/auth';
 import { box, ensurePanel, nextButton, openEditor, seedProject, serverDraft, textBlock } from './helpers/editor';
 import { subscribeOwner } from './helpers/plan';
 
+/** The size from the header of a WebP file (lossy VP8, lossless VP8L or extended VP8X). */
+function webpSize(b: Buffer): { width: number; height: number } {
+  if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WEBP') throw new Error('не WebP');
+  const chunk = b.toString('ascii', 12, 16);
+  if (chunk === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+  if (chunk === 'VP8L') {
+    const bits = b.readUInt32LE(21);
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+  }
+  return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+}
+
 test.beforeEach(async ({ page }) => {
   await loginAndOnboard(page, freshUser('Автор'));
 });
@@ -113,9 +125,11 @@ test.describe('P5.1 · плеер: адреса, первый экран на с
     await p.goto(`/s/${slug}`);
     const image = await p.locator('meta[property="og:image"]').first().getAttribute('content');
     expect(image).toBe(`${base}/api/v1/play/${slug}/media/${media.id}`);
+    // The worker processes the file a moment after the upload; until then it is not given (ADR-133).
+    await expect.poll(async () => (await p.request.get(image!)).status(), { timeout: 20_000 }).toBe(200);
     const file = await p.request.get(image!);
-    expect(file.status()).toBe(200);
-    expect(file.headers()['content-type']).toBe('image/png');
+    // ADR-133: participants get the processed file (EXIF removed, WebP), as on the server — not the upload as it was.
+    expect(file.headers()['content-type']).toBe('image/webp');
     await ctx.close();
   });
 
@@ -130,14 +144,16 @@ test.describe('P5.1 · плеер: адреса, первый экран на с
     await p.goto(`/s/${slug}`);
     const image = await p.locator('meta[property="og:image"]').first().getAttribute('content');
     expect(image, 'og:image есть, хотя своей картинки автор не выбирал').toMatch(new RegExp(`^${base}/api/v1/play/${slug}/media/`));
+    // The worker processes the file a moment after the upload; until then it is not given (ADR-133).
+    await expect.poll(async () => (await p.request.get(image!)).status(), { timeout: 20_000 }).toBe(200);
     const file = await p.request.get(image!);
-    expect(file.status()).toBe(200);
-    expect(file.headers()['content-type']).toBe('image/png');
+    expect(file.headers()['content-type']).toBe('image/webp');
     const bytes = await file.body();
-    expect(bytes.readUInt32BE(16), 'ширина').toBe(1200);
-    expect(bytes.readUInt32BE(20), 'высота').toBe(630);
+    const size = webpSize(bytes);
+    expect(size.width, 'ширина').toBe(1200);
+    expect(size.height, 'высота').toBe(630);
     mkdirSync('e2e/__screenshots__', { recursive: true });
-    writeFileSync(`e2e/__screenshots__/og-snapshot-${info.project.name}.png`, bytes);
+    writeFileSync(`e2e/__screenshots__/og-snapshot-${info.project.name}.webp`, bytes);
     // На снимке есть содержимое экрана, а не одна заливка.
     const colors = await p.evaluate(async (src) => {
       const img = new Image();

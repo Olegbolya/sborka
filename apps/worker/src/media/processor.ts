@@ -7,7 +7,7 @@ import { schema } from '@blokum/db';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { Logger } from '@blokum/observability';
-import { dominantColors, PALETTE_MAX } from '@blokum/schema';
+import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
 import { processImage } from './images.js';
 import { cleanLottie, LottieError } from './lottie.js';
@@ -15,6 +15,18 @@ import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.j
 import { computePhash, phashDistance, PHASH_MAX_DISTANCE } from './phash.js';
 import { classifyNsfw, isNsfwModelAvailable } from './nsfw.js';
 import { DEFAULT_MAX_VIDEO_HEIGHT, isFfmpegAvailable, assertVideoLength, processAudio, processGif, processVideo, VideoTooLongError } from './video.js';
+
+/** TS-20, TS-21 · ADR-133 · a tool the processing cannot go without is missing; the job is retried by the queue. */
+export class ScannerUnavailableError extends Error {
+  constructor(public readonly tool: 'ClamAV' | 'ffmpeg') {
+    super(`${tool} недоступен`);
+  }
+}
+
+/** In production the antivirus and ffmpeg are required (`MEDIA_REQUIRE_SCANNERS=0` turns it off — tests, the developer's machine). */
+export function scannersRequired(): boolean {
+  return process.env.MEDIA_REQUIRE_SCANNERS !== undefined ? process.env.MEDIA_REQUIRE_SCANNERS !== '0' : process.env.NODE_ENV === 'production';
+}
 
 export interface MediaProcessorOptions {
   connection: RedisOptions;
@@ -42,7 +54,7 @@ export function startMediaProcessor(opts: MediaProcessorOptions): Worker {
   return worker;
 }
 
-async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Promise<void> {
+export async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Promise<void> {
   const { mediaId, ownerId, filePath, kind } = data;
   const { db, logger, mediaDir, quarantineDir } = opts;
 
@@ -60,12 +72,24 @@ async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Prom
         await mkdir(quarantineDir, { recursive: true });
         const dest = path.join(quarantineDir, path.basename(filePath));
         await rename(filePath, dest);
-        await db.update(schema.media).set({ status: 'BLOCKED' }).where(eq(schema.media.id, mediaId));
+        await db.update(schema.media).set({ status: 'BLOCKED', moderation: { virus: scan.virusName ?? 'unknown' } }).where(eq(schema.media.id, mediaId));
+        // TS-21 · «флаг аккаунта»: a case in the moderation queue about the account that uploaded it (P1, by the usual term of the queue).
+        await db.insert(schema.reports).values({
+          mediaId,
+          category: 'MALWARE',
+          text: `Антивирус нашёл вредоносный файл (${scan.virusName ?? 'без названия'}). Аккаунт, который его загрузил: ${ownerId}. Файл в карантине; проверьте другие загрузки аккаунта.`,
+          reporterIpHash: 'auto:clamav',
+          priority: 'P1',
+          slaDueAt: new Date(Date.now() + REPORT_SLA_HOURS.P1 * 3_600_000),
+        });
         logger.warn({ mediaId, virusName: scan.virusName }, 'TS-21 · медиафайл заблокирован (вирус)');
         return;
       }
+    } else if (scannersRequired()) {
+      // TS-21 · ADR-133: no file is served before the antivirus has seen it — the job is tried again later, the file stays PROCESSING.
+      throw new ScannerUnavailableError('ClamAV');
     } else {
-      logger.warn({ mediaId }, 'ClamAV недоступен — скан пропущен (TS-21)');
+      logger.warn({ mediaId }, 'ClamAV недоступен — скан пропущен (TS-21; только вне рабочей среды)');
     }
 
     let variants: Record<string, unknown> = {};
@@ -158,6 +182,7 @@ async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Prom
         variants = result.variants;
         logger.info({ mediaId }, 'TS-20 · GIF → MP4/WebM конвертирован');
       } else {
+        if (scannersRequired()) throw new ScannerUnavailableError('ffmpeg');
         logger.warn({ mediaId }, 'ffmpeg недоступен — GIF-конвертация пропущена (TS-20)');
       }
     }
@@ -177,6 +202,7 @@ async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Prom
         variants = result.variants;
         logger.info({ mediaId, maxHeight: data.maxVideoHeight ?? DEFAULT_MAX_VIDEO_HEIGHT }, 'TS-20 · VIDEO → H.264 MP4 перекодирован');
       } else {
+        if (scannersRequired()) throw new ScannerUnavailableError('ffmpeg');
         logger.warn({ mediaId }, 'ffmpeg недоступен — VIDEO-перекодирование пропущено (TS-20)');
       }
     }
@@ -190,6 +216,7 @@ async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Prom
         variants = result.variants;
         logger.info({ mediaId }, 'TS-20 · AUDIO → AAC/Opus перекодирован');
       } else {
+        if (scannersRequired()) throw new ScannerUnavailableError('ffmpeg');
         logger.warn({ mediaId }, 'ffmpeg недоступен — AUDIO-перекодирование пропущено (TS-20)');
       }
     }
@@ -216,6 +243,11 @@ async function processJob(data: MediaJobData, opts: MediaProcessorOptions): Prom
 
     logger.info({ mediaId, kind }, 'Медиафайл обработан → READY');
   } catch (err) {
+    // The tools are missing for a while (the antivirus reloads its databases, ffmpeg is being updated): the job is retried, the file waits.
+    if (err instanceof ScannerUnavailableError) {
+      logger.warn({ mediaId, tool: err.tool }, 'Нет обязательного инструмента обработки — задача будет повторена, файл не отдаётся');
+      throw err;
+    }
     const isLottieErr = err instanceof LottieError;
     const tooLong = err instanceof VideoTooLongError;
     await db.update(schema.media).set({ status: 'REJECTED', ...(tooLong ? { moderation: { rejected: 'VIDEO_TOO_LONG', maxSeconds: err.maxSeconds } } : {}) }).where(eq(schema.media.id, mediaId));

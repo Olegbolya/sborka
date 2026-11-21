@@ -75,6 +75,35 @@ export async function upload<T>(path: string, form: FormData): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Files up to this size go in one request; larger ones in parts (nginx takes up to 25 МБ per request). */
+const DIRECT_LIMIT = 20 * 1024 * 1024;
+const PART = 8 * 1024 * 1024;
+
+/**
+ * P4.1 · ADR-133 · a file into the media library: a small one in one request, a large one (video on «Плюс» and «Про») in parts of
+ * 8 МБ through `/media/sessions`; `onProgress` gets the share sent (0…1).
+ */
+export async function uploadMedia<T>(file: Blob, name: string, onProgress?: (share: number) => void): Promise<T> {
+  if (file.size <= DIRECT_LIMIT) {
+    const form = new FormData();
+    form.append('file', file, name);
+    const made = await upload<T>('/media', form);
+    onProgress?.(1);
+    return made;
+  }
+  const started = await fetch(`${API_BASE}/media/sessions`, { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ totalBytes: file.size }) });
+  if (!started.ok) throw await toApiError(started);
+  const { sessionId } = (await started.json()) as { sessionId: string };
+  for (let at = 0; at < file.size; at += PART) {
+    const part = await fetch(`${API_BASE}/media/sessions/${encodeURIComponent(sessionId)}`, { method: 'PUT', credentials: 'same-origin', headers: { accept: 'application/json', 'content-type': 'application/octet-stream' }, body: file.slice(at, Math.min(file.size, at + PART)) });
+    if (!part.ok) throw await toApiError(part);
+    onProgress?.(Math.min(1, (at + PART) / file.size));
+  }
+  const done = await fetch(`${API_BASE}/media/sessions/${encodeURIComponent(sessionId)}/complete`, { method: 'POST', credentials: 'same-origin', headers: { accept: 'application/json' } });
+  if (!done.ok) throw await toApiError(done);
+  return (await done.json()) as T;
+}
+
 export function isApiError(e: unknown): e is ApiError {
   return e instanceof ApiError;
 }

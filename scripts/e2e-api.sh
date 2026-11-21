@@ -79,4 +79,10 @@ if command -v psql >/dev/null 2>&1; then
   psql "$DATABASE_URL" -q -c "DELETE FROM users WHERE id IN (SELECT user_id FROM admin_credentials)" >/dev/null 2>&1 || true
   psql "$DATABASE_URL" -q -c "DELETE FROM users WHERE id IN (SELECT user_id FROM auth_identities WHERE provider_user_id LIKE '7000000000__')" >/dev/null 2>&1 || true
 fi
-exec pnpm --filter @blokum/api start
+# ADR-133: плеер отдаёт только обработанные файлы (READY), поэтому вместе с API работает воркер — e2e проходит настоящий путь
+# «загрузка → обработка → показ». Антивируса в CI нет: обязательность сканеров выключена только здесь (в рабочей среде они обязательны).
+export MEDIA_REQUIRE_SCANNERS="${MEDIA_REQUIRE_SCANNERS:-0}"
+pnpm --filter @blokum/worker start &
+WORKER_PID=$!
+trap 'kill "$WORKER_PID" 2>/dev/null || true' EXIT INT TERM
+pnpm --filter @blokum/api start

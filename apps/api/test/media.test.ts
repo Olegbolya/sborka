@@ -9,6 +9,7 @@ import { API_PREFIX } from '../src/app.js';
 import type { IMediaQueue, MediaJobData } from '../src/media/media-jobs.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
+import { MediaService } from '../src/media/media.service.js';
 
 /** Minimal JPEG header (JFIF) — enough for file-type to detect image/jpeg. */
 const JPEG_1PX = Buffer.from([
@@ -314,6 +315,32 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     expect(complete.body.kind).toBe('IMAGE');
   });
 
+  it('P4.1 · ADR-133 · загрузка по частям: размер по тарифу, не больше трёх сразу, лишние байты и недогруз — отказ, брошенная — удаляется через сутки', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991250018');
+    const api = (method: 'post' | 'put', url: string) => request(t.http())[method](`/${API_PREFIX}${url}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1');
+    // «Старт»: самый большой файл — видео 30 МБ; больше — сразу отказ, до загрузки.
+    const big = await api('post', '/media/sessions').send({ totalBytes: 31 * 1024 * 1024 }).expect(400);
+    expect(big.body.error).toMatchObject({ code: 'FILE_TOO_LARGE', message: 'Файл больше допустимого на вашем тарифе: 31 МБ, можно до 30 МБ' });
+    // Больше заявленного — отказ, загрузка закрывается.
+    const a = ((await api('post', '/media/sessions').send({ totalBytes: 4 }).expect(201)).body as { sessionId: string }).sessionId;
+    const over = await api('put', `/media/sessions/${a}`).set('Content-Type', 'application/octet-stream').send(JPEG_1PX).expect(400);
+    expect(over.body.error.code).toBe('UPLOAD_TOO_LARGE');
+    await api('post', `/media/sessions/${a}/complete`).expect(404);
+    // Недогруз — «загружен не полностью».
+    const b = ((await api('post', '/media/sessions').send({ totalBytes: JPEG_1PX.length + 10 }).expect(201)).body as { sessionId: string }).sessionId;
+    await api('put', `/media/sessions/${b}`).set('Content-Type', 'application/octet-stream').send(JPEG_1PX).expect(200);
+    expect((await api('post', `/media/sessions/${b}/complete`).expect(400)).body.error.code).toBe('UPLOAD_INCOMPLETE');
+    // Открыты b и ещё две — четвёртая не начинается.
+    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
+    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
+    expect((await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(400)).body.error.code).toBe('TOO_MANY_UPLOADS');
+    // Через сутки брошенные загрузки удаляются — и места снова хватает.
+    const service = t.app.get(MediaService);
+    expect(await service.purgeStaleUploads(Date.now() + 25 * 3_600_000)).toBeGreaterThanOrEqual(3);
+    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
+  });
+
   // ── Media library ─────────────────────────────────────────────────────────
 
   it('P4.4/D-08 · GET /media → список файлов пользователя', async () => {
@@ -491,5 +518,20 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     expect(Array.isArray(res.body.usages)).toBe(true);
     expect(res.body.usages.length).toBeGreaterThanOrEqual(1);
     expect((res.body.usages[0] as { kind: string }).kind).toBe('theme');
+  });
+
+  it('D-08 · ADR-133 · файл в документе сборки (черновик) — тоже использование: без подтверждения не удаляется, с ним — удаляется', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991250019');
+    const up = await request(t.http()).post(`/${API_PREFIX}/media`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', JPEG_1PX, { filename: 'foto.jpg', contentType: 'image/jpeg' }).expect(201);
+    const mediaId = (up.body as { id: string }).id;
+    const created = (await request(t.http()).post(`/${API_PREFIX}/projects`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ title: 'Открытка с фото' }).expect(200)).body as { id: string; document: { screens: Array<{ blocks: unknown[] }> }; draftVersionNumber: number };
+    const { createBlock } = await import('@blokum/schema');
+    created.document.screens[0]!.blocks.push(createBlock('image', { props: { media: { source: 'media', id: mediaId } } } as never));
+    await request(t.http()).put(`/${API_PREFIX}/projects/${created.id}/draft`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').set('If-Match', String(created.draftVersionNumber)).send({ document: created.document }).expect(200);
+    const asked = (await request(t.http()).delete(`/${API_PREFIX}/media/${mediaId}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200)).body as { deleted: boolean; usages: Array<{ kind: string; id: string; name: string }> };
+    expect(asked.deleted).toBe(false);
+    expect(asked.usages).toEqual([{ kind: 'project', id: created.id, name: 'Открытка с фото' }]);
+    expect(((await request(t.http()).delete(`/${API_PREFIX}/media/${mediaId}?confirm=true`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200)).body as { deleted: boolean }).deleted).toBe(true);
   });
 });

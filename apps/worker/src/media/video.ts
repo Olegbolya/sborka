@@ -54,7 +54,7 @@ export async function processGif(filePath: string, mediaId: string): Promise<Vid
     '-movflags', 'faststart',
     '-pix_fmt', 'yuv420p',
     '-b:v', '0',
-    '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+    '-vf', 'scale=max(2\\,trunc(iw/2)*2):max(2\\,trunc(ih/2)*2)',
     // Временный файл без расширения: контейнер задаётся явно, иначе ffmpeg не выберет формат и файл будет отклонён.
     '-f', 'mp4',
     '-y', tmpMp4,
@@ -112,7 +112,7 @@ export async function processVideo(filePath: string, mediaId: string, maxHeight:
     '-c:v', 'libx264',
     '-preset', 'medium',
     '-crf', '23',
-    '-vf', `scale=-2:min(${cap}\\,trunc(ih/2)*2)`,
+    '-vf', `scale=-2:max(2\\,min(${cap}\\,trunc(ih/2)*2))`,
     '-c:a', 'aac',
     '-movflags', 'faststart',
     '-f', 'mp4',

@@ -1,10 +1,11 @@
 import '../landing/landing.css';
 
-export type CabinetSection = 'projects' | 'themes' | 'billing' | 'account';
+export type CabinetSection = 'projects' | 'themes' | 'media' | 'billing' | 'account';
 
 const LINKS: Array<{ key: Exclude<CabinetSection, 'account'>; href: string; title: string }> = [
   { key: 'projects', href: '/cabinet/projects', title: 'Мои сборки' },
   { key: 'themes', href: '/app/themes', title: 'Мои темы' },
+  { key: 'media', href: '/cabinet/media', title: 'Мои файлы' },
   { key: 'billing', href: '/cabinet/billing', title: 'Тариф и оплата' },
 ];
 

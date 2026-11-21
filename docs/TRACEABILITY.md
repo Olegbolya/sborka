@@ -636,3 +636,8 @@
 | D-10 | P9.8 | `apps/api/src/auth/account.service.ts#exportData` | `apps/api/test/account.test.ts` |
 | PL-08 | P5.2 | `apps/api/src/play/play.service.ts#mediaFile`; `apps/web/lib/play/api.ts#playMediaUrl` | `apps/api/test/play.test.ts` |
 | L-03 | P5.4 | `apps/api/src/play/play-sessions.service.ts#complete` | `apps/api/test/play-session.test.ts` |
+| TS-21 | P4.3 | `apps/worker/src/media/processor.ts#processJob`; `apps/worker/src/media/processor.ts#scannersRequired` | `apps/worker/test/processor.test.ts` |
+| TS-24 | P4.3 | `apps/api/src/play/play.service.ts#mediaFile` | `apps/api/test/play.test.ts` |
+| D-08 | P4.4 | `apps/web/components/cabinet/MediaLibrary.tsx`; `apps/web/app/cabinet/media/page.tsx`; `apps/api/src/media/media.service.ts#findUsages` | `apps/api/test/media.test.ts`; `e2e/media-library.spec.ts` |
+| B-04 | P4.1 | `apps/api/src/media/media.service.ts#startSession`; `apps/api/src/media/media.service.ts#completeSession`; `apps/web/lib/api-browser.ts#uploadMedia` | `apps/api/test/media.test.ts`; `apps/web/test/upload-media.test.ts` |
+| LB-05 | P4.7 | `apps/api/src/admin/library-admin.service.ts#importZip` | `apps/api/test/library.test.ts` |

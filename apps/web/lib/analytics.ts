@@ -15,9 +15,13 @@ export function metrikaId(value: string | undefined): string | null {
   return /^\d{4,12}$/.test(id) ? id : null;
 }
 
-/** Where analytics may run: not in the player of an assembly, not on the page of an outgoing link, not in the admin. */
+/**
+ * Where analytics may run: not in the player of an assembly, its board, the page of an outgoing link, the admin — and not on the pages
+ * a participant or an applicant reaches from a project (the text of the participant's consent, the complaint and the request about
+ * one's data, ADR-133): these people did not come to the site of the service.
+ */
 export function analyticsAllowed(pathname: string): boolean {
-  return !/^\/(s|q|b|out|admin|dev)(\/|$)/.test(pathname);
+  return !/^\/(s|q|b|out|admin|dev)(\/|$)/.test(pathname) && !/^\/legal\/(consent|report|copyright|data-request)(\/|$)/.test(pathname);
 }
 
 export function readConsent(storage: Pick<Storage, 'getItem'> | null): Consent | null {

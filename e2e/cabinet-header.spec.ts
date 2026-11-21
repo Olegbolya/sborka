@@ -12,6 +12,7 @@ test.describe('D-01 · шапка кабинета', () => {
     const pages: Array<[string, string]> = [
       ['/cabinet/projects', 'cabinet-nav-projects'],
       ['/app/themes', 'cabinet-nav-themes'],
+      ['/cabinet/media', 'cabinet-nav-media'],
       ['/cabinet/billing', 'cabinet-nav-billing'],
       ['/account', 'cabinet-nav-account'],
     ];
@@ -20,7 +21,7 @@ test.describe('D-01 · шапка кабинета', () => {
       const header = page.getByTestId('cabinet-header');
       await expect(header).toBeVisible();
       await expect(header.getByRole('link', { name: 'Блоккер — на главную' })).toHaveAttribute('href', '/');
-      for (const id of ['cabinet-nav-projects', 'cabinet-nav-themes', 'cabinet-nav-billing', 'cabinet-nav-account']) {
+      for (const id of ['cabinet-nav-projects', 'cabinet-nav-themes', 'cabinet-nav-media', 'cabinet-nav-billing', 'cabinet-nav-account']) {
         // На телефоне разделы не прячутся (на лендинге — прячутся): из кабинета всегда есть куда перейти.
         await expect(page.getByTestId(id)).toBeVisible();
         if (id === current) await expect(page.getByTestId(id)).toHaveAttribute('aria-current', 'page');

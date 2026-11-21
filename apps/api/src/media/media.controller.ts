@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Param,
+  PayloadTooLargeException,
   Post,
   Put,
   Query,
@@ -21,7 +22,8 @@ import { CurrentUser } from '../auth/decorators.js';
 import type { RequestUser } from '../auth/session.service.js';
 import { MediaService } from './media.service.js';
 
-const MAX_DIRECT_BYTES = 30 * 1024 * 1024; // 30 МБ — largest FREE limit (video)
+const MAX_DIRECT_BYTES = 30 * 1024 * 1024; // 30 МБ in one request; larger files go in parts (`/media/sessions`)
+const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 
 @Controller('media')
 export class MediaController {
@@ -65,9 +67,19 @@ export class MediaController {
     @Param('id') sessionId: string,
     @Req() req: IncomingMessage,
   ) {
+    // ADR-133: one part is at most 16 МБ (the site sends 8 МБ): a bigger body is cut off instead of being held in memory.
     const chunk = await new Promise<Buffer>((resolve, reject) => {
       const parts: Buffer[] = [];
-      req.on('data', (c: Buffer) => parts.push(c));
+      let size = 0;
+      req.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_CHUNK_BYTES) {
+          req.destroy();
+          reject(new PayloadTooLargeException({ error: { code: 'CHUNK_TOO_LARGE', message: 'Часть файла больше 16 МБ' } }));
+          return;
+        }
+        parts.push(c);
+      });
       req.on('end', () => resolve(Buffer.concat(parts)));
       req.on('error', reject);
     });

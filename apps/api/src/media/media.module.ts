@@ -13,6 +13,9 @@ export class MediaModule {
   static register(config: ApiConfig, queueOverride?: IMediaQueue): DynamicModule {
     return {
       module: MediaModule,
+      // ADR-133: the queue of processing is global — the import of the library (admin) hands its files to the same worker.
+      global: true,
+      exports: [MEDIA_QUEUE],
       controllers: [MediaController],
       providers: [
         MediaService,
@@ -30,7 +33,8 @@ export class MediaModule {
                 };
                 const q = new Queue(MEDIA_QUEUE_NAME, { connection, prefix: 'bk' });
                 return {
-                  add: (name, data) => q.add(name, data).then(() => undefined),
+                  // TS-20, TS-21 · ADR-133: if the antivirus or ffmpeg is missing for a while the job is retried for about a day (the file waits, unserved).
+                  add: (name, data) => q.add(name, data, { attempts: 12, backoff: { type: 'exponential', delay: 60_000 }, removeOnComplete: 1000, removeOnFail: 1000 }).then(() => undefined),
                 };
               },
             },

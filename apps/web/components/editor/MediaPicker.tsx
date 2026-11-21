@@ -1,7 +1,7 @@
 'use client';
 import { type MediaRef } from '@blokum/schema';
 import { useState, useSyncExternalStore } from 'react';
-import { errorText, upload } from '../../lib/api-browser';
+import { errorText, uploadMedia } from '../../lib/api-browser';
 import { type MediaItem, type MediaKind, mediaUrl } from '../../lib/editor/media';
 import { Dialog } from './Dialog';
 import { useControlEnv } from './context';
@@ -20,9 +20,7 @@ export function MediaPicker({ kinds, onPick, onClose }: { kinds: readonly MediaK
     setBusy(true);
     setError(null);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const made = await upload<MediaItem>('/media', form);
+      const made = await uploadMedia<MediaItem>(file, file.name);
       media.add({ ...made, createdAt: String(made.createdAt) });
       media.watch(made.id);
       onPick({ source: 'media', id: made.id });
