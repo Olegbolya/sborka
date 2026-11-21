@@ -56,3 +56,84 @@ function stripExpressions(node: unknown): void {
   delete obj['x'];
   for (const val of Object.values(obj)) stripExpressions(val);
 }
+
+/** TS-25 · ADR-133 · limits of a `.lottie` archive: entries, unpacked total, one picture. */
+const DOT_MAX_ENTRIES = 200;
+const DOT_MAX_TOTAL = 20 * 1024 * 1024;
+const DOT_MAX_IMAGE = 5 * 1024 * 1024;
+
+/**
+ * TS-25 · the pictures embedded in a Lottie (`data:image/...;base64,`) are decoded and written anew as PNG — nothing but pixels is
+ * kept (no metadata, no other format pretending to be an image). A picture that is not one is removed.
+ */
+export async function reencodeEmbedded(obj: Record<string, unknown>): Promise<void> {
+  if (!Array.isArray(obj['assets'])) return;
+  const sharp = (await import('sharp')).default;
+  for (const asset of obj['assets'] as Array<Record<string, unknown>>) {
+    const u = asset['p'];
+    if (typeof u !== 'string' || !u.startsWith('data:')) continue;
+    const m = /^data:image\/(png|jpe?g|webp);base64,(.+)$/i.exec(u);
+    const bytes = m ? Buffer.from(m[2]!, 'base64') : null;
+    if (!bytes || bytes.length > DOT_MAX_IMAGE) {
+      asset['p'] = '';
+      continue;
+    }
+    try {
+      const png = await sharp(bytes, { failOn: 'error' }).png().toBuffer();
+      asset['p'] = `data:image/png;base64,${png.toString('base64')}`;
+    } catch {
+      asset['p'] = '';
+    }
+  }
+}
+
+/**
+ * TS-25 · ADR-133 · a `.lottie` (dotLottie, a ZIP) is rebuilt from what it is allowed to hold: `manifest.json`, the animations
+ * `animations/*.json` (cleaned like a Lottie JSON: no expressions, no outside addresses, layers limited) and the pictures
+ * `images/*` (decoded and written anew as PNG). Anything else — scripts, other files, paths that climb out — is dropped. The sizes
+ * the archive declares are checked before anything is unpacked (a ZIP bomb stops here). Returns the new archive.
+ */
+export async function cleanDotLottie(input: Buffer): Promise<Buffer> {
+  const AdmZip = (await import('adm-zip')).default;
+  const sharp = (await import('sharp')).default;
+  let zip: InstanceType<typeof AdmZip>;
+  try {
+    zip = new AdmZip(input);
+  } catch {
+    throw new LottieError('LOTTIE_INVALID', 'Файл .lottie повреждён');
+  }
+  const entries = zip.getEntries().filter((e) => !e.isDirectory);
+  if (entries.length > DOT_MAX_ENTRIES || entries.reduce((n, e) => n + e.header.size, 0) > DOT_MAX_TOTAL) {
+    throw new LottieError('LOTTIE_INVALID', 'Файл .lottie слишком большой после распаковки (больше 20 МБ или 200 файлов)');
+  }
+  const out = new AdmZip();
+  let animations = 0;
+  for (const e of entries) {
+    const name = e.entryName.replace(/\\/g, '/');
+    if (name.includes('..') || name.startsWith('/')) continue;
+    if (name === 'manifest.json') {
+      try {
+        out.addFile(name, Buffer.from(JSON.stringify(JSON.parse(e.getData().toString('utf8')))));
+      } catch {
+        throw new LottieError('LOTTIE_INVALID', 'В файле .lottie испорчен manifest.json');
+      }
+      continue;
+    }
+    if (/^(a|animations)\/[\w.-]+\.json$/.test(name)) {
+      const clean = cleanLottie(e.getData().toString('utf8'));
+      await reencodeEmbedded(clean);
+      out.addFile(name, Buffer.from(JSON.stringify(clean)));
+      animations += 1;
+      continue;
+    }
+    if (/^(i|images)\/[\w.-]+\.(png|jpe?g|webp)$/i.test(name) && e.header.size <= DOT_MAX_IMAGE) {
+      try {
+        out.addFile(name.replace(/\.(jpe?g|webp)$/i, '.png'), await sharp(e.getData(), { failOn: 'error' }).png().toBuffer());
+      } catch {
+        // Not a picture: dropped.
+      }
+    }
+  }
+  if (animations === 0) throw new LottieError('LOTTIE_INVALID', 'В файле .lottie нет ни одной анимации');
+  return out.toBuffer();
+}

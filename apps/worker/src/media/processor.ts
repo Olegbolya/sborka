@@ -10,7 +10,7 @@ import type { Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
 import { processImage } from './images.js';
-import { cleanLottie, LottieError } from './lottie.js';
+import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
 import { computePhash, phashDistance, PHASH_MAX_DISTANCE } from './phash.js';
 import { classifyNsfw, isNsfwModelAvailable } from './nsfw.js';
@@ -222,11 +222,18 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
     }
 
     if (kind === 'LOTTIE' && data.mime === 'application/json') {
-      // TS-25: clean expressions + validate.
+      // TS-25: clean expressions + validate; embedded pictures are written anew (ADR-133).
       const { readFile } = await import('node:fs/promises');
       const raw = await readFile(filePath, 'utf8');
       const cleaned = cleanLottie(JSON.parse(raw) as Record<string, unknown>);
+      await reencodeEmbedded(cleaned);
       await writeFile(filePath, JSON.stringify(cleaned));
+    }
+
+    if (kind === 'LOTTIE' && data.mime === 'application/zip') {
+      // TS-25 · ADR-133: a .lottie archive is rebuilt from the allowed parts only.
+      const { readFile } = await import('node:fs/promises');
+      await writeFile(filePath, await cleanDotLottie(await readFile(filePath)));
     }
 
     await db.update(schema.media).set({

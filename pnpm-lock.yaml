@@ -261,6 +261,9 @@ importers:
       '@blokum/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      adm-zip:
+        specifier: ^0.6.1
+        version: 0.6.1
       bullmq:
         specifier: ^6.4.0
         version: 6.4.0(ioredis@5.11.1)(pg@8.23.1)
@@ -283,6 +286,9 @@ importers:
       '@blokum/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@types/adm-zip':
+        specifier: ^0.6.0
+        version: 0.6.0
       '@types/ioredis-mock':
         specifier: 8.2.8
         version: 8.2.8(ioredis@5.11.1)
