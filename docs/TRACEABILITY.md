@@ -634,3 +634,5 @@
 | B-20 | P8.3 | `apps/api/src/play/play.service.ts#consentText`; `apps/web/app/legal/consent/[projectId]/page.tsx`; `apps/api/src/play/play-sessions.service.ts#dropUnconsentedPd`; `apps/api/src/play/play-sessions.service.ts#purgeUnconsented` | `apps/api/test/participant-consent.test.ts`; `e2e/participant-consent.spec.ts` |
 | D-06 | P6.6 | `apps/api/src/projects/export.service.ts#neutralizeFormula` | `apps/api/test/export.units.test.ts` |
 | D-10 | P9.8 | `apps/api/src/auth/account.service.ts#exportData` | `apps/api/test/account.test.ts` |
+| PL-08 | P5.2 | `apps/api/src/play/play.service.ts#mediaFile`; `apps/web/lib/play/api.ts#playMediaUrl` | `apps/api/test/play.test.ts` |
+| L-03 | P5.4 | `apps/api/src/play/play-sessions.service.ts#complete` | `apps/api/test/play-session.test.ts` |

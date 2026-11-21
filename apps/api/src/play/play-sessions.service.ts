@@ -54,6 +54,11 @@ type Answers = Record<string, AnswerValue>;
 @Injectable()
 export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
   private readonly windows = new Map<string, number[]>();
+  private sweepAt = 0;
+  /** For tests: how many passages are being counted now. */
+  get throttledCount(): number {
+    return this.windows.size;
+  }
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -84,6 +89,11 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
 
   private throttle(sessionId: string, now = Date.now()): void {
     const limit = this.config.playLimits?.answersPerMinutePerSession ?? 240;
+    // ADR-132: once a minute the windows of passages that went quiet are dropped — the map does not grow with every passage ever made.
+    if (now >= this.sweepAt) {
+      for (const [id, times] of this.windows) if (!times.some((t) => now - t < 60_000)) this.windows.delete(id);
+      this.sweepAt = now + 60_000;
+    }
     const recent = (this.windows.get(sessionId) ?? []).filter((t) => now - t < 60_000);
     if (recent.length >= limit) throw fail(429, 'TOO_MANY_REQUESTS', 'Слишком часто. Подождите немного.');
     recent.push(now);
@@ -255,7 +265,9 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     const result = computed ?? (fallback ? { ruleId: null, key: fallback.name, screenId: fallback.id } : null);
     const base = startFlow(doc, session.startedAt.getTime());
     const state: FlowState = { ...base, answers, finished: true, result: result ? { ruleId: result.ruleId, key: result.key, screenId: result.screenId } : null };
-    const feedback = finalFeedback(doc, state);
+    // L-03, PL-15 · ADR-132: the key at the end is shown for the questions the participant answered; a question left without an answer
+    // does not give its right options (otherwise «start → finish at once» reads the whole key and a new passage scores full marks).
+    const feedback = finalFeedback(doc, state).map((f) => (isAnswered(answers[f.blockId]) ? f : { ...f, correctOptionIds: [] }));
     const now = new Date();
     let firstCompletion = false;
     let completions: number | null = null;

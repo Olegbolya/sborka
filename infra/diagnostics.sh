@@ -190,3 +190,6 @@ if [ -f "$ENV_FILE" ]; then
 fi
 tail -n 5 /var/log/nginx/blokum-error.log 2>/dev/null | cut -c1-200
 
+# ADR-132 · the Policy says the error log of the web server (with full addresses) is kept 14 days at most: the rotation is shown here.
+echo "== Ротация журналов nginx (политика ПД: журнал ошибок — не дольше 14 дней) =="
+grep -hE '^\s*(daily|weekly|monthly|rotate|maxage)\b' /etc/logrotate.d/nginx 2>/dev/null | tr -s ' ' | sed 's/^/  /' || echo "  файл /etc/logrotate.d/nginx не найден"

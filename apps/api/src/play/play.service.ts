@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { NotificationsService } from '../admin/notifications.service.js';
@@ -62,6 +63,11 @@ export interface PlayOpen {
   ad: { advertiser: string; inn?: string; erid: string } | null;
   /** Given after the right password: the browser keeps it for the tab and sends it with later calls (PL-08). */
   unlock?: string;
+  /**
+   * PL-08, PL-09 · a project behind a password or «18+»: the key the player adds to the addresses of the files (`?k=`). The files of
+   * such a project are not given without it — except the picture of the link preview, which messengers fetch (ADR-132).
+   */
+  mediaKey?: string;
 }
 
 /** A state with no document: the theme is enough to draw it. */
@@ -146,6 +152,7 @@ export function deviceTypeOf(userAgent: string | undefined): 'PHONE' | 'TABLET' 
 @Injectable()
 export class PlayService {
   private readonly tries = new Map<string, { n: number; since: number }>();
+  private triesSweepAt = 0;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -281,6 +288,7 @@ export class PlayService {
       buildSimilar: await this.buildSimilarOf(projectId),
       copyable: await this.copyableOf(row.ownerId, (row.settings ?? {})),
       board: (await this.board?.finishLink(projectId).catch(() => null)) ?? null,
+      ...this.mediaKeyField(projectId, versionId, row.settings ?? {}),
     };
   }
 
@@ -337,6 +345,7 @@ export class PlayService {
       buildSimilar: await this.buildSimilarOf(p.id),
       copyable: await this.copyableOf(p.ownerId, p.settings),
       board: (await this.board?.finishLink(p.id).catch(() => null)) ?? null,
+      ...this.mediaKeyField(p.id, p.versionId, p.settings),
     };
   }
 
@@ -345,6 +354,12 @@ export class PlayService {
     const p = await this.published({ slug });
     if (p.settings.passwordHash) {
       const key = `${ip}:${p.id}`;
+      // ADR-132: once a minute the windows that are over are dropped, so the map holds only the last ten minutes.
+      const nowMs = Date.now();
+      if (nowMs >= this.triesSweepAt) {
+        for (const [k, v] of this.tries) if (nowMs - v.since >= PASSWORD_WINDOW_MS) this.tries.delete(k);
+        this.triesSweepAt = nowMs + 60_000;
+      }
       const t = this.tries.get(key);
       const fresh = t && Date.now() - t.since < PASSWORD_WINDOW_MS ? t : { n: 0, since: Date.now() };
       if (fresh.n >= PASSWORD_TRIES) throw fail(429, 'TOO_MANY_ATTEMPTS', 'Слишком много попыток. Подождите несколько минут.');
@@ -359,9 +374,29 @@ export class PlayService {
     return token ? { ...next, unlock: token } : next;
   }
 
+  /** PL-08, PL-09 · ADR-132 · the project is behind a gate: a password or «Мне есть 18». */
+  private static gated(settings: ProjectSettings): boolean {
+    return Boolean(settings.passwordHash) || settings.age18 === true;
+  }
+
+  /** The key of the files of a gated published version: HMAC with the key of the server; a new version (or password) — a new key. */
+  private mediaKeyOf(projectId: string, versionId: string, settings: ProjectSettings): string {
+    return createHmac('sha256', this.config.totpSecretKey).update(`media:${projectId}:${versionId}:${settings.passwordHash ?? ''}`).digest('base64url').slice(0, 32);
+  }
+
+  private mediaKeyField(projectId: string, versionId: string, settings: ProjectSettings): { mediaKey?: string } {
+    return PlayService.gated(settings) ? { mediaKey: this.mediaKeyOf(projectId, versionId, settings) } : {};
+  }
+
   /** The file of a published version for participants: only media that the published document refers to. */
-  async mediaFile(slug: string, mediaId: string): Promise<{ path: string; mime: string }> {
+  async mediaFile(slug: string, mediaId: string, key?: string): Promise<{ path: string; mime: string }> {
     const p = await this.published({ slug });
+    // PL-08, PL-09 · ADR-132: behind a password or «18+» a file is given only with the key the open project gave — except the preview picture.
+    if (PlayService.gated(p.settings) && mediaId !== previewImageId(p.doc)) {
+      const want = Buffer.from(this.mediaKeyOf(p.id, p.versionId, p.settings));
+      const got = Buffer.from(typeof key === 'string' ? key : '');
+      if (want.length !== got.length || !timingSafeEqual(want, got)) throw unavailable();
+    }
     // Проверяем, что mediaId упоминается в документе либо принадлежит шрифту этого проекта
     const inDoc = JSON.stringify(p.doc).includes(`"${mediaId}"`);
     // LB-02 · an item of the platform library the project refers to: the file is the library's, not the owner's; a withdrawn item is not served (LB-04).

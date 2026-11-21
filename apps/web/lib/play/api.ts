@@ -36,6 +36,8 @@ export interface PlayOpen {
   ad: { advertiser: string; inn?: string; erid: string } | null;
   /** The proof of the password (PL-08). */
   unlock?: string;
+  /** PL-08, PL-09 · ADR-132 · the key of the files of a project behind a password or «18+» (added to their addresses). */
+  mediaKey?: string;
 }
 
 export interface PlayBlocked {
@@ -54,17 +56,18 @@ export type PlayView = PlayOpen | PlayBlocked;
 const KIND: Record<string, MediaSource['kind']> = { IMAGE: 'image', GIF: 'video', VIDEO: 'video', AUDIO: 'audio', LOTTIE: 'lottie' };
 
 /** Address of a file of the published version for participants. */
-export const playMediaUrl = (slug: string, id: string): string => `/api/v1/play/${encodeURIComponent(slug)}/media/${encodeURIComponent(id)}`;
+export const playMediaUrl = (slug: string, id: string, key?: string): string =>
+  `/api/v1/play/${encodeURIComponent(slug)}/media/${encodeURIComponent(id)}${key ? `?k=${encodeURIComponent(key)}` : ''}`;
 
 /** The player draws only the files the published document refers to: a reference becomes an address and a kind. */
-export function playMediaResolver(view: Pick<PlayOpen, 'slug' | 'media'>): (ref: MediaRef) => MediaSource | null {
+export function playMediaResolver(view: Pick<PlayOpen, 'slug' | 'media' | 'mediaKey'>): (ref: MediaRef) => MediaSource | null {
   return (ref) => {
     // Files of the platform library (LB-02) are served by the same address as the project's own: the server finds the item by its number.
     if (ref.source !== 'media' && ref.source !== 'library') return null;
     const known = view.media[ref.id];
     if (!known) return null;
     // TS-24: propagate stub marker so the renderer shows the appropriate placeholder.
-    return { url: playMediaUrl(view.slug, ref.id), kind: KIND[known.kind] ?? 'image', ...(known.stub ? { stub: known.stub } : {}) };
+    return { url: playMediaUrl(view.slug, ref.id, view.mediaKey), kind: KIND[known.kind] ?? 'image', ...(known.stub ? { stub: known.stub } : {}) };
   };
 }
 
@@ -72,13 +75,13 @@ export function playMediaResolver(view: Pick<PlayOpen, 'slug' | 'media'>): (ref:
  * TH-04 · генерирует CSS-строку с @font-face для всех пользовательских шрифтов документа.
  * styleKey формат: "400" → weight=400 style=normal, "400i" → weight=400 style=italic.
  */
-export function fontFaceCSS(view: Pick<PlayOpen, 'slug' | 'fonts'>): string {
+export function fontFaceCSS(view: Pick<PlayOpen, 'slug' | 'fonts' | 'mediaKey'>): string {
   const lines: string[] = [];
   for (const [, fontInfo] of Object.entries(view.fonts)) {
     for (const [styleKey, mediaId] of Object.entries(fontInfo.styles)) {
       const isItalic = styleKey.endsWith('i');
       const weight = isItalic ? styleKey.slice(0, -1) : styleKey;
-      const url = playMediaUrl(view.slug, mediaId);
+      const url = playMediaUrl(view.slug, mediaId, view.mediaKey);
       lines.push(
         `@font-face { font-family: "${fontInfo.family}"; src: url("${url}") format("woff2"); font-weight: ${weight}; font-style: ${isItalic ? 'italic' : 'normal'}; font-display: swap; }`,
       );

@@ -169,6 +169,39 @@ describe('PL-01…PL-05 · публикация и открытие плеера
     await pub(t, `/play/${p.slug}/media/${mediaId}`).expect(404);
   });
 
+  it('PL-08, PL-09 · ADR-132 · файлы сборки с паролем и «18+» отдаются только с ключом, который выдаёт открытая сборка; картинка превью — без ключа', async () => {
+    const ownerId = ((await call(t, cookie, 'get', '/auth/account').expect(200)).body as { id: string }).id;
+    // A password is on paid plans and an own preview picture on «Про» (04-TARIFFS): the owner gets «Про» for the test.
+    await db.db.insert(schema.subscriptions).values({ userId: ownerId, planCode: 'PRO', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });
+    const photo = createId();
+    const cover = createId();
+    mkdirSync(path.join(os.tmpdir(), ownerId), { recursive: true });
+    for (const id of [photo, cover]) {
+      writeFileSync(path.join(os.tmpdir(), ownerId, id), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+      await db.db.insert(schema.media).values({ id, ownerId, kind: 'IMAGE', status: 'READY', mime: 'image/jpeg', bytes: 4, sha256: id.padEnd(64, '0'), variants: {} });
+    }
+    const p = await project((d) => {
+      d.screens[0]!.blocks.push(createBlock('image', { props: { media: { source: 'media', id: photo } } } as never));
+      d.meta.ogImage = { source: 'media', id: cover };
+    });
+    await call(t, cookie, 'patch', `/projects/${p.id}/access-settings`, { password: 'секрет-42', age18: true }).expect(200);
+    await call(t, cookie, 'post', `/projects/${p.id}/publish`).expect(200);
+    // Behind the gate: no document, no file without the key; the preview picture is for messengers.
+    expect((await pub(t, `/play/${p.slug}`).expect(200)).body.state).toBe('password');
+    await pub(t, `/play/${p.slug}/media/${photo}`).expect(404);
+    await pub(t, `/play/${p.slug}/media/${photo}?k=${'x'.repeat(32)}`).expect(404);
+    await pub(t, `/play/${p.slug}/media/${cover}`).expect(200);
+    const opened = (await request(t.http()).post(`/${API_PREFIX}/play/${p.slug}/enter`).set('X-Blokum-CSRF', '1').send({ password: 'секрет-42', age18: true }).expect(200)).body as { state: string; mediaKey?: string };
+    expect(opened.state).toBe('ok');
+    expect(opened.mediaKey).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    await pub(t, `/play/${p.slug}/media/${photo}?k=${opened.mediaKey!}`).expect(200);
+    // An open project needs no key and gets none.
+    const plain = await project((d) => void d.screens[0]!.blocks.push(createBlock('image', { props: { media: { source: 'media', id: photo } } } as never)));
+    await call(t, cookie, 'post', `/projects/${plain.id}/publish`).expect(200);
+    expect((await pub(t, `/play/${plain.slug}`).expect(200)).body.mediaKey).toBeUndefined();
+    await pub(t, `/play/${plain.slug}/media/${photo}`).expect(200);
+  });
+
   it('PL-05, PL-22 · по умолчанию noindex и страница «Вы переходите»; «Про» может разрешить индексацию, на «Старте» — 402; после понижения тарифа сборка снова закрыта от поиска', async () => {
     const p = await project();
     await call(t, cookie, 'post', `/projects/${p.id}/publish`).expect(200);

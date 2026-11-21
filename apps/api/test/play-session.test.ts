@@ -6,6 +6,7 @@ import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import { PassageNoticesService } from '../src/play/passage-notices.service.js';
+import { PlaySessionsService } from '../src/play/play-sessions.service.js';
 import { createTestDb, grantPlan, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
 
 let phoneCounter = 0;
@@ -189,6 +190,28 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
       // «В конце» ответ можно менять до конца.
       await answer(sid, z.q1.id, { kind: 'choice', optionIds: [z.q1.optionIds[1]!] }).expect(200);
     }
+  });
+
+  it('TS-13 · ADR-132 · окна частоты ответов затихших прохождений убираются из памяти раз в минуту', () => {
+    const raw: object = t.app.get(PlaySessionsService);
+    const service = raw as { throttle(id: string, now: number): void; throttledCount: number };
+    const t0 = Date.now() + 10 * 60_000;
+    service.throttle('tihaya_sessiya_1', t0);
+    service.throttle('tihaya_sessiya_2', t0);
+    expect(service.throttledCount).toBeGreaterThanOrEqual(2);
+    service.throttle('novaya_sessiya', t0 + 2 * 60_000);
+    expect(service.throttledCount).toBe(1);
+  });
+
+  it('L-03 · PL-15 · ADR-132 · завершение сразу после старта не раскрывает ключ: правильные варианты — только у отвеченных вопросов', async () => {
+    const z = await quiz('end');
+    const empty = (await open(t, 'post', `/play/sessions/${await startSession(z.id)}/complete`).expect(200)).body as { feedback: Array<{ blockId: string; correctOptionIds: string[] }> };
+    expect(empty.feedback.every((f) => f.correctOptionIds.length === 0)).toBe(true);
+    const half = await startSession(z.id);
+    await answer(half, z.q1.id, { kind: 'choice', optionIds: [z.q1.optionIds[1]!] }).expect(200);
+    const done = (await open(t, 'post', `/play/sessions/${half}/complete`).expect(200)).body as { feedback: Array<{ blockId: string; correctOptionIds: string[] }> };
+    expect(done.feedback.find((f) => f.blockId === z.q1.id)!.correctOptionIds).toEqual([z.q1.optionIds[0]]);
+    expect(done.feedback.find((f) => f.blockId === z.q2.id)!.correctOptionIds).toEqual([]);
   });
 
   it('PL-15 · итог считает сервер: баллы, правильные, результат по диапазону; повтор не считает завершение дважды; после конца ответы не принимаются', async () => {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Ip, NotFoundException, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Ip, NotFoundException, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Public } from '../auth/decorators.js';
 import { PlaySessionsService } from './play-sessions.service.js';
@@ -109,14 +109,25 @@ export class PlayController {
   }
 
   @Get(':slug/media/:mediaId')
-  async media(@Param('slug') slug: string, @Param('mediaId') mediaId: string, @Res() res: Response): Promise<void> {
-    const { path, mime } = await this.play.mediaFile(slug, mediaId);
+  async media(@Param('slug') slug: string, @Param('mediaId') mediaId: string, @Query('k') key: string | undefined, @Res() res: Response): Promise<void> {
+    const { path, mime } = await this.play.mediaFile(slug, mediaId, key);
     await new Promise<void>((resolve, reject) => {
       res.sendFile(
         path,
         { headers: { 'Content-Type': mime, 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' }, dotfiles: 'allow' },
-        (err) => (err ? reject(err) : resolve()),
+        (err?: Error & { status?: number; code?: string }) => {
+          if (!err) return resolve();
+          // The browser closed the connection (scrolled past a video, left the page) or asked for a range beyond the file: the answer is
+          // already started or is the browser's own business — no «500» on top of it (seen in the server log, 20.11).
+          if (res.headersSent || err.code === 'ECONNABORTED' || err.message === 'Request aborted') return resolve();
+          if (err.status === 416) {
+            res.status(416).end();
+            return resolve();
+          }
+          reject(err);
+        },
       );
     });
   }
+
 }
