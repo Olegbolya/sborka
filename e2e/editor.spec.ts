@@ -231,6 +231,13 @@ test.describe('E-17 · автосохранение и сеть', () => {
     // the browser queue the next tab finds.
     const blockSaves = (route: Route) => (route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.fallback());
     await context.route('**/api/v1/projects/*/draft', blockSaves);
+    // Playwright may lift the tab's offline emulation before `pagehide` fires on close: then `navigator.onLine` is true for a moment
+    // and the closing tab's `keepalive` request leaves outside the routes of the context (CI 8eb2a55 and 8e35f49, desktop-1440). The
+    // condition of the test is «the tab is closed with no network», so inside the tab a request meant to outlive it fails as without one.
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => (init?.keepalive ? Promise.reject(new TypeError('Нет сети')) : real(input, init));
+    });
     await page.close(); // the tab is closed while there is no network
     await new Promise((resolve) => setTimeout(resolve, 600));
     await context.setOffline(false);
