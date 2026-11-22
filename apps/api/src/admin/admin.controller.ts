@@ -332,6 +332,21 @@ export class AdminController {
   }
 
   @Roles('ADMIN')
+  @Get('library/collections/:id/items')
+  libraryItems(@Param('id') id: string) {
+    return this.libAdmin.listItems(id);
+  }
+
+  @Roles('ADMIN')
+  @Post('library/items/upload')
+  @HttpCode(201)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 21 * 1024 * 1024 } }))
+  uploadLibraryItem(@UploadedFile() file: Express.Multer.File | undefined, @Body() body: Body, @CurrentUser() user: RequestUser) {
+    if (!file?.buffer?.length) throw new BadRequestException({ error: { code: 'FILE_MISSING', message: 'Файл не передан' } });
+    return this.libAdmin.uploadItem(file.buffer, body ?? {}, user.id);
+  }
+
+  @Roles('ADMIN')
   @Post('library/import')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } }))

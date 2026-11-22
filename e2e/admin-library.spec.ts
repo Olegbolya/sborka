@@ -1,0 +1,64 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { adminLogin } from './helpers/auth';
+
+/** Свой администратор на проект Playwright (scripts/e2e-api.sh): второй вход тем же аккаунтом упрётся в уже настроенный второй шаг. */
+const libraryAdminId = (info: { project: { name: string } }): string => (info.project.name.startsWith('mobile') ? '700000000048' : '700000000047');
+
+/* AD-10 · LB-04 · LB-05 · раздел «Библиотека» в админке: коллекция, единица файлом с карточкой лицензии, обработка, снятие. */
+test.describe('AD-10 · библиотека в админке', () => {
+  test('AD-10 · LB-05 · LB-04 · коллекция, загрузка файла с лицензией, файл проходит проверку, снятие с причиной', async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await adminLogin(page, { id: libraryAdminId(info), name: 'Администратор библиотеки' });
+    await page.goto('/admin/library');
+    await expect(page.getByRole('heading', { name: 'Библиотека', level: 1 })).toBeVisible();
+
+    const title = `Наклейки ${info.project.name} ${Date.now()}`;
+    await page.getByLabel('Вид').selectOption('STICKERS');
+    await page.getByLabel('Название коллекции').fill(title);
+    await page.getByRole('button', { name: 'Создать коллекцию' }).click();
+    const card = page.getByTestId('library-collection').filter({ hasText: title });
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'Открыть' }).click();
+    await expect(card).toContainText('Единиц: 0');
+
+    // An 8×8 orange PNG.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEklEQVQYlWN4Ea71Hx9mGBkKAGqpmgH833wPAAAAAElFTkSuQmCC', 'base64');
+    await card.getByLabel('Файл для библиотеки').setInputFiles({ name: 'zvezda.png', mimeType: 'image/png', buffer: png });
+    await card.getByLabel('Название', { exact: true }).fill('Звезда');
+    await card.getByLabel('Лицензия', { exact: true }).selectOption('OWN');
+    await card.getByLabel('Автор', { exact: true }).fill('Владелец');
+    await card.getByLabel(/^Источник/).fill('своя работа');
+    await card.getByLabel(/^Метки/).fill('праздник, звезда');
+    await card.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(card).toContainText('Добавлено');
+    const item = card.getByTestId('library-item').filter({ hasText: 'Звезда' });
+    await expect(item).toContainText('Своя работа');
+    await expect(item).toContainText('метки: праздник, звезда');
+
+    // The worker runs in e2e (scripts/e2e-api.sh): the file passes the checks and becomes ready.
+    await expect(async () => {
+      await card.getByRole('button', { name: 'Свернуть' }).click();
+      await card.getByRole('button', { name: 'Открыть' }).click();
+      await expect(item).toContainText('файл готов', { timeout: 2_000 });
+    }).toPass({ timeout: 45_000 });
+    mkdirSync('e2e/__screenshots__', { recursive: true });
+    await card.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `e2e/__screenshots__/admin-library-${info.project.name}.png`, fullPage: true });
+
+    page.once('dialog', (d) => void d.accept());
+    await item.getByLabel(/^Причина снятия/).fill('Заменена новой версией');
+    await item.getByRole('button', { name: 'Снять' }).click();
+    await expect(item).toContainText('Снята');
+    await expect(item).toContainText('Заменена новой версией');
+
+    // The manifest lists only what is in the library now: the withdrawn item is not there. The phone emulation of Playwright treats
+    // the saving of a file as a navigation and waits on it, so the manifest is checked in the computer profile.
+    if (info.project.name.startsWith('mobile')) return;
+    const manifest = page.waitForResponse((r) => r.url().endsWith('/api/v1/admin/library/licenses') && r.status() === 200);
+    await page.getByRole('button', { name: 'Скачать манифест лицензий' }).click();
+    const rows = (await (await manifest).json()) as Array<{ collectionTitle: string }>;
+    expect(rows.filter((r) => r.collectionTitle === title)).toEqual([]);
+    await expect(page.getByText('Манифест скачан')).toBeVisible();
+  });
+});

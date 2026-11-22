@@ -539,7 +539,7 @@
 | LB-03 | P4.7 | `apps/web/components/editor/LeftPanel.tsx#LibraryPanel` | `e2e/library.spec.ts` |
 | LB-04 | P4.7 | `apps/api/src/play/play.service.ts#mediaOf`; `apps/api/src/admin/library-admin.service.ts#withdrawItem`; `apps/api/src/play/play.service.ts#fontsOf` | `apps/api/test/library.test.ts`; `apps/api/test/play.test.ts` |
 | LB-05 | P4.7 | `apps/api/src/admin/library-admin.service.ts#importZip`; `apps/api/src/admin/admin.controller.ts` | `apps/api/test/library.test.ts` |
-| AD-10 | P4.7 | `apps/api/src/admin/library-admin.service.ts`; `apps/api/src/admin/admin.controller.ts` | `apps/api/test/library.test.ts` |
+| AD-10 | P4.7 | `apps/api/src/admin/library-admin.service.ts`; `apps/api/src/admin/admin.controller.ts`; `apps/web/app/admin/library/page.tsx` | `apps/api/test/library.test.ts`; `e2e/admin-library.spec.ts` |
 | E-21 | P3.9 | `apps/web/components/editor/PenTool.tsx`; `apps/web/components/editor/Canvas.tsx`; `apps/web/lib/editor/style-specs.ts`; `apps/web/components/editor/StylePanels.tsx` | `e2e/pen-tool.spec.ts` |
 | TS-27 | P3.9 | `apps/api/src/editor/svg-import.service.ts`; `apps/api/src/editor/editor.controller.ts`; `apps/api/src/editor/editor.module.ts` | `apps/api/test/svg-import.test.ts` |
 | TPL-01 | P3.11 | `apps/api/src/projects/templates.controller.ts`; `apps/api/src/projects/projects.service.ts#saveProjectAsTemplate`; `apps/web/components/editor/TopBar.tsx` | `apps/api/test/templates.test.ts`; `e2e/templates.spec.ts` |

@@ -209,30 +209,9 @@ export class LibraryAdminService {
 
         // ADR-133 · the file is checked by its content, saved and handed to the worker like any upload (antivirus, EXIF, variants);
         // the participant sees it only once it is READY.
-        if (fileBuf.length > IMPORT_MAX_FILE) { errors.push(`Строка ${i + 1}: файл ${filename} больше ${IMPORT_MAX_FILE / 1024 / 1024} МБ`); continue; }
-        let detected: { kind: MediaKind; mime: string };
-        try {
-          detected = await checkSignature(fileBuf);
-        } catch (e) {
-          errors.push(`Строка ${i + 1}: ${e instanceof SignatureError ? e.message : 'файл не распознан'}`);
-          continue;
-        }
-        const mediaId = createId();
-        const key = `${adminId}/${mediaId}`;
-        const filePath = this.storage.getPath(key);
-        await mkdir(path.dirname(filePath), { recursive: true });
-        await writeFile(filePath, fileBuf);
-        await this.db.insert(schema.media).values({
-          id: mediaId,
-          ownerId: adminId,
-          kind: detected.kind,
-          status: 'UPLOADED',
-          mime: detected.mime,
-          bytes: fileBuf.length,
-          sha256: createHash('sha256').update(fileBuf).digest('hex'),
-          variants: {},
-        });
-        await this.queue?.add(MEDIA_PROCESS_JOB, { mediaId, ownerId: adminId, filePath, mime: detected.mime, kind: detected.kind });
+        const stored = await this.storeFile(fileBuf, adminId);
+        if ('error' in stored) { errors.push(`Строка ${i + 1}: ${stored.error}`); continue; }
+        const { mediaId } = stored;
 
         await this.db.insert(schema.libraryItems).values({
           id: createId(),
@@ -259,6 +238,80 @@ export class LibraryAdminService {
 
     await this.audit.log({ action: 'LIBRARY_IMPORT', actorId: adminId, targetType: 'library_import', targetId: adminId, meta: { imported, errors: errors.length } });
     return { imported, errors };
+  }
+
+  /**
+   * ADR-133 · one file of the library: checked by its content, saved under the administrator and handed to the worker like any
+   * upload (antivirus, metadata, variants); participants see it only once it is READY.
+   */
+  private async storeFile(buf: Buffer, adminId: string): Promise<{ mediaId: string } | { error: string }> {
+    if (buf.length === 0) return { error: 'файл пустой' };
+    if (buf.length > IMPORT_MAX_FILE) return { error: `файл больше ${IMPORT_MAX_FILE / 1024 / 1024} МБ` };
+    let detected: { kind: MediaKind; mime: string };
+    try {
+      detected = await checkSignature(buf);
+    } catch (e) {
+      return { error: e instanceof SignatureError ? e.message : 'файл не распознан' };
+    }
+    const mediaId = createId();
+    const filePath = this.storage.getPath(`${adminId}/${mediaId}`);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, buf);
+    await this.db.insert(schema.media).values({
+      id: mediaId,
+      ownerId: adminId,
+      kind: detected.kind,
+      status: 'UPLOADED',
+      mime: detected.mime,
+      bytes: buf.length,
+      sha256: createHash('sha256').update(buf).digest('hex'),
+      variants: {},
+    });
+    await this.queue?.add(MEDIA_PROCESS_JOB, { mediaId, ownerId: adminId, filePath, mime: detected.mime, kind: detected.kind });
+    return { mediaId };
+  }
+
+  /** AD-10 · one item uploaded as a file with its licence card (the admin page «Библиотека»). Fonts come in by the font id. */
+  async uploadItem(file: Buffer, body: unknown, adminId: string) {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const collectionId = text(b.collectionId, 'Коллекция', 50);
+    const [col] = await this.db.select({ kind: schema.libraryCollections.kind }).from(schema.libraryCollections).where(eq(schema.libraryCollections.id, collectionId));
+    if (!col) throw fail(404, 'NOT_FOUND', 'Коллекция не найдена');
+    if (col.kind === 'FONTS') throw fail(422, 'FONT_BY_ID', 'Шрифт добавляется по номеру уже загруженного шрифта, а не файлом.');
+    // The card is checked before the file is stored: a refused card leaves nothing behind.
+    text(b.title, 'Название', 200);
+    validLicense(b.license);
+    text(b.author, 'Автор', 200);
+    text(b.source, 'Источник', 500);
+    const stored = await this.storeFile(file, adminId);
+    if ('error' in stored) throw fail(422, 'FILE_REJECTED', `Файл не принят: ${stored.error}.`);
+    const tags = typeof b.tags === 'string' ? b.tags.split(/[|,]/).map((t) => t.trim()).filter(Boolean) : b.tags;
+    return this.addItem({ ...b, tags, mediaId: stored.mediaId, fontId: null }, adminId);
+  }
+
+  /** AD-10 · the items of a collection for the admin page: active and withdrawn, with the processing status of the file. */
+  async listItems(collectionId: string) {
+    return this.db
+      .select({
+        id: schema.libraryItems.id,
+        title: schema.libraryItems.title,
+        license: schema.libraryItems.license,
+        author: schema.libraryItems.author,
+        source: schema.libraryItems.source,
+        attribution: schema.libraryItems.attribution,
+        tags: schema.libraryItems.tags,
+        active: schema.libraryItems.active,
+        withdrawnAt: schema.libraryItems.withdrawnAt,
+        withdrawReason: schema.libraryItems.withdrawReason,
+        mediaId: schema.libraryItems.mediaId,
+        fontId: schema.libraryItems.fontId,
+        mediaStatus: schema.media.status,
+        mediaKind: schema.media.kind,
+      })
+      .from(schema.libraryItems)
+      .leftJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
+      .where(eq(schema.libraryItems.collectionId, collectionId))
+      .orderBy(asc(schema.libraryItems.title));
   }
 
   /**

@@ -415,4 +415,35 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
     const res = await request(t.http()).post(`/${API_PREFIX}/admin/library/import`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', zip.toBuffer(), { filename: 'bomba.zip', contentType: 'application/zip' }).expect(422);
     expect(res.body.error.code).toBe('ZIP_FILE_TOO_LARGE');
   });
+
+  it('AD-10 · LB-05 · загрузка одной единицы файлом с карточкой лицензии и список единиц коллекции (страница «Библиотека» админки)', async () => {
+    if (skip()) return;
+    const cookie = await loginAsAdmin();
+    const col = (await request(t.http()).post(`/${API_PREFIX}/admin/library/collections`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ kind: 'BACKGROUNDS', title: 'Фоны по одному' }).expect(201)).body as { id: string };
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({ create: { width: 6, height: 4, channels: 3, background: '#2a7be8' } }).png().toBuffer();
+    const send = (fields: Record<string, string>, file: Buffer, name = 'fon.png') => {
+      let r = request(t.http()).post(`/${API_PREFIX}/admin/library/items/upload`).set('Cookie', cookie).set('X-Blokum-CSRF', '1');
+      for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+      return r.attach('file', file, { filename: name, contentType: 'image/png' });
+    };
+    const card = { collectionId: col.id, title: 'Синий фон', license: 'CC0', author: 'Владелец', source: 'своя работа', tags: 'синий|фон' };
+    // Without a licence the card is refused and nothing is stored.
+    const before = (await db.db.select().from(schema.media)).length;
+    expect((await send({ ...card, license: '' }, png).expect(422)).body.error.code).toBe('INVALID_LICENSE');
+    expect((await send(card, Buffer.from('<html></html>'), 'fon.html').expect(422)).body.error.code).toBe('FILE_REJECTED');
+    expect((await db.db.select().from(schema.media)).length).toBe(before);
+    const item = (await send(card, png).expect(201)).body as { id: string; mediaId: string; tags: string[]; active: boolean };
+    expect(item).toMatchObject({ active: true, tags: ['синий', 'фон'] });
+    const [m] = await db.db.select().from(schema.media).where(eq(schema.media.id, item.mediaId));
+    expect(m).toMatchObject({ kind: 'IMAGE', status: 'UPLOADED', bytes: png.length });
+    await request(t.http()).delete(`/${API_PREFIX}/admin/library/items/${item.id}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ reason: 'Заменён' }).expect(204);
+    const list = (await request(t.http()).get(`/${API_PREFIX}/admin/library/collections/${col.id}/items`).set('Cookie', cookie).expect(200)).body as Array<Record<string, unknown>>;
+    expect(list).toEqual([expect.objectContaining({ id: item.id, title: 'Синий фон', active: false, withdrawReason: 'Заменён', mediaStatus: 'UPLOADED', mediaKind: 'IMAGE' })]);
+    // A fonts collection takes a font by its id, not a file.
+    const fonts = (await request(t.http()).post(`/${API_PREFIX}/admin/library/collections`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ kind: 'FONTS', title: 'Шрифты' }).expect(201)).body as { id: string };
+    expect((await send({ ...card, collectionId: fonts.id }, png).expect(422)).body.error.code).toBe('FONT_BY_ID');
+    const user = await loginViaOtp();
+    await request(t.http()).get(`/${API_PREFIX}/admin/library/collections/${col.id}/items`).set('Cookie', user).expect(403);
+  });
 });

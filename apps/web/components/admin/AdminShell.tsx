@@ -19,6 +19,7 @@ const LINKS: Array<{ href: string; label: string; admin?: boolean }> = [
   { href: '/admin/users', label: 'Пользователи' },
   { href: '/admin/legal', label: 'Заявления и требования' },
   { href: '/admin/content', label: 'Шаблоны и темы', admin: true },
+  { href: '/admin/library', label: 'Библиотека', admin: true },
   { href: '/admin/payments', label: 'Платежи и доход', admin: true },
   { href: '/admin/promo', label: 'Промокоды', admin: true },
   { href: '/admin/safety', label: 'Словари проверки', admin: true },
