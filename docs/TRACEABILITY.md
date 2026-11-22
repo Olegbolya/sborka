@@ -297,6 +297,7 @@
 | AD-01 | P2.6 | `apps/api/src/auth/totp.service.ts`; `apps/api/src/auth/otp.service.ts`; `apps/api/src/auth/otp.controller.ts`; `apps/api/src/auth/account.service.ts`; `apps/api/src/config.ts` | `apps/api/test/admin.test.ts` |
 | AD-08 | P2.6 | `apps/api/src/auth/audit-log.service.ts`; `packages/db/src/schema/moderation.ts` | `apps/api/test/admin.test.ts` |
 | B-02 | P4.1 | `apps/api/src/media/media.controller.ts`; `apps/api/src/media/media.service.ts`; `apps/api/src/media/entitlements.ts`; `apps/api/src/media/signatures.ts` | `apps/api/test/media.test.ts` |
+| B-02 | P4.2 | `apps/worker/src/media/images.ts#heicToJpeg`; `apps/worker/src/media/processor.ts`; `infra/server-setup.sh` | `apps/worker/test/images.test.ts` |
 | B-03 | P4.1 | `apps/api/src/media/signatures.ts#GIF`; `apps/api/src/media/media.service.ts` | `apps/api/test/media.test.ts` |
 | B-04 | P4.1 | `apps/api/src/media/signatures.ts#VIDEO`; `apps/api/src/media/media.service.ts`; `apps/api/src/media/entitlements.ts` | `apps/api/test/media.test.ts` |
 | B-05 | P4.1 | `apps/api/src/media/signatures.ts#AUDIO`; `apps/api/src/media/media.service.ts`; `apps/api/src/media/entitlements.ts` | `apps/api/test/media.test.ts` |

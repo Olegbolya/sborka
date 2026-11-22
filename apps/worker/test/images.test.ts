@@ -4,10 +4,14 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { processImage } from '../src/media/images.js';
+import { fileURLToPath } from 'node:url';
+import { isHeifConvertAvailable } from '../src/media/images.js';
 import { isFfmpegAvailable } from '../src/media/video.js';
 
 // Read before the tests are collected: `skipIf` takes the value at once.
 const ffmpegOk = await isFfmpegAvailable();
+// B-02: heif-convert (libheif with libde265) is on the server (infra/server-setup.sh); without it the HEIC test is skipped.
+const heifOk = await isHeifConvertAvailable();
 
 let tmpDir = '';
 
@@ -90,5 +94,21 @@ describe('B-07 · анимированные картинки', () => {
     expect(meta.pages).toBe(4);
     const result = await processImage(webp, path.join(tmpDir, 'apng-out'), 'apng');
     expect(await frames(result.variants.original)).toBe(4);
+  });
+});
+
+describe('B-02 · фото HEIC с iPhone', () => {
+  it.skipIf(!heifOk)('B-02 · HEIC (HEVC) переводится в JPEG и дальше становится WebP нужного размера без EXIF', async () => {
+    const { heicToJpeg } = await import('../src/media/images.js');
+    // A real HEIC with an HEVC picture (made by heif-enc with x265): sharp's own build cannot decode it.
+    const src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'photo-64x48.heic');
+    const jpg = path.join(tmpDir, 'photo.jpg');
+    await heicToJpeg(src, jpg);
+    expect((await sharp(jpg).metadata()).format).toBe('jpeg');
+    const result = await processImage(jpg, path.join(tmpDir, 'heic-out'), 'heicphoto');
+    expect(result.meta).toMatchObject({ mime: 'image/webp', width: 64, height: 48 });
+    const out = await sharp(result.variants.original).metadata();
+    expect(out.format).toBe('webp');
+    expect(out.exif).toBeUndefined();
   });
 });

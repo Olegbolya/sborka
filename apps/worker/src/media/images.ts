@@ -14,6 +14,24 @@ export async function apngToAnimatedWebp(srcPath: string, destPath: string): Pro
   await exec('ffmpeg', ['-v', 'error', '-f', 'apng', '-i', srcPath, '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', '82', '-pix_fmt', 'yuva420p', '-loop', '0', '-an', '-y', '-f', 'webp', destPath]);
 }
 
+/** B-02 · whether `heif-convert` (libheif with the HEVC decoder libde265) is installed: sharp's own build cannot decode HEVC. */
+export async function isHeifConvertAvailable(): Promise<boolean> {
+  try {
+    await exec('heif-convert', ['--version'], { timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * B-02 · a HEIC/HEIF photo (iPhone: HEVC in tiles) becomes a JPEG with the rotation applied; the JPEG then goes the usual way of a
+ * picture (WebP, variants, no EXIF). Only the primary image is taken.
+ */
+export async function heicToJpeg(srcPath: string, destPath: string): Promise<void> {
+  await exec('heif-convert', ['-q', '92', srcPath, destPath], { timeout: 60_000 });
+}
+
 export interface ImageVariants {
   '480w': string;
   '960w'?: string;

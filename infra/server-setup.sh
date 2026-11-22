@@ -98,9 +98,10 @@ run chmod 755 "$DATA" "$DATA/media"
 done_ "медиа ($DATA/media) доступны nginx на чтение, остальное — только $DEPLOY_USER"
 
 # ── 2. Системные пакеты ───────────────────────────────────────────────────────
-step "Пакеты: ffmpeg, ClamAV (с клиентом демона clamdscan), certbot, age"
+# ADR-138: libheif-examples (heif-convert) + libheif-plugin-libde265 — фото HEIC с iPhone (B-02), в sharp нет кодека HEVC.
+step "Пакеты: ffmpeg, ClamAV (с клиентом демона clamdscan), HEIC (heif-convert), certbot, age"
 need_pkgs=()
-for p in ffmpeg clamav clamav-daemon clamdscan certbot age; do
+for p in ffmpeg clamav clamav-daemon clamdscan libheif-examples libheif-plugin-libde265 certbot age; do
   if [ "$DRY_RUN" = 0 ] && dpkg -s "$p" >/dev/null 2>&1; then skip "$p"; else need_pkgs+=("$p"); fi
 done
 if [ "${#need_pkgs[@]}" -gt 0 ]; then

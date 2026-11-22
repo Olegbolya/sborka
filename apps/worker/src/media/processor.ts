@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import type { Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
-import { apngToAnimatedWebp, processImage } from './images.js';
+import { apngToAnimatedWebp, heicToJpeg, isHeifConvertAvailable, processImage } from './images.js';
 import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
 import { computePhash, phashDistance, PHASH_MAX_DISTANCE } from './phash.js';
@@ -18,7 +18,7 @@ import { DEFAULT_MAX_VIDEO_HEIGHT, isFfmpegAvailable, assertVideoLength, process
 
 /** TS-20, TS-21 · ADR-133 · a tool the processing cannot go without is missing; the job is retried by the queue. */
 export class ScannerUnavailableError extends Error {
-  constructor(public readonly tool: 'ClamAV' | 'ffmpeg') {
+  constructor(public readonly tool: 'ClamAV' | 'ffmpeg' | 'heif-convert') {
     super(`${tool} недоступен`);
   }
 }
@@ -114,6 +114,17 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
           throw new ScannerUnavailableError('ffmpeg');
         } else {
           logger.warn({ mediaId }, 'ffmpeg недоступен — у APNG останется только первый кадр (B-07)');
+        }
+      }
+      // B-02 · a HEIC/HEIF photo becomes a JPEG first: sharp has no HEVC decoder (AVIF it reads by itself).
+      if (data.mime === 'image/heic' || data.mime === 'image/heif') {
+        if (await isHeifConvertAvailable()) {
+          source = `${filePath}_heic.jpg`;
+          await heicToJpeg(filePath, source);
+        } else if (scannersRequired()) {
+          throw new ScannerUnavailableError('heif-convert');
+        } else {
+          logger.warn({ mediaId }, 'heif-convert недоступен — фото HEIC без перевода в JPEG, обработка может не пройти (B-02)');
         }
       }
       const result = await processImage(source, destDir, mediaId);

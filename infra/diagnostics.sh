@@ -26,6 +26,7 @@ echo "== Инструменты обработки файлов (обязате�
 echo "  ffmpeg: $(ffmpeg -version 2>/dev/null | head -n 1 | cut -c1-60 || echo 'НЕ НАЙДЕН — видео, GIF и звук будут ждать')"
 echo "  clamdscan: $(clamdscan --version 2>/dev/null | cut -c1-60 || echo 'нет')"
 echo "  clamscan: $(clamscan --version 2>/dev/null | cut -c1-60 || echo 'НЕ НАЙДЕН — файлы будут ждать антивирус')"
+echo "  heif-convert (фото HEIC): $(command -v heif-convert >/dev/null && echo есть || echo 'НЕТ — фото HEIC будут ждать; владельцу: server-setup.sh')"
 db_url="$(grep '^DATABASE_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
 echo "  файлы, ждущие обработки дольше часа: $( [ -n "$db_url" ] && psql "$db_url" -Atc "select count(*) from media where status in ('UPLOADED','PROCESSING') and created_at < now() - interval '1 hour'" 2>/dev/null || echo 'не удалось прочитать')"
 # The notice to Roskomnadzor says backups are encrypted (infra/backup.sh refuses to make an unencrypted one): whether the key is set
