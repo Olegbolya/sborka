@@ -587,7 +587,7 @@
 | AD-12 | P7.7 | `packages/db/src/schema/billing.ts#appSettings`; `packages/db/migrations/0015_app_settings.sql`; `apps/api/src/payments/npd-income.service.ts`; `apps/api/src/payments/payments-admin.service.ts`; `apps/api/src/payments/payments-admin.controller.ts`; `apps/api/src/payments/payments.service.ts#markPaid`; `apps/web/app/admin/payments/page.tsx` | `apps/api/test/payments.test.ts`, `e2e/payments-admin.spec.ts` |
 | D-05 | P6.5 | `apps/api/src/projects/analytics.service.ts#rollup`; `apps/api/src/projects/analytics.service.ts#analytics`; `apps/api/src/projects/analytics.controller.ts`; `apps/web/components/cabinet/AnalyticsTab.tsx`; `apps/web/app/cabinet/projects/[id]/page.tsx` | `apps/api/test/analytics.test.ts`, `e2e/analytics.spec.ts` |
 | E-08 | копирование с содержимым | `apps/web/lib/editor/clipboard.ts#copyScreen,pasteScreen,readScreenClipboard`; `apps/web/components/editor/LeftPanel.tsx`; `apps/web/components/editor/Inspector.tsx` | `apps/web/test/clipboard-screen.test.ts`, `e2e/copy.spec.ts` |
-| N-02 | P11.1 | `infra/load/play.js`; `.github/workflows/load-test.yml`; `docs/LOAD-TEST.md` | `e2e/load-reference.spec.ts` (сборки проходятся); замер p95 — `docs/LOAD-TEST.md` |
+| N-02 | P11.1 | `infra/load/play.js`; `.github/workflows/load-test.yml`; `.github/workflows/load-test-server.yml`; `docs/LOAD-TEST.md` | `e2e/load-reference.spec.ts` |
 | E-16 | P3.1 | `apps/web/components/editor/TopBar.tsx` | `e2e/editor.spec.ts` |
 | E-19 | P3.2 | `apps/web/components/editor/HistoryDialog.tsx` | `apps/api/test/drafts.test.ts`, `e2e/editor.spec.ts` |
 | E-20 | P3.13 | `apps/web/components/editor/PreviewDialog.tsx` | `apps/web/test/editor-preview.test.ts`, `e2e/preview.spec.ts` |
