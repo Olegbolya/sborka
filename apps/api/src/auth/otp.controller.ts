@@ -5,6 +5,7 @@ import { API_CONFIG } from '../tokens.js';
 import { Public } from './decorators.js';
 import { OtpService } from './otp.service.js';
 import { sessionCookieHeader } from './session.service.js';
+import { clientIp } from '../client-ip.js';
 
 class RequestCodeDto {
   phone!: string;
@@ -33,7 +34,7 @@ export class OtpController {
   @Post('request')
   @HttpCode(200)
   async requestCode(@Body() body: RequestCodeDto, @Req() req: Request): Promise<{ ok: true }> {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? req.socket?.remoteAddress ?? '0.0.0.0';
+    const ip = clientIp(req) || '0.0.0.0';
     await this.otp.requestCode(body.phone, body.captchaToken ?? '', ip);
     return { ok: true };
   }
@@ -42,7 +43,7 @@ export class OtpController {
   @Post('verify')
   @HttpCode(200)
   async verifyCode(@Body() body: VerifyCodeDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<{ requiresTotp: true } | { user: { id: string; role: string; displayName: string } }> {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? req.socket?.remoteAddress ?? '0.0.0.0';
+    const ip = clientIp(req) || '0.0.0.0';
     const ua = req.headers['user-agent'] ?? '';
     const result = await this.otp.verifyCode(body.phone, body.code, ip, ua);
     if (result.requiresTotp) return { requiresTotp: true };
@@ -55,7 +56,7 @@ export class OtpController {
   @Post('totp-verify')
   @HttpCode(200)
   async verifyTotp(@Body() body: VerifyTotpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<{ user: { id: string; role: string; displayName: string } }> {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? req.socket?.remoteAddress ?? '0.0.0.0';
+    const ip = clientIp(req) || '0.0.0.0';
     const ua = req.headers['user-agent'] ?? '';
     const { token, user } = await this.otp.verifyTotp(body.phone, body.code, ip, ua);
     const secure = this.config.databaseUrl.includes('ssl') || process.env.NODE_ENV === 'production';

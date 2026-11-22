@@ -22,12 +22,13 @@ import { SessionService } from './session.service.js';
 import { BadRequestException } from '@nestjs/common';
 import { OAuthService, type OAuthProvider } from './oauth.service.js';
 import { AccountMergeService } from './account-merge.service.js';
+import { clientIp } from '../client-ip.js';
 
 const providerOf = (p: string): OAuthProvider => {
   if (p !== 'vk' && p !== 'yandex') throw new BadRequestException({ error: { code: 'UNKNOWN_PROVIDER', message: 'Такого способа входа нет' } });
   return p;
 };
-const ipOf = (req: Request): string | undefined => (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? req.socket?.remoteAddress;
+const ipOf = (req: Request): string => clientIp(req);
 
 class UpdateProfileDto {
   displayName?: string;
@@ -190,7 +191,7 @@ export class AccountController {
   @Delete('totp')
   @HttpCode(200)
   async disableTotp(@CurrentUser() user: RequestUser, @Req() req: Request): Promise<{ ok: true }> {
-    const ip = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() ?? req.socket?.remoteAddress;
+    const ip = clientIp(req);
     await this.account.disableTotp(user.id, ip);
     return { ok: true };
   }

@@ -3,6 +3,7 @@ import { type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { type AppDeps, AppModule } from './app.module.js';
+import { TRUST_PROXY } from './client-ip.js';
 import { type ApiConfig } from './config.js';
 import { NestPinoLogger } from './observability/nest-logger.js';
 import { requestContext } from './observability/request-id.js';
@@ -20,6 +21,8 @@ export async function createApp(config: ApiConfig, deps: AppDeps): Promise<INest
   // ASVS V14.4.2: an answer of the API is data, not a page: `attachment` keeps a browser from showing a JSON as a document; the file
   // controllers that want `inline` (images) or a named file (exports) say so themselves.
   app.getHttpAdapter().getInstance().disable('x-powered-by');
+  // TS-13: the address of the participant is the one nginx saw, not 127.0.0.1 of the proxy (src/client-ip.ts).
+  app.set('trust proxy', TRUST_PROXY);
   app.use((_req: unknown, res: { setHeader(name: string, value: string): void; getHeader(name: string): unknown; json: (body: unknown) => unknown }, next: () => void) => {
     res.setHeader('Cache-Control', 'no-store');
     const json = res.json.bind(res);

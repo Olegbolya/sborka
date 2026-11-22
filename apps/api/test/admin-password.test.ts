@@ -162,6 +162,16 @@ describe('AD-01 · вход администратора по логину и п
     expect(res.body.error.code).toBe('TOO_MANY_ATTEMPTS');
   });
 
+  it('AD-01 · ASVS V7.1 · адрес, подставленный клиентом в начало X-Forwarded-For, не обходит лимит: считается адрес, который дописал nginx', async () => {
+    // nginx дописывает настоящий адрес в конец заголовка ($proxy_add_x_forwarded_for); всё левее него написал сам клиент.
+    const real = '10.9.9.8';
+    for (let i = 0; i < 20; i++) await post('/auth/admin/login', { login: 'подмена-' + i, password: 'Какой-то-пароль-1' }, { ip: `172.16.0.${i}, ${real}` }).expect(401);
+    const res = await post('/auth/admin/login', { login: 'подмена-ещё', password: 'Какой-то-пароль-1' }, { ip: `172.16.1.1, ${real}` }).expect(429);
+    expect(res.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+    // Другой настоящий адрес — свой счёт.
+    await post('/auth/admin/login', { login: 'подмена-ещё', password: 'Какой-то-пароль-1' }, { ip: `172.16.1.1, 10.9.9.7` }).expect(401);
+  });
+
   it('AD-01 · смена пароля: нужен текущий, слабый новый отклоняется, после смены старый не подходит', async () => {
     await reset();
     const ok = await login(PASSWORD).expect(200);

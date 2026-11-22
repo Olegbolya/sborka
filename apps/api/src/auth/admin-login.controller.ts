@@ -6,11 +6,8 @@ import { AdminPasswordService } from './admin-password.service.js';
 import { MFA_COOKIE } from './admin-mfa.service.js';
 import { CurrentUser, Public, Roles } from './decorators.js';
 import type { RequestUser } from './session.service.js';
+import { clientIp } from '../client-ip.js';
 
-const clientIp = (req: Request): string => {
-  const fwd = req.headers['x-forwarded-for'];
-  return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim() ?? req.socket.remoteAddress ?? '';
-};
 
 /** AD-01 · sign-in of administrators and moderators by login and password (the code of the authenticator follows on /login/2fa). */
 @Controller('auth/admin')

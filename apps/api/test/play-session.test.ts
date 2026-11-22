@@ -289,6 +289,26 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     }
   });
 
+  it('TS-13 · за прокси каждый участник считается по своему адресу, а адрес, подставленный в начало X-Forwarded-For, ничего не меняет', async () => {
+    // Как в рабочей среде: запрос приходит от nginx с 127.0.0.1, настоящий адрес — последний в X-Forwarded-For.
+    const z = await quiz();
+    const limited = await startTestApp({ db: db.db }, { playLimits: { startsPerHourPerIp: 2, answersPerMinutePerSession: 240 } });
+    try {
+      const startFrom = (xff: string) => request(limited.http()).post(`/${API_PREFIX}/play/${z.id}/sessions`).set('X-Blokum-CSRF', '1').set('X-Forwarded-For', xff).send({});
+      await startFrom('203.0.113.11').expect(201);
+      await startFrom('203.0.113.11').expect(201);
+      expect((await startFrom('203.0.113.11').expect(429)).body.error.code).toBe('TOO_MANY_REQUESTS');
+      // Другой участник не страдает от чужого лимита (раньше лимит был один на весь сайт: все приходили с 127.0.0.1).
+      await startFrom('203.0.113.12').expect(201);
+      // Клиент написал в заголовок чужой адрес, nginx дописал настоящий — считается настоящий.
+      await startFrom('198.51.100.7, 203.0.113.11').expect(429);
+      const hashes = new Set((await db.db.select({ h: schema.participantSessions.ipHash }).from(schema.participantSessions).where(eq(schema.participantSessions.projectId, z.id))).map((r) => r.h));
+      expect(hashes.size).toBe(2);
+    } finally {
+      await limited.app.close();
+    }
+  });
+
   it('L-02, PL-15 · ветка по баллам решается на сервере: «баллы за вопрос ≥ 7» ведёт на нужный экран, иначе — дальше', async () => {
     const created = (await call(t, cookie, 'post', '/projects', { title: 'Ветка' }).expect(200)).body as { id: string; document: ProjectDocument; draftVersionNumber: number };
     const doc = created.document;

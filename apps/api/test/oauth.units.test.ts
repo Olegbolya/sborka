@@ -337,18 +337,18 @@ describe('A-01: OAuthController.callback', () => {
     return res;
   };
 
-  it('успех: сеанс в cookie, переход на онбординг; адрес берётся из первого элемента X-Forwarded-For', async () => {
+  it('успех: сеанс в cookie, переход на онбординг; адрес — req.ip (Express с trust proxy), а не первый элемент X-Forwarded-For от клиента', async () => {
     const processCallback = vi.fn().mockResolvedValue({ token: 'tok', user: {} });
-    const res = await call({ processCallback }, { headers: { 'x-forwarded-for': ['1.1.1.1, 2.2.2.2'], 'user-agent': 'UA' } });
-    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '1.1.1.1', 'UA', undefined);
+    const res = await call({ processCallback }, { ip: '2.2.2.2', headers: { 'x-forwarded-for': ['1.1.1.1, 2.2.2.2'], 'user-agent': 'UA' } });
+    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '2.2.2.2', 'UA', undefined);
     expect(res.setHeader).toHaveBeenCalledWith('Set-Cookie', expect.stringContaining('session=tok'));
     expect(res.redirect).toHaveBeenCalledWith(302, 'http://localhost:3110/onboarding');
   });
 
-  it('успех без заголовков: адрес берётся из сокета', async () => {
+  it('успех без адреса у запроса: пустой адрес, а не значение из заголовка', async () => {
     const processCallback = vi.fn().mockResolvedValue({ token: 'tok', user: {} });
-    await call({ processCallback }, { socket: { remoteAddress: '9.9.9.9' } as Request['socket'] });
-    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '9.9.9.9', '', undefined);
+    await call({ processCallback }, { headers: { 'x-forwarded-for': '6.6.6.6' } });
+    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '', '', undefined);
   });
 
   it('отказ провайдера (BadRequest) → страница входа, cookie нет', async () => {

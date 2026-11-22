@@ -5,6 +5,7 @@ import { CurrentUser, Public } from './decorators.js';
 import type { RequestUser } from './session.service.js';
 import { ConsentService, type PendingDocument } from './consent.service.js';
 import { LegalDocumentService } from './legal-document.service.js';
+import { clientIp } from '../client-ip.js';
 
 const VALID_DOC_TYPES = new Set(schema.legalDocuments.type.enumValues);
 
@@ -50,8 +51,7 @@ export class ConsentController {
     if (!Array.isArray(body.documentIds)) {
       throw new BadRequestException({ error: { code: 'INVALID_INPUT', message: 'Список документов должен быть массивом' } });
     }
-    const fwd = req.headers['x-forwarded-for'];
-    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim() ?? req.socket.remoteAddress ?? '';
+    const ip = clientIp(req);
     const ua = req.headers['user-agent'] ?? '';
     await this.consent.recordConsents(user.id, {
       documentIds: body.documentIds,

@@ -6,13 +6,11 @@ import { Public } from './decorators.js';
 import { type OAuthProvider, OAuthService } from './oauth.service.js';
 import { sessionCookieHeader } from './session.service.js';
 import { AdminMfaService, MFA_COOKIE } from './admin-mfa.service.js';
+import { clientIp } from '../client-ip.js';
 
 const cookieOf = (req: Request, name: string): string | undefined => req.headers.cookie?.split(';').map((c) => c.trim().split('=')).find(([k]) => k === name)?.[1];
 const mfaCookie = (value: string, secure: boolean, maxAgeSec = 600): string => `${MFA_COOKIE}=${value}; Path=/api/v1/auth/oauth; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`;
-const clientOf = (req: Request): { ip: string; ua: string } => {
-  const fwd = req.headers['x-forwarded-for'];
-  return { ip: (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0]?.trim() ?? req.socket.remoteAddress ?? '', ua: req.headers['user-agent'] ?? '' };
-};
+const clientOf = (req: Request): { ip: string; ua: string } => ({ ip: clientIp(req), ua: req.headers['user-agent'] ?? '' });
 
 @Public()
 @Controller('auth/oauth')
