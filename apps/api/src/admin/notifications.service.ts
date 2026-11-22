@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { type EmailSender } from '../auth/email-sender.js';
 import { DB, EMAIL_SENDER } from '../tokens.js';
@@ -60,5 +60,15 @@ export class NotificationsService {
       .where(and(eq(schema.notifications.id, id), eq(schema.notifications.userId, userId)))
       .returning({ id: schema.notifications.id });
     if (rows.length === 0) throw fail(404, 'NOT_FOUND', 'Сообщение не найдено');
+  }
+
+  /** All the unread messages of this person become read at once («Прочитать все» in the cabinet); returns how many. */
+  async markAllRead(userId: string): Promise<number> {
+    const rows = await this.db
+      .update(schema.notifications)
+      .set({ readAt: new Date() })
+      .where(and(eq(schema.notifications.userId, userId), isNull(schema.notifications.readAt)))
+      .returning({ id: schema.notifications.id });
+    return rows.length;
   }
 }

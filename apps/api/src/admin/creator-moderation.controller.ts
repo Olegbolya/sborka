@@ -30,6 +30,12 @@ export class CreatorModerationController {
     return this.notices.list(user.id);
   }
 
+  @Post('notifications/read-all')
+  @HttpCode(200)
+  async readAll(@CurrentUser() user: RequestUser) {
+    return { read: await this.notices.markAllRead(user.id) };
+  }
+
   @Post('notifications/:id/read')
   @HttpCode(204)
   async read(@Param('id') id: string, @CurrentUser() user: RequestUser) {

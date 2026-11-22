@@ -441,6 +441,16 @@ describe('P9.3 · AD-02, AD-03, AD-04, AD-07, AD-09, AD-11 · админка м�
     await call(t, owner.cookie, 'post', `/notifications/${warn.id}/read`).expect(204);
     await call(t, owner.cookie, 'post', `/notifications/${warn.id}/read`).expect(204);
     await call(t, moderator.cookie, 'post', `/notifications/${warn.id}/read`).expect(404);
+    // «Прочитать все»: every unread message of this person, and only theirs, becomes read.
+    await db.db.insert(schema.notifications).values([
+      { userId: owner.id, kind: 'PASSAGE_COMPLETED', title: 'Новое прохождение', body: 'Ответы: 1' },
+      { userId: owner.id, kind: 'PASSAGE_COMPLETED', title: 'Новое прохождение', body: 'Ответы: 2' },
+      { userId: moderator.id, kind: 'PASSAGE_COMPLETED', title: 'Чужое', body: 'Не трогать' },
+    ] as never);
+    expect(((await call(t, owner.cookie, 'post', '/notifications/read-all').expect(200)).body as { read: number }).read).toBeGreaterThanOrEqual(2);
+    expect(((await call(t, owner.cookie, 'get', '/notifications').expect(200)).body as Array<{ read: boolean }>).every((n) => n.read)).toBe(true);
+    expect(((await call(t, moderator.cookie, 'get', '/notifications').expect(200)).body as Array<{ title: string; read: boolean }>).find((n) => n.title === 'Чужое')!.read).toBe(false);
+    expect(((await call(t, owner.cookie, 'post', '/notifications/read-all').expect(200)).body as { read: number }).read).toBe(0);
     expect((await db.db.select().from(schema.moderationActions).where(and(eq(schema.moderationActions.targetId, p.id), eq(schema.moderationActions.action, 'WARN')))).length).toBe(1);
   });
 });

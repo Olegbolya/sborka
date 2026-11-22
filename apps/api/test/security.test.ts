@@ -19,7 +19,7 @@ type Method = (typeof METHODS)[number];
 
 /** Not public, no role: any signed-in user, and what they get depends only on their own session — nothing to take from another person by an id. */
 const OWN_SESSION = new Set([
-  'GET /account/vk', 'POST /account/vk/link', 'DELETE /account/vk',
+  'POST /notifications/read-all', 'GET /account/vk', 'POST /account/vk/link', 'DELETE /account/vk',
   'POST /auth/onboarding/consent', 'GET /auth/onboarding', 'GET /auth/account', 'PATCH /auth/account', 'POST /auth/account/email', 'GET /auth/account/sessions',
   'GET /auth/account/consents', 'DELETE /auth/account/consents/marketing', 'POST /auth/account/export', 'DELETE /auth/account', 'POST /auth/account/restore',
   'POST /auth/account/totp/setup', 'POST /auth/account/totp/confirm', 'DELETE /auth/account/totp',

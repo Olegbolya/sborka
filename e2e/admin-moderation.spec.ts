@@ -116,6 +116,11 @@ test.describe('P9.3 · админка модерации', () => {
     await expect(visitor.page.locator('.bk-player-screen[data-live="true"]')).toBeVisible();
     await page.goto('/cabinet/projects');
     await expect(page.getByTestId('notification').filter({ hasText: 'восстановлена' })).toBeVisible();
+    // Several unread messages: «Прочитать все» clears them at once.
+    await expect(page.getByText(/Новых сообщений: \d+/)).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/cabinet-read-all-${info.project.name}.png` });
+    await page.getByRole('button', { name: 'Прочитать все' }).click();
+    await expect(page.getByTestId('notification')).toHaveCount(0);
 
     // Все шаги — в аудите.
     await second.page.goto('/admin/audit');
