@@ -167,4 +167,34 @@ describe('A-04 · сеансы и CSRF', () => {
     // ADMIN role check: user.role !== 'ADMIN' → guard would throw ForbiddenException.
     // (Tested via unit-level logic since no admin endpoint is wired yet in P2.1.)
   });
+  it('A-04 · вход с нового устройства: сообщение в кабинете с браузером и системой; первый вход и знакомое устройство — без сообщения', async () => {
+    if (pg.skipped) return;
+    const user = await makeUser('+79000000177');
+    const WIN_CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+    const notices = async (cookie: string) =>
+      ((await request(t.http()).get(`/${API_PREFIX}/notifications`).set('Cookie', cookie).expect(200)).body as Array<{ kind: string; title: string; body: string }>).filter((n) => n.kind === 'AUTH_NEW_DEVICE');
+    // Первый вход нового аккаунта — не «новое устройство».
+    const first = `session=${await sessions.create(user.id, { ua: WIN_CHROME, ip: '203.0.113.5' })}`;
+    expect(await notices(first)).toHaveLength(0);
+    // Снова с того же компьютера — тихо.
+    await sessions.create(user.id, { ua: WIN_CHROME, ip: '203.0.113.6' });
+    expect(await notices(first)).toHaveLength(0);
+    // С телефона — одно сообщение, в нём устройство и куда идти; полного адреса в тексте нет.
+    await sessions.create(user.id, { ua: IPHONE, ip: '198.51.100.23' });
+    const got = await notices(first);
+    expect(got).toHaveLength(1);
+    expect(got[0]!.title).toBe('Вход с нового устройства');
+    expect(got[0]!.body).toContain('«Safari · iPhone»');
+    expect(got[0]!.body).toContain('«Аккаунт» → «Входы»');
+    expect(got[0]!.body).not.toContain('198.51.100.23');
+    // Тот же телефон ещё раз — второго сообщения нет.
+    await sessions.create(user.id, { ua: IPHONE });
+    expect(await notices(first)).toHaveLength(1);
+    // Сеанс, созданный до появления поля «устройство», считается знакомым по браузеру: после выкладки не будет лавины сообщений.
+    const old = await makeUser('+79000000178');
+    await db.db.insert(schema.sessions).values({ userId: old.id, tokenHash: 'staryi-seans-' + old.id, expiresAt: new Date(Date.now() + 86_400_000), uaFamily: 'Firefox', device: null });
+    const fx = `session=${await sessions.create(old.id, { ua: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' })}`;
+    expect(await notices(fx)).toHaveLength(0);
+  });
 });

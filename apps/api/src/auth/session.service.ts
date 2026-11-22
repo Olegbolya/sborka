@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gt, isNull, ne } from 'drizzle-orm';
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { and, count, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { DB } from '../tokens.js';
 import { hashIp } from './ip-hash.js';
+import { NotificationsService } from '../admin/notifications.service.js';
 
 export interface RequestUser {
   id: string;
@@ -24,6 +25,8 @@ export interface SessionListItem {
   lastSeenAt: Date;
   expiresAt: Date;
   uaFamily: string | null;
+  /** A-04 · «Chrome · Windows»; null for sessions made before it was kept. */
+  device: string | null;
   isCurrent: boolean;
 }
 
@@ -41,6 +44,29 @@ function parseUaFamily(ua: string): string | null {
   if (/\bOPR\//.test(ua) || /\bOpera\//.test(ua)) return 'Opera';
   return null;
 }
+
+/** A-04 · the system of the device, coarse: what a person recognises in «Вход с нового устройства». */
+function parseOs(ua: string): string | null {
+  if (/\biPhone\b/.test(ua)) return 'iPhone';
+  if (/\biPad\b/.test(ua)) return 'iPad';
+  if (/\bAndroid\b/.test(ua)) return 'Android';
+  if (/\bWindows\b/.test(ua)) return 'Windows';
+  if (/\bCrOS\b/.test(ua)) return 'ChromeOS';
+  if (/\bMac OS X\b|\bMacintosh\b/.test(ua)) return 'macOS';
+  if (/\bLinux\b/.test(ua)) return 'Linux';
+  return null;
+}
+
+/** A-04 · «Chrome · Windows»: the browser and the system, nothing finer — it names a kind of device, it does not single a person out. */
+export function deviceLabel(ua: string | undefined): string {
+  const text = ua ?? '';
+  return `${parseUaFamily(text) ?? 'Неизвестный браузер'} · ${parseOs(text) ?? 'неизвестная система'}`;
+}
+
+/** A-04 · how far back a device is remembered: a sign-in from a device not used for half a year is told about again. */
+const KNOWN_DEVICE_MS = 180 * DAY_MS;
+
+const MOSCOW_TIME = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /**
  * ASVS V3.4.4: over HTTPS the cookie carries the `__Host-` prefix (the browser then accepts it only with `Secure`, `Path=/` and
@@ -74,21 +100,50 @@ export function clearSessionCookieHeader(secure: boolean): string | string[] {
 
 @Injectable()
 export class SessionService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Optional() private readonly notices?: NotificationsService,
+  ) {}
 
-  /** Creates a new session; returns the opaque token to set as cookie. */
+  /** Creates a new session; returns the opaque token to set as cookie. A sign-in from a new device is told to the person (A-04). */
   async create(userId: string, opts: { ip?: string; ua?: string } = {}): Promise<string> {
     const rawToken = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(rawToken).digest('hex');
-    const expiresAt = new Date(Date.now() + SESSION_IDLE_MS);
-    await this.db.insert(schema.sessions).values({
-      userId,
-      tokenHash,
-      expiresAt,
-      ipHash: opts.ip ? hashIp(opts.ip) : null,
-      uaFamily: opts.ua ? parseUaFamily(opts.ua) : null,
-    });
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + SESSION_IDLE_MS);
+    const uaFamily = opts.ua ? parseUaFamily(opts.ua) : null;
+    const device = deviceLabel(opts.ua);
+    const isNew = await this.isNewDevice(userId, device, uaFamily, now);
+    await this.db.insert(schema.sessions).values({ userId, tokenHash, expiresAt, ipHash: opts.ip ? hashIp(opts.ip) : null, uaFamily, device });
+    if (isNew && this.notices) {
+      // The message is an extra: a failure to write it never fails the sign-in itself.
+      await this.notices
+        .notify({
+          userId,
+          kind: 'AUTH_NEW_DEVICE',
+          title: 'Вход с нового устройства',
+          body: `В ваш аккаунт вошли с устройства «${device}» ${MOSCOW_TIME.format(now)} по московскому времени. Если это были не вы, завершите чужие сеансы в разделе «Аккаунт» → «Входы» и проверьте способы входа.`,
+        })
+        .catch(() => undefined);
+    }
     return rawToken;
+  }
+
+  /**
+   * A-04 · the account has been entered before, but not from this kind of device within half a year. The very first sign-in (a new
+   * account) is not «a new device». Sessions made before the device was kept are compared by the browser alone.
+   */
+  private async isNewDevice(userId: string, device: string, uaFamily: string | null, now: Date): Promise<boolean> {
+    const since = new Date(now.getTime() - KNOWN_DEVICE_MS);
+    const recent = and(eq(schema.sessions.userId, userId), gt(schema.sessions.createdAt, since));
+    const [any] = await this.db.select({ n: count() }).from(schema.sessions).where(recent);
+    if ((any?.n ?? 0) === 0) return false;
+    const sameBrowserOld = uaFamily === null ? isNull(schema.sessions.uaFamily) : eq(schema.sessions.uaFamily, uaFamily);
+    const [known] = await this.db
+      .select({ n: count() })
+      .from(schema.sessions)
+      .where(and(recent, or(eq(schema.sessions.device, device), and(isNull(schema.sessions.device), sameBrowserOld))));
+    return (known?.n ?? 0) === 0;
   }
 
   /** Validates token from cookie; extends expiry (sliding window up to the absolute limit). Returns null if invalid. */
@@ -161,6 +216,7 @@ export class SessionService {
       lastSeenAt: s.lastSeenAt,
       expiresAt: s.expiresAt,
       uaFamily: s.uaFamily,
+      device: s.device,
       isCurrent: s.id === currentSessionId,
     }));
   }

@@ -42,6 +42,8 @@ export interface SessionSummary {
   expiresAt: Date;
   ipHash: string | null;
   uaFamily: string | null;
+  /** A-04 · «Chrome · Windows»; null for sessions made before it was kept. */
+  device: string | null;
   isCurrent: boolean;
 }
 
@@ -194,6 +196,7 @@ export class AccountService {
       expiresAt: s.expiresAt,
       ipHash: s.ipHash ?? null,
       uaFamily: s.uaFamily ?? null,
+      device: s.device ?? null,
       isCurrent: s.tokenHash === currentTokenHash,
     }));
   }

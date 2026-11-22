@@ -44,6 +44,7 @@ interface SessionRow {
   createdAt: string;
   lastSeenAt: string;
   uaFamily: string | null;
+  device?: string | null;
   isCurrent: boolean;
 }
 
@@ -248,7 +249,7 @@ export default function AccountPage() {
           {sessions.map((x) => (
             <li key={x.id} style={s.li}>
               <span>
-                {x.uaFamily ?? 'Неизвестный браузер'} · был активен {formatDate(x.lastSeenAt)}
+                {x.device ?? x.uaFamily ?? 'Неизвестный браузер'} · был активен {formatDate(x.lastSeenAt)}
                 {x.isCurrent ? ' · этот сеанс' : ''}
               </span>
               {!x.isCurrent && (

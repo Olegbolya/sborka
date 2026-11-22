@@ -233,8 +233,10 @@ describe('A-03, A-05, D-10 · Аккаунт', () => {
     const sessions = res.body as Array<{ isCurrent: boolean; id: string }>;
     expect(Array.isArray(sessions)).toBe(true);
     expect(sessions.length).toBeGreaterThanOrEqual(1);
-    const current = sessions.find((s) => s.isCurrent);
+    const current = sessions.find((s) => s.isCurrent) as { device?: unknown } | undefined;
     expect(current).toBeDefined();
+    // A-04 · «список устройств»: у сеанса — браузер и система.
+    expect(current!.device).toMatch(/ · /);
   });
 
   // ── Consent history ───────────────────────────────────────────────────────

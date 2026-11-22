@@ -50,6 +50,8 @@ export const sessions = pgTable(
     revokedAt: ts('revoked_at'),
     ipHash: text('ip_hash'),
     uaFamily: text('ua_family'),
+    /** A-04 · the browser and the system («Chrome · Windows»): a sign-in from one not seen in this account is told to the person. Not a fingerprint. */
+    device: text('device'),
   },
   (t) => [uniqueIndex('sessions_token_uq').on(t.tokenHash), index('sessions_user_idx').on(t.userId)],
 );

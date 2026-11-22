@@ -191,7 +191,7 @@ describe('A-04 · AuthGuard', () => {
 
 // ── SessionService (unit, mocked Drizzle DB) ─────────────────────────────────
 
-import { SessionService } from '../src/auth/session.service.js';
+import { deviceLabel, SessionService } from '../src/auth/session.service.js';
 
 /** Builds a minimal Drizzle mock that handles insert/update/select chains used by SessionService. */
 function makeDbMock(overrides: Record<string, unknown> = {}) {
@@ -201,7 +201,8 @@ function makeDbMock(overrides: Record<string, unknown> = {}) {
   const innerJoin = vi.fn(() => ({ where: vi.fn(() => ({ limit })) }));
   const set = vi.fn(() => ({ where }));
   const values = vi.fn().mockResolvedValue([]);
-  const from = vi.fn(() => ({ innerJoin, where: vi.fn(() => ({ orderBy })) }));
+  // A count (A-04: has this device been seen) awaits `where` itself; a list goes on to `orderBy`.
+  const from = vi.fn(() => ({ innerJoin, where: vi.fn(() => Object.assign(Promise.resolve([{ n: 0 }]), { orderBy })) }));
   const db = {
     insert: vi.fn(() => ({ values })),
     update: vi.fn(() => ({ set })),
@@ -312,10 +313,24 @@ describe('A-04 · SessionService', () => {
     ['Mozilla/5.0 Chrome/120 Edg/120', 'Edge'],
   ])('UA «%s» → семейство %s', async (ua, expected) => {
     let captured: { uaFamily?: string | null } = {};
-    const db = { insert: vi.fn(() => ({ values: vi.fn((v: { uaFamily?: string | null }) => { captured = v; return Promise.resolve([]); }) })), update: vi.fn(), select: vi.fn() };
+    const db = { insert: vi.fn(() => ({ values: vi.fn((v: { uaFamily?: string | null }) => { captured = v; return Promise.resolve([]); }) })), update: vi.fn(), select: vi.fn(() => ({ from: () => ({ where: () => Promise.resolve([{ n: 0 }]) }) })) };
     const svc = new SessionService(db as never);
     await svc.create('u', { ua });
     expect(captured.uaFamily ?? null).toBe(expected);
+  });
+});
+
+describe('A-04 · устройство для сообщения о входе', () => {
+  it.each([
+    ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', 'Chrome · Windows'],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', 'Safari · iPhone'],
+    ['Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36', 'Chrome · Android'],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', 'Safari · macOS'],
+    ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', 'Firefox · Linux'],
+    ['curl/8.0', 'Неизвестный браузер · неизвестная система'],
+    [undefined, 'Неизвестный браузер · неизвестная система'],
+  ])('UA «%s» → «%s»', (ua, label) => {
+    expect(deviceLabel(ua)).toBe(label);
   });
 });
 
