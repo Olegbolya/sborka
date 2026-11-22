@@ -32,7 +32,9 @@ async function runClam(filePath: string): Promise<ScanResult> {
   let lastError: Error | null = null;
   for (const cmd of cmds) {
     try {
-      const output = await runCommand(cmd, ['--no-summary', filePath]);
+      // ADR-133: the daemon already holds the databases in memory; the file is handed to it by descriptor (`--fdpass`), so the
+      // daemon's user needs no access to the folder of the media. `clamscan` (a separate process loading the databases) is the fallback.
+      const output = await runCommand(cmd, cmd === 'clamdscan' ? ['--no-summary', '--fdpass', filePath] : ['--no-summary', filePath]);
       const isVirus = output.includes('FOUND');
       let virusName: string | null = null;
       if (isVirus) {

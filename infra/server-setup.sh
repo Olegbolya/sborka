@@ -98,9 +98,9 @@ run chmod 755 "$DATA" "$DATA/media"
 done_ "медиа ($DATA/media) доступны nginx на чтение, остальное — только $DEPLOY_USER"
 
 # ── 2. Системные пакеты ───────────────────────────────────────────────────────
-step "Пакеты: ffmpeg, ClamAV, certbot, age"
+step "Пакеты: ffmpeg, ClamAV (с клиентом демона clamdscan), certbot, age"
 need_pkgs=()
-for p in ffmpeg clamav clamav-daemon certbot age; do
+for p in ffmpeg clamav clamav-daemon clamdscan certbot age; do
   if [ "$DRY_RUN" = 0 ] && dpkg -s "$p" >/dev/null 2>&1; then skip "$p"; else need_pkgs+=("$p"); fi
 done
 if [ "${#need_pkgs[@]}" -gt 0 ]; then
