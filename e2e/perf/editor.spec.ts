@@ -26,7 +26,7 @@ function makeRule(id: string, blockId: string) {
   };
 }
 
-/** 50 screens × 100 blocks; every 17th block gets a rule (≈ 294 rules, satisfies «300 правил»). */
+/** 50 screens × 100 blocks; every 16th block gets a rule: 313 rules, not fewer than the 300 of N-01 (М-1 of the review). */
 function largeDoc(d: Doc) {
   for (let s = 0; s < 50; s++) {
     if (s > 0) d.screens.push({ id: `scr_s${s}`, name: `Экран ${s + 1}`, blocks: [] } as never);
@@ -39,7 +39,7 @@ function largeDoc(d: Doc) {
         name: bid,
         frame: { x: 10 + (b % 10) * 37, y: 10 + Math.floor(b / 10) * 80, w: 28, h: 28 },
       };
-      if ((s * 100 + b) % 17 === 0) block['rules'] = [makeRule(`r_${bid}`, bid)];
+      if ((s * 100 + b) % 16 === 0) block['rules'] = [makeRule(`r_${bid}`, bid)];
       screen.blocks.push(block);
     }
   }

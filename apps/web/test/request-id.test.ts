@@ -18,6 +18,24 @@ describe('id запроса на сайте', () => {
     expect(unsafe.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('P1.4 · М-8 · служебные галереи /dev и их тестовые файлы закрыты в рабочей среде без BLOKUM_DEV_PAGES', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const before = { node: env.NODE_ENV, dev: env.BLOKUM_DEV_PAGES };
+    try {
+      env.NODE_ENV = 'production';
+      delete env.BLOKUM_DEV_PAGES;
+      expect(proxy(new NextRequest('http://127.0.0.1:3110/dev/snegopad.gif')).status).toBe(404);
+      expect(proxy(new NextRequest('http://127.0.0.1:3110/dev')).status).toBe(404);
+      expect(proxy(new NextRequest('http://127.0.0.1:3110/developers')).status).toBe(200);
+      env.BLOKUM_DEV_PAGES = '1';
+      expect(proxy(new NextRequest('http://127.0.0.1:3110/dev/snegopad.gif')).status).toBe(200);
+    } finally {
+      env.NODE_ENV = before.node;
+      if (before.dev === undefined) delete env.BLOKUM_DEV_PAGES;
+      else env.BLOKUM_DEV_PAGES = before.dev;
+    }
+  });
+
   it('не обрабатывает статику Next.js', () => {
     expect(config.matcher[0]).toContain('_next/static');
   });

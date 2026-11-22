@@ -127,7 +127,8 @@ export async function processFont(buffer: Buffer, declared?: FontLicense): Promi
     });
   }
 
-  const family: string = font.familyName ?? 'Unknown';
+  // М-7 · a font without a family name gets a Russian one: the name is shown to people.
+  const family: string = font.familyName?.trim() || 'Без названия';
 
   // Определяем вес и стиль из таблицы OS/2
   let weight = 400;

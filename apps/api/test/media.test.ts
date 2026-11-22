@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
+import { createId } from '@blokum/schema';
 import { eq } from 'drizzle-orm';
 import { API_PREFIX } from '../src/app.js';
 import type { IMediaQueue, MediaJobData } from '../src/media/media-jobs.js';
@@ -547,5 +548,31 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     expect(asked.deleted).toBe(false);
     expect(asked.usages).toEqual([{ kind: 'project', id: created.id, name: 'Открытка с фото' }]);
     expect(((await request(t.http()).delete(`/${API_PREFIX}/media/${mediaId}?confirm=true`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200)).body as { deleted: boolean }).deleted).toBe(true);
+  });
+
+  it('B-02 · М-2 · список файлов: неверное число и вид в адресе — понятный отказ 400, а не ошибка сервера', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991259072');
+    const bad = await request(t.http()).get(`/${API_PREFIX}/media?limit=abc`).set('Cookie', cookie).expect(400);
+    expect(bad.body.error.code).toBe('BAD_LIMIT');
+    expect((await request(t.http()).get(`/${API_PREFIX}/media?limit=0`).set('Cookie', cookie).expect(400)).body.error.code).toBe('BAD_LIMIT');
+    expect((await request(t.http()).get(`/${API_PREFIX}/media?kind=foo`).set('Cookie', cookie).expect(400)).body.error.code).toBe('BAD_KIND');
+    await request(t.http()).get(`/${API_PREFIX}/media?kind=IMAGE&limit=5`).set('Cookie', cookie).expect(200);
+  });
+
+  it('B-02 · М-3 · две загрузки в один момент у границы хранилища: проходит одна, вторая получает отказ, файл не остаётся', async () => {
+    if (skip()) return;
+    const phone = '+79991259073';
+    const cookie = await loginViaOtp(phone);
+    const [u] = await db.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.phoneE164, phone));
+    // Free plan: 200 МБ. What is left fits one small picture, not two.
+    await db.db.insert(schema.media).values({ id: createId(), ownerId: u!.id, kind: 'IMAGE', status: 'READY', mime: 'image/webp', bytes: 200 * 1024 * 1024 - Math.floor(JPEG_1PX.length * 1.5), sha256: 'a'.repeat(64), variants: {} });
+    const send = () => request(t.http()).post(`/${API_PREFIX}/media`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', JPEG_1PX, { filename: 'a.jpg', contentType: 'image/jpeg' });
+    const [a, b] = await Promise.all([send(), send()]);
+    expect([a.status, b.status].sort()).toEqual([201, 402]);
+    const rows = await db.db.select().from(schema.media).where(eq(schema.media.ownerId, u!.id));
+    expect(rows).toHaveLength(2);
+    const files = existsSync(path.join(mediaDir, u!.id)) ? readdirSync(path.join(mediaDir, u!.id)) : [];
+    expect(files.filter((f) => rows.every((r) => r.id !== f))).toEqual([]);
   });
 });

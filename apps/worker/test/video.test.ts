@@ -110,7 +110,7 @@ describe('TS-20 · GIF и VIDEO перекодирование', () => {
     const baseResult = await processVideo(base, 'hd-base');
     expect(baseResult.height).toBe(720);
     expect(baseResult.width).toBe(1280);
-  });
+  }, 30_000); // two 1080p encodings: on a loaded machine (the parallel verify) they take longer than the default 5 s
 
   it.skipIf(!ffmpegReady)('TS-20 · ADR-035 · маленькое видео не увеличивается даже на «Про»', async () => {
     const small = path.join(tmpDir, 'small-pro');
@@ -167,7 +167,7 @@ describe('B-07 · видео с прозрачностью (стикер WebM)',
     expect((await probeAlpha(src)).alpha).toBe(true);
     const { stdout } = await exec('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', src]);
     expect((JSON.parse(stdout) as { format: { format_name: string } }).format.format_name).toContain('webm');
-  });
+  }, 30_000); // VP9 with alpha is a slow encoding
 
   it.skipIf(!ffmpegReady)('B-07 · обычное видео без прозрачности по-прежнему становится MP4', async () => {
     const src = await makeTestMp4();

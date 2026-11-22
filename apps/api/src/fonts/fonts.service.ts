@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { and, eq, inArray, isNull, sql, sum } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
 import { DB } from '../tokens.js';
 import { fail } from '../admin/errors.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
+import { FeatureFlagsService } from '../admin/feature-flags.service.js';
+import { checkStorageQuota, QuotaError } from '../media/entitlements.js';
 import { LocalStorageService } from '../media/storage.js';
 import { type FontLicense, processFont } from './font-processor.js';
 
@@ -25,6 +28,7 @@ export class FontsService {
     @Inject(DB) private readonly db: Db,
     private readonly storage: LocalStorageService,
     private readonly entitlements: EntitlementsService,
+    @Optional() private readonly flags?: FeatureFlagsService,
   ) {}
 
   /**
@@ -32,6 +36,8 @@ export class FontsService {
    * создаёт или обновляет запись шрифта (группировка по family + ownerId).
    */
   async upload(ownerId: string, buffer: Buffer, license: FontLicense): Promise<FontDto> {
+    // М-6 · a font is an upload like any file: the switch of uploads (AD-07) stops it too.
+    await this.flags?.require('UPLOADS_ENABLED', 'Загрузка файлов временно отключена.');
     // 04-TARIFFS §2: «Свои шрифты (TH-04)» — со второго тарифа («Праздник» и выше).
     const plan = await this.entitlements.planOf(ownerId);
     // Fonts of the library are uploaded by the administrators: the tariffs are for creators.
@@ -55,16 +61,29 @@ export class FontsService {
     const key = `${ownerId}/${mediaId}`;
     await this.storage.save(Readable.from(woff2Buffer), key);
 
-    await this.db.insert(schema.media).values({
-      id: mediaId,
-      ownerId,
-      kind: 'FONT_SOURCE',
-      status: 'READY',
-      mime: 'font/woff2',
-      bytes: woff2Buffer.length,
-      sha256: computeSha256(woff2Buffer),
-      variants: {},
-    });
+    // М-6 · the font takes room in the plan's storage: the check and the row go together under the owner's lock (as for files, М-3).
+    const limits = await this.entitlements.limitsOf(ownerId);
+    try {
+      await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
+        const [taken] = await tx.select({ total: sum(schema.media.bytes) }).from(schema.media).where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
+        checkStorageQuota(Number(taken?.total ?? 0), woff2Buffer.length, limits);
+        await tx.insert(schema.media).values({
+          id: mediaId,
+          ownerId,
+          kind: 'FONT_SOURCE',
+          status: 'READY',
+          mime: 'font/woff2',
+          bytes: woff2Buffer.length,
+          sha256: computeSha256(woff2Buffer),
+          variants: {},
+        });
+      });
+    } catch (e) {
+      await rm(this.storage.getPath(key), { force: true });
+      if (e instanceof QuotaError) throw new HttpException({ error: { code: e.code, message: e.message } }, 402);
+      throw e;
+    }
 
     // Ищем существующую запись шрифта с таким же family и ownerId
     const [existing] = await this.db

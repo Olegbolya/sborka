@@ -16,9 +16,11 @@ export function cleanLottie(raw: unknown): Record<string, unknown> {
     throw new LottieError('LOTTIE_INVALID', 'Файл не является корректной анимацией Lottie');
   }
 
-  const layers = obj['layers'] as unknown[];
-  if (layers.length > MAX_LAYERS) {
-    throw new LottieError('LOTTIE_TOO_MANY_LAYERS', `Lottie-файл содержит ${layers.length} слоёв — допустимо не более ${MAX_LAYERS} (TS-25)`);
+  // М-4 · the layers of precompositions (`assets[].layers`) are layers too: they count towards the limit.
+  const nested = Array.isArray(obj['assets']) ? (obj['assets'] as Array<Record<string, unknown>>).reduce((n, a) => n + (Array.isArray(a?.['layers']) ? (a['layers'] as unknown[]).length : 0), 0) : 0;
+  const total = (obj['layers'] as unknown[]).length + nested;
+  if (total > MAX_LAYERS) {
+    throw new LottieError('LOTTIE_TOO_MANY_LAYERS', `Lottie-файл содержит ${total} слоёв — допустимо не более ${MAX_LAYERS} (TS-25)`);
   }
 
   // Strip expressions from all layers and shapes (recursive).
@@ -52,8 +54,9 @@ function stripExpressions(node: unknown): void {
     return;
   }
   const obj = node as Record<string, unknown>;
-  // `x` is the Lottie expression field on keyframe value objects.
-  delete obj['x'];
+  // An expression is the string `x` of an animated property; elsewhere `x` is data (the expansion of a mask is an animated property
+  // object, М-4), so only a string is removed.
+  if (typeof obj['x'] === 'string') delete obj['x'];
   for (const val of Object.values(obj)) stripExpressions(val);
 }
 

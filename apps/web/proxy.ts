@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { REQUEST_ID_HEADER, newRequestId, normalizeRequestId } from '@blokum/observability';
 import { analyticsAllowed, metrikaId } from './lib/analytics';
+import { devPagesEnabled } from './lib/dev/dev-pages';
 import { newNonce, securityHeaders } from './lib/security-headers';
 
 /**
@@ -8,6 +9,10 @@ import { newNonce, securityHeaders } from './lib/security-headers';
  * (and from there to the API via `apiFetch`) and returned to the browser for support requests.
  */
 export function proxy(request: NextRequest): NextResponse {
+  // М-8 · the test pictures and sounds of the service galleries (`public/dev`) are not served where the galleries are closed.
+  if ((request.nextUrl.pathname === '/dev' || request.nextUrl.pathname.startsWith('/dev/')) && !devPagesEnabled()) {
+    return new NextResponse('Страница не найдена', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
   const id = normalizeRequestId(request.headers.get(REQUEST_ID_HEADER)) ?? newRequestId();
   const nonce = newNonce();
   const security = securityHeaders(request.nextUrl.pathname, { nonce, analytics: metrikaId(process.env.YANDEX_METRIKA_ID) !== null && analyticsAllowed(request.nextUrl.pathname), ...(process.env.MEDIA_ORIGIN ? { mediaOrigin: process.env.MEDIA_ORIGIN } : {}), development: process.env.NODE_ENV !== 'production' });

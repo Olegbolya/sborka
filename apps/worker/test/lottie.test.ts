@@ -73,6 +73,26 @@ describe('TS-25 · Lottie cleanup', () => {
     expect(() => cleanLottie(lottie)).not.toThrow();
   });
 
+  it('TS-25 · М-4 · слои прекомпозиций учитываются в лимите 300 слоёв', () => {
+    const lottie = {
+      ...baseLottie(),
+      layers: Array.from({ length: 200 }, (_, i) => ({ nm: `l${i}`, ty: 4 })),
+      assets: [{ id: 'comp_0', layers: Array.from({ length: 101 }, (_, i) => ({ nm: `p${i}`, ty: 4 })) }],
+    };
+    expect(() => cleanLottie(lottie)).toThrow(/301 слоёв/);
+  });
+
+  it('TS-25 · М-4 · расширение маски (поле x — анимируемое свойство) сохраняется, выражение-строка удаляется', () => {
+    const lottie = {
+      ...baseLottie(),
+      layers: [{ nm: 'm', ty: 4, masksProperties: [{ mode: 'a', pt: { a: 0, k: {} }, o: { a: 0, k: 100, x: 'thisComp' }, x: { a: 0, k: 12 } }] }],
+    };
+    const cleaned = cleanLottie(lottie);
+    const mask = ((cleaned['layers'] as Array<Record<string, unknown>>)[0]!['masksProperties'] as Array<Record<string, Record<string, unknown>>>)[0]!;
+    expect(mask['x']).toEqual({ a: 0, k: 12 });
+    expect(mask['o']!['x']).toBeUndefined();
+  });
+
   it('TS-25 · вложенные выражения удаляются рекурсивно', () => {
     const lottie = {
       ...baseLottie(),

@@ -6,6 +6,9 @@ import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
+import { createId } from '@blokum/schema';
+import { and, eq } from 'drizzle-orm';
+import { FeatureFlagsService } from '../src/admin/feature-flags.service.js';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import { commercialVendor, isFontLicense } from '../src/fonts/font-processor.js';
@@ -204,6 +207,29 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(typeof res.body.styles).toBe('object');
     expect(Object.keys(res.body.styles as Record<string, unknown>).length).toBeGreaterThan(0);
     expect(typeof res.body.hasCyrillic).toBe('boolean');
+  });
+
+  it('TH-04 · М-6 · шрифт — тоже загрузка: выключатель загрузок его останавливает, а место хранилища тарифа он занимает', async () => {
+    if (skipNoFont()) return;
+    const cookie = await loginViaOtp();
+    await grantPlan(db.db, 'AUTHOR');
+    const me = (await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', cookie).expect(200)).body as { id: string };
+    const buf = await readFile(geistPath!);
+    const send = () => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').field('license', 'OFL').attach('file', buf, { filename: 'Geist-Regular.ttf', contentType: 'application/octet-stream' });
+    const flags = t.app.get(FeatureFlagsService);
+    await flags.set('UPLOADS_ENABLED', false, 'Проверка шрифтов', me.id);
+    try {
+      expect((await send()).status).toBe(503);
+    } finally {
+      await flags.set('UPLOADS_ENABLED', true, '', me.id);
+    }
+    // The storage is full: the font is refused and nothing of it is kept.
+    await db.db.insert(schema.media).values({ id: createId(), ownerId: me.id, kind: 'IMAGE', status: 'READY', mime: 'image/webp', bytes: 50 * 1024 * 1024 * 1024, sha256: 'b'.repeat(64), variants: {} });
+    const full = await send();
+    expect(full.status).toBe(402);
+    expect(full.body.error.code).toBe('QUOTA_EXCEEDED');
+    const fonts = await db.db.select().from(schema.media).where(and(eq(schema.media.ownerId, me.id), eq(schema.media.kind, 'FONT_SOURCE')));
+    expect(fonts).toEqual([]);
   });
 
   it('TH-04 · GET /fonts — возвращает список шрифтов', async () => {

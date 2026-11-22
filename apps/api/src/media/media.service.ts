@@ -66,18 +66,15 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     try { checkFileSize(kind, buffer.length, limits); } catch (e) {
       if (e instanceof QuotaError) throw makeError(e.code, e.message); throw e;
     }
-    const used = await this.checkQuota(ownerId, buffer.length);
+    // A first look refuses a file that cannot fit before it is written; the binding check is made with the row (М-3).
+    await this.checkQuota(ownerId, buffer.length);
 
     const mediaId = createId();
     const key = `${ownerId}/${mediaId}`;
     await this.storage.save(Readable.from(buffer), key);
 
     const sha256 = computeSha256(buffer);
-    const [row] = await this.db
-      .insert(schema.media)
-      .values({ id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: buffer.length, sha256, variants: {} })
-      .returning();
-    if (!row) throw new Error('Запись медиафайла не создана');
+    const { row, used } = await this.insertWithinQuota(ownerId, { id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: buffer.length, sha256, variants: {} }, this.storage.getPath(key));
 
     await this.queue.add(MEDIA_PROCESS_JOB, { mediaId, ownerId, filePath: this.storage.getPath(key), mime, kind, maxVideoHeight: limits.maxVideoHeight, maxVideoSeconds: limits.maxVideoSeconds });
     await this.tellStorage(ownerId, used, buffer.length, limits.storageBytes);
@@ -189,7 +186,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       await this.dropSession(ownerId, sessionId);
       if (e instanceof QuotaError) throw makeError(e.code, e.message); throw e;
     }
-    const used = await this.checkQuota(ownerId, size);
+    await this.checkQuota(ownerId, size);
 
     const mediaId = createId();
     const destPath = this.storage.getPath(`${ownerId}/${mediaId}`);
@@ -197,11 +194,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     await this.storage.move(sessionPath, destPath);
     await rm(`${sessionPath}.json`, { force: true });
 
-    const [row] = await this.db
-      .insert(schema.media)
-      .values({ id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: size, sha256, variants: {} })
-      .returning();
-    if (!row) throw new Error('Запись медиафайла не создана');
+    const { row, used } = await this.insertWithinQuota(ownerId, { id: mediaId, ownerId, kind, status: 'UPLOADED', mime, bytes: size, sha256, variants: {} }, destPath);
 
     await this.queue.add(MEDIA_PROCESS_JOB, { mediaId, ownerId, filePath: destPath, mime, kind, maxVideoHeight: limits.maxVideoHeight, maxVideoSeconds: limits.maxVideoSeconds });
     await this.tellStorage(ownerId, used, size, limits.storageBytes);
@@ -240,6 +233,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   /** P4.4/D-08: List user's media files with cursor pagination. */
   async list(ownerId: string, opts: { kind?: string; cursor?: string; limit?: number }): Promise<{ items: MediaListItem[]; nextCursor: string | null }> {
+    // М-2 · a wrong number or kind in the address is a clear refusal, not a server error.
+    if (opts.limit !== undefined && (!Number.isInteger(opts.limit) || opts.limit < 1)) throw makeError('BAD_LIMIT', 'Сколько файлов показать: целое число от 1 до 100.');
+    if (opts.kind !== undefined && opts.kind !== '' && !MEDIA_KINDS.includes(opts.kind as (typeof MEDIA_KINDS)[number])) throw makeError('BAD_KIND', 'Такого вида файлов нет. Можно: картинки, GIF, видео, звук, анимация.');
     const limit = Math.min(opts.limit ?? 20, 100);
     const filters = [
       eq(schema.media.ownerId, ownerId),
@@ -351,6 +347,32 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (notice && this.notices) await this.notices.notify({ userId: ownerId, kind: notice.kind, title: notice.title, body: notice.body }).catch(() => undefined);
   }
 
+  /**
+   * М-3 · the quota is checked and the row written in one transaction under a lock per owner: two uploads at the same moment
+   * are counted one after the other, so together they cannot pass the plan's storage. A file that does not fit is removed.
+   */
+  private async insertWithinQuota(ownerId: string, values: typeof schema.media.$inferInsert, filePath: string): Promise<{ row: typeof schema.media.$inferSelect; used: number }> {
+    const limits = await this.entitlements.limitsOf(ownerId);
+    try {
+      return await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
+        const [result] = await tx
+          .select({ total: sum(schema.media.bytes) })
+          .from(schema.media)
+          .where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
+        const used = Number(result?.total ?? 0);
+        checkStorageQuota(used, values.bytes, limits);
+        const [row] = await tx.insert(schema.media).values(values).returning();
+        if (!row) throw new Error('Запись медиафайла не создана');
+        return { row, used };
+      });
+    } catch (e) {
+      await rm(filePath, { force: true });
+      if (e instanceof QuotaError) throw makeError(e.code, e.message);
+      throw e;
+    }
+  }
+
   /** The bytes already taken; throws when this file does not fit. */
   private async checkQuota(ownerId: string, fileBytes: number): Promise<number> {
     const [result] = await this.db
@@ -367,6 +389,8 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     return used;
   }
 }
+
+const MEDIA_KINDS = ['IMAGE', 'GIF', 'VIDEO', 'AUDIO', 'LOTTIE'] as const;
 
 function makeError(code: string, message: string): HttpException {
   const body = { error: { code, message } };
