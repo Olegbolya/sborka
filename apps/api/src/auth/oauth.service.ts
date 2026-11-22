@@ -97,7 +97,7 @@ export class OAuthService {
   }
 
   /** A-01: exchanges code for token, fetches profile, finds or creates user, returns session token. */
-  async processCallback(provider: OAuthProvider, code: string, state: string, ip: string, ua: string, deviceId?: string): Promise<{ token: string; user: RequestUser } | { mfa: string; user: RequestUser } | { link: LinkOutcome }> {
+  async processCallback(provider: OAuthProvider, code: string, state: string, ip: string, ua: string, deviceId?: string, sessionUserId?: string | null): Promise<{ token: string; user: RequestUser } | { mfa: string; user: RequestUser } | { link: LinkOutcome }> {
     const stateData = await this.stateStore.get(state);
     if (!stateData || stateData.provider !== provider || stateData.mergeFromUserId) {
       throw new BadRequestException({ error: { code: 'INVALID_OAUTH_STATE', message: 'Неверный или устаревший ответ сервиса входа. Попробуйте войти ещё раз' } });
@@ -105,6 +105,8 @@ export class OAuthService {
     await this.stateStore.delete(state);
     if (stateData.linkUserId) {
       // A-06: binding goes back to the account page with a result, never to the login page and never with a new session.
+      // К-1: and only in the session of the account that asked for it — a binding address opened by somebody else binds nothing.
+      if (sessionUserId !== stateData.linkUserId) return { link: { error: 'oauth' } };
       try {
         const id = await this.fetchIdentity(provider, code, state, stateData, deviceId);
         return { link: await this.bind(stateData.linkUserId, provider, id.providerUserId, ip) };

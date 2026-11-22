@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { schema } from '@blokum/db';
 import { API_PREFIX } from '../src/app.js';
 import { BlockedIdentitiesService } from '../src/admin/blocked-identities.service.js';
-import { createTestDb, startTestApp, type TestApp, type TestDb } from './helpers.js';
+import { createTestDb, startTestApp, type TestApp, type TestDb, oauthStateCookie, setsSession } from './helpers.js';
 
 type Provider = 'vk' | 'yandex';
 
@@ -18,19 +18,19 @@ describe('A-06 · способы входа и объединение аккау
 
   async function loginAs(provider: Provider, id: string, name = `Человек ${id}`): Promise<{ cookie: string; userId: string }> {
     const init = await http().get(`/${API_PREFIX}/auth/oauth/${provider}/init`).redirects(0);
-    const cb = await http().get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${payload(id, name)}&state=${stateOf(init.headers['location'] as string)}`).redirects(0).expect(302);
+    const cb = await http().get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${payload(id, name)}&state=${stateOf(init.headers['location'] as string)}`).set('Cookie', oauthStateCookie(init)).redirects(0).expect(302);
     const cookie = (cb.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('session='))!.split(';')[0]!;
     const me = await http().get(`/${API_PREFIX}/auth/me`).set('Cookie', cookie).expect(200);
     return { cookie, userId: (me.body as { id: string }).id };
   }
 
   /** Binding the way a person does it: the button in the account → the provider → back to the account page. */
-  async function link(cookie: string, provider: Provider, id: string): Promise<{ location: string; setCookie: unknown }> {
+  async function link(cookie: string, provider: Provider, id: string): Promise<{ location: string; newSession: boolean }> {
     const started = await http().post(`/${API_PREFIX}/auth/account/identities/${provider}/link`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({}).expect(200);
     const url = (started.body as { url: string }).url;
     expect(url).toContain(`/dev/oauth/${provider}/authorize`);
-    const cb = await http().get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${payload(id, 'Кто угодно')}&state=${stateOf(url)}`).redirects(0).expect(302);
-    return { location: cb.headers['location'] as string, setCookie: cb.headers['set-cookie'] };
+    const cb = await http().get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${payload(id, 'Кто угодно')}&state=${stateOf(url)}`).set('Cookie', `${cookie}; ${oauthStateCookie(started)}`).redirects(0).expect(302);
+    return { location: cb.headers['location'] as string, newSession: setsSession(cb) };
   }
   const identities = async (cookie: string) => ((await http().get(`/${API_PREFIX}/auth/account/identities`).set('Cookie', cookie).expect(200)).body as { identities: Array<{ provider: string }> }).identities.map((i) => i.provider);
   const tokenOf = (location: string) => new URL(location).searchParams.get('merge')!;
@@ -48,13 +48,34 @@ describe('A-06 · способы входа и объединение аккау
     const a = await loginAs('vk', '810001');
     const r = await link(a.cookie, 'yandex', '910001');
     expect(r.location).toBe('http://localhost:3110/account?linked=yandex');
-    expect(r.setCookie).toBeUndefined();
+    expect(r.newSession).toBe(false);
     expect(await identities(a.cookie)).toEqual(['vk', 'yandex']);
     expect((await loginAs('yandex', '910001')).userId).toBe(a.userId);
     // Привязать ещё раз тот же вход — ничего не меняется.
     expect((await link(a.cookie, 'yandex', '910001')).location).toBe('http://localhost:3110/account?linked=yandex');
     // Другой Яндекс ID при уже привязанном — «занято»: сначала отвязать.
     expect((await link(a.cookie, 'yandex', '910002')).location).toBe('http://localhost:3110/account?link_error=taken');
+  });
+
+  it('A-01 · A-06 · К-1 · ссылка привязки, отправленная другому человеку, ничего не привязывает: его вход ВК не ведёт в чужой аккаунт', async () => {
+    const attacker = await loginAs('yandex', '910101');
+    const started = await http().post(`/${API_PREFIX}/auth/account/identities/vk/link`).set('Cookie', attacker.cookie).set('X-Blokum-CSRF', '1').send({}).expect(200);
+    const state = stateOf((started.body as { url: string }).url);
+    const victimCode = `dev-code-vk.${payload('810101', 'Жертва')}`;
+    // 1. Браузер жертвы: ни cookie состояния, ни сеанса злоумышленника — отказ, состояние не израсходовано впустую на привязку.
+    const foreign = await http().get(`/${API_PREFIX}/auth/oauth/vk/callback?code=${victimCode}&state=${state}`).redirects(0).expect(302);
+    expect(foreign.headers['location']).toBe('http://localhost:3110/login?error=oauth');
+    // 2. У жертвы своя cookie состояния (она сама начинала вход), но состояние в адресе — чужое: отказ.
+    const own = await http().get(`/${API_PREFIX}/auth/oauth/vk/init`).redirects(0);
+    const mixed = await http().get(`/${API_PREFIX}/auth/oauth/vk/callback?code=${victimCode}&state=${state}`).set('Cookie', oauthStateCookie(own)).redirects(0).expect(302);
+    expect(mixed.headers['location']).toBe('http://localhost:3110/login?error=oauth');
+    // 3. Даже с cookie состояния привязка заканчивается только в сеансе того, кто её начал (сеанса нет — ошибка привязки).
+    const noSession = await http().get(`/${API_PREFIX}/auth/oauth/vk/callback?code=${victimCode}&state=${state}`).set('Cookie', oauthStateCookie(started)).redirects(0).expect(302);
+    expect(noSession.headers['location']).toBe('http://localhost:3110/account?link_error=oauth');
+    expect(await identities(attacker.cookie)).toEqual(['yandex']);
+    // Вход жертвы через ВК создаёт её собственный аккаунт, а не открывает аккаунт злоумышленника.
+    const victim = await loginAs('vk', '810101', 'Жертва');
+    expect(victim.userId).not.toBe(attacker.userId);
   });
 
   it('A-06 · отвязать можно лишний способ входа, последний — нельзя', async () => {

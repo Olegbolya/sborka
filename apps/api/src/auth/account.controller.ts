@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Inject,
   Param,
   Patch,
   Post,
@@ -23,6 +24,9 @@ import { BadRequestException } from '@nestjs/common';
 import { OAuthService, type OAuthProvider } from './oauth.service.js';
 import { AccountMergeService } from './account-merge.service.js';
 import { clientIp } from '../client-ip.js';
+import { oauthStateCookie, stateOfAuthUrl } from './oauth-state.js';
+import type { ApiConfig } from '../config.js';
+import { API_CONFIG } from '../tokens.js';
 
 const providerOf = (p: string): OAuthProvider => {
   if (p !== 'vk' && p !== 'yandex') throw new BadRequestException({ error: { code: 'UNKNOWN_PROVIDER', message: 'Такого способа входа нет' } });
@@ -46,6 +50,7 @@ export class AccountController {
     private readonly sessions: SessionService,
     private readonly oauth: OAuthService,
     private readonly merges: AccountMergeService,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
   /** A-06 · through what this account can be entered. */
@@ -57,10 +62,13 @@ export class AccountController {
   /** A-06 · starts binding one more way in: the page goes to the provider, the provider returns to the account page. POST, so another site cannot start it. */
   @Post('identities/:provider/link')
   @HttpCode(200)
-  async link(@Param('provider') provider: string, @CurrentUser() user: RequestUser): Promise<{ url: string }> {
+  async link(@Param('provider') provider: string, @CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response): Promise<{ url: string }> {
     const p = providerOf(provider);
     if (!this.oauth.isEnabled(p)) throw new BadRequestException({ error: { code: 'OAUTH_PROVIDER_DISABLED', message: 'Вход через этот сервис пока не подключён' } });
-    return { url: await this.oauth.initFlow(p, user.id) };
+    const url = await this.oauth.initFlow(p, user.id);
+    // К-1: the binding is finished only by this browser (the cookie of the state) and only in this account (oauth.service.ts).
+    res.setHeader('Set-Cookie', oauthStateCookie(stateOfAuthUrl(url), this.config.databaseUrl.includes('ssl') || process.env.NODE_ENV === 'production'));
+    return { url };
   }
 
   /** A-06 · unbinds a way in (not the last one). */

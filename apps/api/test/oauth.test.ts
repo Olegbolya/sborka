@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_PREFIX } from '../src/app.js';
-import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
+import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb, oauthStateCookie, setsSession } from './helpers.js';
 
 describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
   const pg = pgSkipGuard();
@@ -137,6 +137,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
     // Step 2: simulate provider returning code + state to callback
     const cbRes = await request(t.http())
       .get(`/${API_PREFIX}/auth/oauth/vk/callback?code=dev-code-vk&state=${state}`)
+      .set('Cookie', oauthStateCookie(initRes))
       .redirects(0)
       .expect(302);
 
@@ -160,6 +161,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
 
     const cbRes = await request(t.http())
       .get(`/${API_PREFIX}/auth/oauth/yandex/callback?code=dev-code-yandex&state=${state}`)
+      .set('Cookie', oauthStateCookie(initRes))
       .redirects(0)
       .expect(302);
 
@@ -179,6 +181,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
       const state = new URL(initRes.headers['location'] as string, 'http://127.0.0.1').searchParams.get('state')!;
       const cbRes = await request(t.http())
         .get(`/${API_PREFIX}/auth/oauth/vk/callback?code=dev-code-vk&state=${state}`)
+        .set('Cookie', oauthStateCookie(initRes))
         .redirects(0);
       const cookies = Array.isArray(cbRes.headers['set-cookie'])
         ? (cbRes.headers['set-cookie'] as string[])
@@ -210,7 +213,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
       .redirects(0)
       .expect(302);
     expect(res.headers['location']).toBe('http://localhost:3110/login?error=oauth');
-    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(setsSession(res)).toBe(false);
   });
 
   it('A-01 · callback с неверным state → страница входа с ошибкой, сеанс не создан', async () => {
@@ -220,7 +223,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
       .redirects(0)
       .expect(302);
     expect(res.headers['location']).toBe('http://localhost:3110/login?error=oauth');
-    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(setsSession(res)).toBe(false);
   });
 
   it('A-01 · эмулятор входит под пользователем из формы, а не всегда под одним', async () => {
@@ -231,6 +234,7 @@ describe('A-01 · OAuth VK и Яндекс ID (интеграция)', () => {
       const payload = Buffer.from(JSON.stringify({ userId, displayName: name })).toString('base64url');
       const cb = await request(t.http())
         .get(`/${API_PREFIX}/auth/oauth/vk/callback?code=dev-code-vk.${payload}&state=${state}`)
+        .set('Cookie', oauthStateCookie(initRes))
         .redirects(0)
         .expect(302);
       const cookie = (cb.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('session='))!.split(';')[0]!;

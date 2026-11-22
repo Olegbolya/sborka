@@ -4,7 +4,8 @@ import type { ApiConfig } from '../config.js';
 import { API_CONFIG } from '../tokens.js';
 import { Public } from './decorators.js';
 import { type OAuthProvider, OAuthService } from './oauth.service.js';
-import { sessionCookieHeader } from './session.service.js';
+import { SessionService, parseSessionCookie, sessionCookieHeader } from './session.service.js';
+import { OAUTH_STATE_COOKIE, oauthStateCookie, stateBelongsToBrowser, stateOfAuthUrl } from './oauth-state.js';
 import { AdminMfaService, MFA_COOKIE } from './admin-mfa.service.js';
 import { clientIp } from '../client-ip.js';
 
@@ -19,7 +20,12 @@ export class OAuthController {
     private readonly oauth: OAuthService,
     private readonly mfa: AdminMfaService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
+    private readonly sessions: SessionService,
   ) {}
+
+  private secure(): boolean {
+    return this.config.databaseUrl.includes('ssl') || process.env.NODE_ENV === 'production';
+  }
 
   /** The login page offers only the services that are connected (in production — those with the owner's keys). */
   @Get('providers')
@@ -35,6 +41,8 @@ export class OAuthController {
       return;
     }
     const url = await this.oauth.initFlow(p);
+    // К-1: the state is bound to this browser; the callback is accepted only with this cookie.
+    res.setHeader('Set-Cookie', oauthStateCookie(stateOfAuthUrl(url), this.secure()));
     res.redirect(302, url);
   }
 
@@ -53,11 +61,23 @@ export class OAuthController {
       res.redirect(302, `${this.config.webUrl}/login?error=oauth`);
       return;
     }
+    // К-1: a callback with a state this browser did not start (an address sent by somebody else) is refused; the cookie is used once.
+    const ownState = stateBelongsToBrowser(cookieOf(req, OAUTH_STATE_COOKIE), state);
+    const clearState = oauthStateCookie('', this.secure());
+    if (!ownState) {
+      res.setHeader('Set-Cookie', clearState);
+      res.redirect(302, `${this.config.webUrl}/login?error=oauth`);
+      return;
+    }
     const { ip, ua } = clientOf(req);
+    // A-06: a binding is finished only in the session of the account that asked for it.
+    const sessionToken = parseSessionCookie(req.headers.cookie);
+    const sessionUserId = sessionToken ? ((await this.sessions.validate(sessionToken))?.user.id ?? null) : null;
     let result: Awaited<ReturnType<OAuthService['processCallback']>>;
     try {
-      result = await this.oauth.processCallback(p, code, state, ip, ua, deviceId);
+      result = await this.oauth.processCallback(p, code, state, ip, ua, deviceId, sessionUserId);
     } catch (e) {
+      res.setHeader('Set-Cookie', clearState);
       // The participant sees the login page with a Russian message, not a JSON error page.
       if (e instanceof BadRequestException) {
         res.redirect(302, `${this.config.webUrl}/login?error=oauth`);
@@ -74,17 +94,18 @@ export class OAuthController {
       // A-06: binding returns to the account page; the session cookie is not touched.
       const r = result.link;
       const q = 'linked' in r ? `linked=${r.linked}` : 'merge' in r ? `merge=${r.merge}` : `link_error=${r.error}`;
+      res.setHeader('Set-Cookie', clearState);
       res.redirect(302, `${this.config.webUrl}/account?${q}`);
       return;
     }
-    const secure = this.config.databaseUrl.includes('ssl') || process.env.NODE_ENV === 'production';
+    const secure = this.secure();
     if ('mfa' in result) {
       // AD-01: no session yet — the second factor comes first.
-      res.setHeader('Set-Cookie', mfaCookie(result.mfa, secure));
+      res.setHeader('Set-Cookie', [mfaCookie(result.mfa, secure), clearState]);
       res.redirect(302, `${this.config.webUrl}/login/2fa`);
       return;
     }
-    res.setHeader('Set-Cookie', sessionCookieHeader(result.token, secure));
+    res.setHeader('Set-Cookie', [sessionCookieHeader(result.token, secure), clearState]);
     // The onboarding page sends a user who has already accepted everything straight to the cabinet.
     res.redirect(302, `${this.config.webUrl}/onboarding`);
   }

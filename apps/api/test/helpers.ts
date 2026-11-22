@@ -131,3 +131,22 @@ export async function grantPlan(db: Db, planCode: 'AUTHOR' | 'PLUS' | 'PRO' = 'P
     await db.insert(schema.subscriptions).values({ userId: u.id, planCode, period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });
   }
 }
+
+/**
+ * К-1 · the cookie of the OAuth state that `init` / `link` gave the browser (`bk_oauth=…`): a browser sends it back with the callback,
+ * and the callback is refused without it. Tests that play the browser pass it the same way.
+ */
+export function oauthStateCookie(res: { headers: Record<string, unknown> }): string {
+  const raw = res.headers['set-cookie'] as string[] | string | undefined;
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const found = list.find((c) => c.startsWith('bk_oauth='));
+  if (!found) throw new Error('нет cookie состояния OAuth');
+  return found.split(';')[0]!;
+}
+
+/** Whether an answer set a session cookie (a cleared cookie of the OAuth state does not count). */
+export function setsSession(res: { headers: Record<string, unknown> }): boolean {
+  const raw = res.headers['set-cookie'] as string[] | string | undefined;
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  return list.some((c) => /^(__Host-)?session=[^;]/.test(c));
+}

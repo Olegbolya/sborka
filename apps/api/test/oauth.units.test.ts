@@ -332,30 +332,44 @@ describe('A-01: OAuthController.callback', () => {
   const makeRes = () => ({ redirect: vi.fn(), setHeader: vi.fn() });
   const call = async (oauth: Partial<OAuthService>, req: Partial<Request>, res = makeRes()) => {
     const { OAuthController } = await import('../src/auth/oauth.controller.js');
-    const ctrl = new OAuthController(oauth as OAuthService, makeMfa(), baseConfig);
-    await ctrl.callback('vk', 'c', 's', { headers: {}, socket: {}, ...req } as Request, res as unknown as Response);
+    const sessions = { validate: vi.fn().mockResolvedValue(null) } as unknown as SessionService;
+    const ctrl = new OAuthController(oauth as OAuthService, makeMfa(), baseConfig, sessions);
+    // К-1: the browser that started the flow carries the cookie with its state (here — «s»).
+    const headers = { cookie: 'bk_oauth=s', ...(req.headers ?? {}) };
+    await ctrl.callback('vk', 'c', 's', { socket: {}, ...req, headers } as Request, res as unknown as Response);
     return res;
   };
 
   it('успех: сеанс в cookie, переход на онбординг; адрес — req.ip (Express с trust proxy), а не первый элемент X-Forwarded-For от клиента', async () => {
     const processCallback = vi.fn().mockResolvedValue({ token: 'tok', user: {} });
     const res = await call({ processCallback }, { ip: '2.2.2.2', headers: { 'x-forwarded-for': ['1.1.1.1, 2.2.2.2'], 'user-agent': 'UA' } });
-    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '2.2.2.2', 'UA', undefined);
-    expect(res.setHeader).toHaveBeenCalledWith('Set-Cookie', expect.stringContaining('session=tok'));
+    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '2.2.2.2', 'UA', undefined, null);
+    expect(res.setHeader).toHaveBeenCalledWith('Set-Cookie', expect.arrayContaining([expect.stringContaining('session=tok'), expect.stringMatching(/^bk_oauth=;.*Max-Age=0/)]));
     expect(res.redirect).toHaveBeenCalledWith(302, 'http://localhost:3110/onboarding');
   });
 
   it('успех без адреса у запроса: пустой адрес, а не значение из заголовка', async () => {
     const processCallback = vi.fn().mockResolvedValue({ token: 'tok', user: {} });
     await call({ processCallback }, { headers: { 'x-forwarded-for': '6.6.6.6' } });
-    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '', '', undefined);
+    expect(processCallback).toHaveBeenCalledWith('vk', 'c', 's', '', '', undefined, null);
   });
 
-  it('отказ провайдера (BadRequest) → страница входа, cookie нет', async () => {
+  it('отказ провайдера (BadRequest) → страница входа, сеанса нет, cookie состояния сброшена', async () => {
     const processCallback = vi.fn().mockRejectedValue(new BadRequestException('x'));
     const res = await call({ processCallback }, {});
     expect(res.redirect).toHaveBeenCalledWith(302, 'http://localhost:3110/login?error=oauth');
-    expect(res.setHeader).not.toHaveBeenCalled();
+    expect(res.setHeader).toHaveBeenCalledTimes(1);
+    expect(res.setHeader).toHaveBeenCalledWith('Set-Cookie', expect.stringMatching(/^bk_oauth=;.*Max-Age=0/));
+  });
+
+  it('A-01 · К-1 · адрес возврата без cookie состояния этого браузера (ссылка от другого человека) не входит и не вызывает сервис', async () => {
+    const processCallback = vi.fn();
+    for (const cookie of ['', 'bk_oauth=chuzhoe', 'session=x']) {
+      const res = await call({ processCallback }, { headers: { cookie } });
+      expect(res.redirect).toHaveBeenCalledWith(302, 'http://localhost:3110/login?error=oauth');
+      expect(res.setHeader).toHaveBeenCalledWith('Set-Cookie', expect.stringMatching(/^bk_oauth=;.*Max-Age=0/));
+    }
+    expect(processCallback).not.toHaveBeenCalled();
   });
 
   it('неожиданная ошибка не скрывается за страницей входа', async () => {

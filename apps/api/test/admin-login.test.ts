@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '@blokum/db';
 import { eq } from 'drizzle-orm';
 import { API_PREFIX } from '../src/app.js';
-import { createTestDb, startTestApp, type TestApp, type TestDb, pgSkipGuard } from './helpers.js';
+import { createTestDb, startTestApp, type TestApp, type TestDb, pgSkipGuard, oauthStateCookie } from './helpers.js';
 
 const ADMIN_ID = '777000111222';
 
@@ -55,7 +55,7 @@ describe('AD-01 · вход администратора через VK ID / Ян
     const init = await request(t.http()).get(`/${API_PREFIX}/auth/oauth/${provider}/init`).redirects(0);
     const state = new URL(init.headers['location'] as string, 'http://127.0.0.1').searchParams.get('state')!;
     const encoded = Buffer.from(JSON.stringify({ userId, displayName: name })).toString('base64url');
-    return request(t.http()).get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${encoded}&state=${state}`).redirects(0);
+    return request(t.http()).get(`/${API_PREFIX}/auth/oauth/${provider}/callback?code=dev-code-${provider}.${encoded}&state=${state}`).set('Cookie', oauthStateCookie(init)).redirects(0);
   }
   const post = (url: string, cookie: string | undefined, body: unknown = {}) => {
     const r = request(t.http()).post(`/${API_PREFIX}${url}`).set('X-Blokum-CSRF', '1');

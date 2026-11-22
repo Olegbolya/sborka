@@ -6,7 +6,7 @@ import { createBlock, createScreen, type Block, type ProjectDocument } from '@bl
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
-import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
+import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb, oauthStateCookie, setsSession } from './helpers.js';
 
 let counter = 0;
 const sent: { phone: string; code: string }[] = [];
@@ -125,9 +125,9 @@ describe('P9.2 · TS-06, TS-30, TS-31, TS-32 · новички и защита �
     await block(moderator.cookie, victim.id, 'BLOCK_USER');
     const init = await request(t.http()).get(`/${API_PREFIX}/auth/oauth/vk/init`).redirects(0).expect(302);
     const state = new URL(init.headers['location'] as string, 'http://127.0.0.1').searchParams.get('state')!;
-    const cb = await request(t.http()).get(`/${API_PREFIX}/auth/oauth/vk/callback?code=dev-code-vk&state=${state}`).redirects(0).expect(302);
+    const cb = await request(t.http()).get(`/${API_PREFIX}/auth/oauth/vk/callback?code=dev-code-vk&state=${state}`).set('Cookie', oauthStateCookie(init)).redirects(0).expect(302);
     expect(cb.headers['location']).toBe('http://localhost:3110/login?error=blocked');
-    expect(cb.headers['set-cookie']).toBeUndefined();
+    expect(setsSession(cb)).toBe(false);
     const same = await db.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.providerUserId, '42'));
     expect(same).toHaveLength(1);
     const log = await db.db.select().from(schema.auditLog);
