@@ -246,16 +246,20 @@ export class ThemesService {
     if (!m || m.status === 'BLOCKED' || m.status === 'REJECTED') throw fail('NOT_FOUND', 'Картинка не найдена', 404);
     if (m.kind !== 'IMAGE' && m.kind !== 'GIF') throw fail('INVALID_INPUT', 'Для темы нужна картинка (фото или GIF)');
     await this.checkLimit(userId);
-    let pixels: Buffer;
-    try {
-      pixels = await sharp(this.storage.getPath(servedKey(userId, mediaId, m.variants)))
-        .resize(64, 64, { fit: 'inside' })
-        .removeAlpha()
-        .raw()
-        .toBuffer();
-    } catch {
-      throw fail('INVALID_INPUT', 'Не удалось прочитать картинку');
+    // A picture just uploaded may be in the worker's hands: the original is already replaced by the WebP while the row does not yet
+    // name it. Then the row is read again and the file tried anew (up to about 3 s).
+    let pixels: Buffer | null = null;
+    let variants = m.variants;
+    for (let attempt = 0; attempt < 6 && !pixels; attempt++) {
+      try {
+        pixels = await sharp(this.storage.getPath(servedKey(userId, mediaId, variants))).resize(64, 64, { fit: 'inside' }).removeAlpha().raw().toBuffer();
+      } catch {
+        await new Promise((r) => setTimeout(r, 500));
+        const [again] = await this.db.select({ variants: schema.media.variants }).from(schema.media).where(eq(schema.media.id, mediaId));
+        variants = again?.variants ?? variants;
+      }
     }
+    if (!pixels) throw fail('INVALID_INPUT', 'Не удалось прочитать картинку');
     const colors = themeColorsFromPalette(dominantColors(pixels, PALETTE_MAX));
     const tokens = this.parseTokens({ colors: { ...DEFAULT_COLORS, ...colors } });
     return this.create(userId, this.cleanName(name, 'Тема из картинки'), tokens);
