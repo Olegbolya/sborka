@@ -18,6 +18,16 @@ else
   echo "Блоккер ещё не развёрнут"
 fi
 [ -f "$ENV_FILE" ] && echo ".env.prod: есть ($(stat -c %a "$ENV_FILE"))" || echo ".env.prod: НЕТ — нужен server-setup.sh"
+# ADR-132 · the Policy says the error log of the web server (with full addresses) is kept 14 days at most: the rotation is shown here.
+echo "== Ротация журналов nginx (политика ПД: журнал ошибок — не дольше 14 дней) =="
+grep -hE '^\s*(daily|weekly|monthly|rotate|maxage)\b' /etc/logrotate.d/nginx 2>/dev/null | tr -s ' ' | sed 's/^/  /' || echo "  файл /etc/logrotate.d/nginx не найден"
+# ADR-133 · in production a file is not served before the antivirus and (for GIF, video, sound) ffmpeg have processed it.
+echo "== Инструменты обработки файлов (обязательны в рабочей среде) =="
+echo "  ffmpeg: $(ffmpeg -version 2>/dev/null | head -n 1 | cut -c1-60 || echo 'НЕ НАЙДЕН — видео, GIF и звук будут ждать')"
+echo "  clamdscan: $(clamdscan --version 2>/dev/null | cut -c1-60 || echo 'нет')"
+echo "  clamscan: $(clamscan --version 2>/dev/null | cut -c1-60 || echo 'НЕ НАЙДЕН — файлы будут ждать антивирус')"
+db_url="$(grep '^DATABASE_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
+echo "  файлы, ждущие обработки дольше часа: $( [ -n "$db_url" ] && psql "$db_url" -Atc "select count(*) from media where status in ('UPLOADED','PROCESSING') and created_at < now() - interval '1 hour'" 2>/dev/null || echo 'не удалось прочитать')"
 echo "── Ошибки API (5xx, последние; по коду запроса из сообщения «Внутренняя ошибка сервера»)"
 # shellcheck disable=SC2016 # JavaScript for node, not shell
 grep -ahE '"msg":"(необработанная ошибка|ошибка внешнего сервиса)"' "$LOGS/blokum-api-out.log" "$LOGS/blokum-api-error.log" 2>/dev/null | tail -n 6 | node -e '
@@ -189,14 +199,3 @@ if [ -f "$ENV_FILE" ]; then
   done
 fi
 tail -n 5 /var/log/nginx/blokum-error.log 2>/dev/null | cut -c1-200
-
-# ADR-132 · the Policy says the error log of the web server (with full addresses) is kept 14 days at most: the rotation is shown here.
-echo "== Ротация журналов nginx (политика ПД: журнал ошибок — не дольше 14 дней) =="
-grep -hE '^\s*(daily|weekly|monthly|rotate|maxage)\b' /etc/logrotate.d/nginx 2>/dev/null | tr -s ' ' | sed 's/^/  /' || echo "  файл /etc/logrotate.d/nginx не найден"
-# ADR-133 · in production a file is not served before the antivirus and (for GIF, video, sound) ffmpeg have processed it.
-echo "== Инструменты обработки файлов (обязательны в рабочей среде) =="
-echo "  ffmpeg: $(ffmpeg -version 2>/dev/null | head -n 1 | cut -c1-60 || echo 'НЕ НАЙДЕН — видео, GIF и звук будут ждать')"
-echo "  clamdscan: $(clamdscan --version 2>/dev/null | cut -c1-60 || echo 'нет')"
-echo "  clamscan: $(clamscan --version 2>/dev/null | cut -c1-60 || echo 'НЕ НАЙДЕН — файлы будут ждать антивирус')"
-db_url="$(grep '^DATABASE_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
-echo "  файлы, ждущие обработки дольше часа: $( [ -n "$db_url" ] && psql "$db_url" -Atc "select count(*) from media where status in ('UPLOADED','PROCESSING') and created_at < now() - interval '1 hour'" 2>/dev/null || echo 'не удалось прочитать')"
