@@ -13,6 +13,9 @@ test.beforeEach(async ({ page }) => {
 
 test.describe('LB-03 · вкладка Библиотека — пустое состояние', () => {
   test('LB-03 · вкладка «Библиотека» отображает пустое состояние', async ({ page }) => {
+    // The e2e database is shared: the tests that fill the library (LB-02, AD-10) run next to this one. The empty library is what
+    // the API answers when there are no collections — that answer is given here, so the state does not depend on their timing.
+    await page.route('**/api/v1/library/collections', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback()));
     const { id } = await seedProject(page);
     await openEditor(page, id);
 

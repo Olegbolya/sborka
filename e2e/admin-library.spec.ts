@@ -52,6 +52,11 @@ test.describe('AD-10 · библиотека в админке', () => {
     await expect(item).toContainText('Снята');
     await expect(item).toContainText('Заменена новой версией');
 
+    // The collection is removed with the button (the e2e database is shared: the empty library of LB-03 must stay empty).
+    page.once('dialog', (d) => void d.accept());
+    await card.getByRole('button', { name: 'Удалить коллекцию' }).click();
+    await expect(page.getByTestId('library-collection').filter({ hasText: title })).toHaveCount(0);
+
     // The manifest lists only what is in the library now: the withdrawn item is not there. The phone emulation of Playwright treats
     // the saving of a file as a navigation and waits on it, so the manifest is checked in the computer profile.
     if (info.project.name.startsWith('mobile')) return;
