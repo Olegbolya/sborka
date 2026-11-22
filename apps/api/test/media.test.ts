@@ -168,6 +168,20 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     expect(res.body.kind).toBe('GIF');
   });
 
+  it('B-07 · POST /media — анимированный PNG (APNG) принимается как картинка', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991259071');
+    // A 4×4 two-frame APNG (file-type reads it as image/apng).
+    const apng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAEAAAABAAAAAAAAAAAAAEABQAAXC5E3AAAACRJREFUeJxjYGBg+P8fiEHwP4hkYIAw/0PEsQiAyHqohgYgAQBlEyPd2QAFAQAAABpmY1RMAAAAAQAAAAQAAAABAAAAAAAAAAMAAQAFAADFMgoeAAAAHmZkQVQAAAACeJxj+G/M8N/nP8N/hjP//29m+P8fAE2/CfdUgKwlAAAAAElFTkSuQmCC', 'base64');
+    const res = await request(t.http())
+      .post(`/${API_PREFIX}/media`)
+      .set('Cookie', cookie)
+      .set('X-Blokum-CSRF', '1')
+      .attach('file', apng, { filename: 'sticker.png', contentType: 'image/png' })
+      .expect(201);
+    expect(res.body).toMatchObject({ kind: 'IMAGE', mime: 'image/apng' });
+  });
+
   it('B-07/TS-25 · POST /media — корректный Lottie JSON загружается', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp('+79991250003');

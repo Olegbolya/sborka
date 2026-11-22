@@ -21,6 +21,10 @@ export interface VideoResult {
   height: number;
   /** Пути к дополнительным вариантам (poster, webm и т. д.) */
   variants: Record<string, string>;
+  /** Тип итогового файла: по умолчанию MP4; прозрачное видео остаётся WebM (B-07). */
+  mime?: string;
+  /** Есть прозрачный слой (B-07). */
+  alpha?: boolean;
 }
 
 async function probeVideo(filePath: string): Promise<{ width: number; height: number; durationMs: number }> {
@@ -100,8 +104,44 @@ export const DEFAULT_MAX_VIDEO_HEIGHT = 720;
  * TS-20: Перекодирует видео в H.264 MP4 не выше `maxHeight` (720 по умолчанию, 1080 на «Про», ADR-035) — заменяет оригинальный
  * файл — и делает постер. Видео меньшего размера не увеличивается.
  */
+/**
+ * B-07 · whether the video has a transparent layer: a VP8/VP9 WebM keeps it in a side stream marked `alpha_mode=1`, other formats in
+ * a pixel format with alpha (`yuva…`, `rgba`…). Returns the codec so the alpha can be decoded (the built-in decoders drop it).
+ */
+export async function probeAlpha(filePath: string): Promise<{ alpha: boolean; codec: string }> {
+  const { stdout } = await exec('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 'v:0', filePath]);
+  const s = (JSON.parse(stdout) as { streams: Array<{ codec_name?: string; pix_fmt?: string; tags?: Record<string, string> }> }).streams[0];
+  const tags = Object.fromEntries(Object.entries(s?.tags ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const alpha = tags['alpha_mode'] === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(s?.pix_fmt ?? '');
+  return { alpha, codec: s?.codec_name ?? '' };
+}
+
+/**
+ * B-07 · a video with transparency (a sticker) stays transparent: VP9 WebM with alpha (yuva420p) not higher than `cap`, Opus sound,
+ * and a PNG poster that keeps the transparency. MP4 (H.264) has no alpha, so this file is not turned into MP4.
+ */
+async function processAlphaVideo(filePath: string, mediaId: string, cap: number, codec: string): Promise<VideoResult> {
+  const dir = path.dirname(filePath);
+  const tmp = path.join(dir, `${mediaId}_tmp_alpha`);
+  const posterPath = path.join(dir, `${mediaId}_poster.png`);
+  // The libvpx decoders read the alpha side stream; ffmpeg's own VP8/VP9 decoders ignore it.
+  const decoder = codec === 'vp8' ? ['-c:v', 'libvpx'] : codec === 'vp9' ? ['-c:v', 'libvpx-vp9'] : [];
+  await exec('ffmpeg', [
+    ...decoder, '-i', filePath,
+    '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '33', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4',
+    '-vf', `scale=-2:max(2\\,min(${cap}\\,trunc(ih/2)*2))`,
+    '-c:a', 'libopus', '-f', 'webm', '-y', tmp,
+  ]);
+  await exec('ffmpeg', [...decoder, '-i', filePath, '-frames:v', '1', '-y', posterPath]);
+  await rename(tmp, filePath);
+  const info = await probeVideo(filePath);
+  return { ...info, variants: { poster: posterPath }, mime: 'video/webm', alpha: true };
+}
+
 export async function processVideo(filePath: string, mediaId: string, maxHeight: number = DEFAULT_MAX_VIDEO_HEIGHT): Promise<VideoResult> {
   const cap = Math.max(2, Math.floor(maxHeight / 2) * 2);
+  const { alpha, codec } = await probeAlpha(filePath);
+  if (alpha) return processAlphaVideo(filePath, mediaId, cap, codec);
   const dir = path.dirname(filePath);
   const tmp720p = path.join(dir, `${mediaId}_tmp_720p`);
   const posterPath = path.join(dir, `${mediaId}_poster.jpg`);

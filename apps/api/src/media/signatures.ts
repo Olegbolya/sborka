@@ -18,6 +18,8 @@ const FORBIDDEN_MIMES = new Set([
 const MIME_TO_KIND: Record<string, MediaKind> = {
   'image/jpeg': 'IMAGE',
   'image/png': 'IMAGE',
+  // B-07 · an animated PNG; the worker keeps its frames (animated WebP).
+  'image/apng': 'IMAGE',
   'image/webp': 'IMAGE',
   'image/avif': 'IMAGE',
   'image/heic': 'IMAGE',

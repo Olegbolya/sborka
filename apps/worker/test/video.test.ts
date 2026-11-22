@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertVideoLength, isFfmpegAvailable, processAudio, processGif, processVideo, VideoTooLongError } from '../src/media/video.js';
+import { assertVideoLength, isFfmpegAvailable, probeAlpha, processAudio, processGif, processVideo, VideoTooLongError } from '../src/media/video.js';
 
 const exec = promisify(execFile);
 
@@ -151,5 +151,29 @@ describe('TS-20 · GIF и VIDEO перекодирование', () => {
     await expect(assertVideoLength(clip, 2)).rejects.toMatchObject({ maxSeconds: 2 });
     await expect(assertVideoLength(clip, 3)).resolves.toBeUndefined();
     await expect(assertVideoLength(clip, 60)).resolves.toBeUndefined();
+  });
+});
+
+describe('B-07 · видео с прозрачностью (стикер WebM)', () => {
+  it.skipIf(!ffmpegReady)('B-07 · WebM VP9 с прозрачностью остаётся WebM с альфа-каналом и PNG-постером, а не становится MP4', async () => {
+    const src = path.join(tmpDir, 'alpha.webm');
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red@0.4:size=64x48:duration=0.6:rate=10,format=yuva420p', '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-auto-alt-ref', '0', '-y', src]);
+    expect((await probeAlpha(src)).alpha).toBe(true);
+    const res = await processVideo(src, 'alpha');
+    expect(res).toMatchObject({ mime: 'video/webm', alpha: true, width: 64, height: 48 });
+    expect(res.variants.poster).toMatch(/_poster\.png$/);
+    expect(existsSync(res.variants.poster!)).toBe(true);
+    // The re-encoded file keeps the transparent layer.
+    expect((await probeAlpha(src)).alpha).toBe(true);
+    const { stdout } = await exec('ffprobe', ['-v', 'quiet', '-print_format', 'json', '-show_format', src]);
+    expect((JSON.parse(stdout) as { format: { format_name: string } }).format.format_name).toContain('webm');
+  });
+
+  it.skipIf(!ffmpegReady)('B-07 · обычное видео без прозрачности по-прежнему становится MP4', async () => {
+    const src = await makeTestMp4();
+    expect((await probeAlpha(src)).alpha).toBe(false);
+    const res = await processVideo(src, 'plain');
+    expect(res.mime).toBeUndefined();
+    expect(res.alpha).toBeUndefined();
   });
 });

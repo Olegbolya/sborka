@@ -4,6 +4,10 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { processImage } from '../src/media/images.js';
+import { isFfmpegAvailable } from '../src/media/video.js';
+
+// Read before the tests are collected: `skipIf` takes the value at once.
+const ffmpegOk = await isFfmpegAvailable();
 
 let tmpDir = '';
 
@@ -55,5 +59,36 @@ describe('TS-20 · image processing', () => {
     const result = await processImage(src, destDir, 'mediatest3');
     expect(result.variants['480w']).toBeDefined();
     expect(result.variants['960w']).toBeUndefined();
+  });
+});
+
+describe('B-07 · анимированные картинки', () => {
+  const frames = async (file: string) => (await sharp(file, { animated: true }).metadata()).pages ?? 1;
+
+  it.skipIf(!ffmpegOk)('B-07 · анимированный WebP сохраняет все кадры в оригинале и вариантах; высота — одного кадра', async () => {
+    const src = path.join(tmpDir, 'anim.webp');
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    await promisify(execFile)('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=600x300:duration=0.6:rate=5', '-c:v', 'libwebp_anim', '-loop', '0', '-y', src]);
+    expect(await frames(src)).toBe(3);
+    const result = await processImage(src, path.join(tmpDir, 'anim-out'), 'animwebp');
+    expect(result.meta).toMatchObject({ mime: 'image/webp', width: 600, height: 300 });
+    expect(await frames(result.variants.original)).toBe(3);
+    expect(await frames(result.variants['480w'])).toBe(3);
+  });
+
+  it.skipIf(!ffmpegOk)('B-07 · APNG становится анимированным WebP с прозрачностью и всеми кадрами', async () => {
+    const { apngToAnimatedWebp } = await import('../src/media/images.js');
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const src = path.join(tmpDir, 'anim.png');
+    await promisify(execFile)('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=40x30:duration=0.8:rate=5,format=rgba,colorchannelmixer=aa=0.5', '-plays', '0', '-f', 'apng', '-y', src]);
+    const webp = path.join(tmpDir, 'anim-from-apng.webp');
+    await apngToAnimatedWebp(src, webp);
+    const meta = await sharp(webp, { animated: true }).metadata();
+    expect(meta).toMatchObject({ format: 'webp', hasAlpha: true });
+    expect(meta.pages).toBe(4);
+    const result = await processImage(webp, path.join(tmpDir, 'apng-out'), 'apng');
+    expect(await frames(result.variants.original)).toBe(4);
   });
 });

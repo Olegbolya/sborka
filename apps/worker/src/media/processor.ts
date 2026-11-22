@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import type { Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
-import { processImage } from './images.js';
+import { apngToAnimatedWebp, processImage } from './images.js';
 import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
 import { computePhash, phashDistance, PHASH_MAX_DISTANCE } from './phash.js';
@@ -104,7 +104,23 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
     if (kind === 'IMAGE') {
       // TS-20: re-encode (strips payload) + EXIF removal + variants.
       const destDir = path.join(mediaDir, ownerId);
-      const result = await processImage(filePath, destDir, mediaId);
+      // B-07 · an animated PNG becomes an animated WebP first (sharp alone would keep only its first frame).
+      let source = filePath;
+      if (data.mime === 'image/apng') {
+        if (await isFfmpegAvailable()) {
+          source = `${filePath}_apng.webp`;
+          await apngToAnimatedWebp(filePath, source);
+        } else if (scannersRequired()) {
+          throw new ScannerUnavailableError('ffmpeg');
+        } else {
+          logger.warn({ mediaId }, 'ffmpeg недоступен — у APNG останется только первый кадр (B-07)');
+        }
+      }
+      const result = await processImage(source, destDir, mediaId);
+      if (source !== filePath) {
+        const { unlink } = await import('node:fs/promises');
+        await unlink(source).catch(() => undefined);
+      }
       width = result.meta.width;
       height = result.meta.height;
       mime = result.meta.mime;
@@ -198,9 +214,9 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
         width = result.width;
         height = result.height;
         durationMs = result.durationMs;
-        mime = 'video/mp4';
+        mime = result.mime ?? 'video/mp4';
         variants = result.variants;
-        logger.info({ mediaId, maxHeight: data.maxVideoHeight ?? DEFAULT_MAX_VIDEO_HEIGHT }, 'TS-20 · VIDEO → H.264 MP4 перекодирован');
+        logger.info({ mediaId, maxHeight: data.maxVideoHeight ?? DEFAULT_MAX_VIDEO_HEIGHT, alpha: result.alpha ?? false }, result.alpha ? 'B-07 · VIDEO с прозрачностью → VP9 WebM' : 'TS-20 · VIDEO → H.264 MP4 перекодирован');
       } else {
         if (scannersRequired()) throw new ScannerUnavailableError('ffmpeg');
         logger.warn({ mediaId }, 'ffmpeg недоступен — VIDEO-перекодирование пропущено (TS-20)');
