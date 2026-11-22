@@ -74,7 +74,9 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
       ...c,
       open: c.status === 'NEW' || c.status === 'CLARIFY_REQUESTED',
       remainingMs: c.dueAt.getTime() - now.getTime(),
-      overdue: (c.status === 'NEW' || c.status === 'CLARIFY_REQUESTED') && c.dueAt.getTime() < now.getTime(),
+      // 149-ФЗ ст. 15.7 ч. 5–6: while the holder is clarifying, the 24 hours are theirs; ours start again from the clarified data.
+      waitingForClaimant: c.status === 'CLARIFY_REQUESTED',
+      overdue: c.status === 'NEW' && c.dueAt.getTime() < now.getTime(),
       strikes: c.projectId ? (strikes.find((s) => s.projectId === c.projectId)?.n ?? 0) : 0,
     }));
   }
@@ -98,13 +100,34 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
     return { id: row!.id };
   }
 
-  /** §4.3: the moderator may ask the holder to clarify — once. */
+  /**
+   * 149-ФЗ ст. 15.7 ч. 4–5 · §4.3: the moderator may ask the holder to clarify — once and within 24 hours of receiving the notice;
+   * the holder then has 24 hours to send the clarified data (the claim's term becomes theirs).
+   */
   async clarify(actor: RequestUser, id: string, ip?: string, now = new Date()): Promise<void> {
     const [c] = await this.db.select().from(schema.copyrightClaims).where(eq(schema.copyrightClaims.id, id));
     if (!c) throw fail(404, 'NOT_FOUND', 'Заявление не найдено');
     if (c.status !== 'NEW' || c.clarifyRequestedAt) throw fail(409, 'CLARIFY_ONCE', 'Уточнение можно запросить один раз, пока заявление новое.');
-    await this.db.update(schema.copyrightClaims).set({ status: 'CLARIFY_REQUESTED', clarifyRequestedAt: now }).where(eq(schema.copyrightClaims.id, id));
+    if (now.getTime() > c.receivedAt.getTime() + COPYRIGHT_CLAIM_HOURS * HOUR_MS) {
+      throw fail(409, 'CLARIFY_LATE', 'Уточнение можно запросить только в первые 24 часа после получения заявления (ч. 4 ст. 15.7 149-ФЗ). Теперь заявление нужно решить.');
+    }
+    await this.db
+      .update(schema.copyrightClaims)
+      .set({ status: 'CLARIFY_REQUESTED', clarifyRequestedAt: now, dueAt: new Date(now.getTime() + COPYRIGHT_CLAIM_HOURS * HOUR_MS) })
+      .where(eq(schema.copyrightClaims.id, id));
     await this.audit.log({ actorId: actor.id, action: 'COPYRIGHT_CLAIM_CLARIFY', targetType: 'COPYRIGHT_CLAIM', targetId: id, ...(ip ? { ip } : {}) });
+  }
+
+  /** 149-ФЗ ст. 15.7 ч. 6: the clarified data has come — the 24 hours to remove the material count from now. */
+  async clarified(actor: RequestUser, id: string, ip?: string, now = new Date()): Promise<void> {
+    const [c] = await this.db.select().from(schema.copyrightClaims).where(eq(schema.copyrightClaims.id, id));
+    if (!c) throw fail(404, 'NOT_FOUND', 'Заявление не найдено');
+    if (c.status !== 'CLARIFY_REQUESTED') throw fail(409, 'NOT_CLARIFYING', 'Уточнение по этому заявлению не запрашивалось.');
+    await this.db
+      .update(schema.copyrightClaims)
+      .set({ status: 'NEW', dueAt: new Date(now.getTime() + COPYRIGHT_CLAIM_HOURS * HOUR_MS) })
+      .where(eq(schema.copyrightClaims.id, id));
+    await this.audit.log({ actorId: actor.id, action: 'COPYRIGHT_CLAIM_CLARIFIED', targetType: 'COPYRIGHT_CLAIM', targetId: id, ...(ip ? { ip } : {}) });
   }
 
   /** Removes the material (a decision on the project or file) or answers with the proof that the use is lawful. */

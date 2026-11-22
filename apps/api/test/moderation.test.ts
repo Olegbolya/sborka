@@ -241,7 +241,7 @@ describe('P9.3 · AD-02, AD-03, AD-04, AD-07, AD-09, AD-11 · админка м�
     await call(t, moderator.cookie, 'get', '/admin/users/net-takogo').expect(404);
   });
 
-  it('AD-04 · заявление правообладателя: срок 24 часа, одно уточнение, снятие материала; требования госорганов: действия и закрытие', async () => {
+  it('AD-04 · P8.0 · заявление правообладателя: срок 24 часа, одно уточнение в первые 24 часа, новый отсчёт после уточнений, снятие материала; требования госорганов: действия и закрытие', async () => {
     const owner = await login();
     const moderator = await login('MODERATOR');
     const p = await publishedBy(owner.cookie);
@@ -253,6 +253,22 @@ describe('P9.3 · AD-02, AD-03, AD-04, AD-07, AD-09, AD-11 · админка м�
     expect(claim.remainingMs).toBeGreaterThan(23 * 3_600_000);
     await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/clarify`).expect(204);
     expect((await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/clarify`).expect(409)).body.error.code).toBe('CLARIFY_ONCE');
+    // 149-ФЗ ст. 15.7 ч. 5–6: while the holder clarifies, the claim is not ours to be late with; the clarified data restarts the 24 hours.
+    type ClaimRow = { id: string; status: string; remainingMs: number; overdue: boolean; waitingForClaimant: boolean };
+    const claimRow = async (cid: string) => ((await call(t, moderator.cookie, 'get', '/admin/copyright-claims').expect(200)).body as ClaimRow[]).find((c) => c.id === cid)!;
+    await db.db.update(schema.copyrightClaims).set({ dueAt: new Date(Date.now() - 60_000) }).where(eq(schema.copyrightClaims.id, id));
+    expect(await claimRow(id)).toMatchObject({ status: 'CLARIFY_REQUESTED', waitingForClaimant: true, overdue: false });
+    await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/clarified`).expect(204);
+    const restarted = await claimRow(id);
+    expect(restarted).toMatchObject({ status: 'NEW', waitingForClaimant: false, overdue: false });
+    expect(restarted.remainingMs).toBeGreaterThan(23 * 3_600_000);
+    expect((await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/clarified`).expect(409)).body.error.code).toBe('NOT_CLARIFYING');
+    expect(await audit('COPYRIGHT_CLAIM_CLARIFIED', id)).toHaveLength(1);
+    // ч. 4: a clarification may be asked only within 24 hours of receiving the notice.
+    const late = ((await call(t, moderator.cookie, 'post', '/admin/copyright-claims', { claimant: 'ООО «Позднее»', objectDescription: 'Музыка в сборке', urls: [`https://blokker.ru/s/${p.slug}`], statement: 'Права нарушены', projectId: p.id }).expect(201)).body as { id: string }).id;
+    await db.db.update(schema.copyrightClaims).set({ receivedAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(schema.copyrightClaims.id, late));
+    expect((await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${late}/clarify`).expect(409)).body.error.code).toBe('CLARIFY_LATE');
+    await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${late}/resolve`, { outcome: 'REJECTED_WITH_PROOF', note: 'Лицензия создателя приложена к ответу' }).expect(204);
     await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/resolve`, { outcome: 'REMOVED', note: '' }).expect(422);
     await call(t, moderator.cookie, 'post', `/admin/copyright-claims/${id}/resolve`, { outcome: 'REMOVED', note: 'Фото снято по заявлению' }).expect(204);
     expect((await projectRow(p.id)).status).toBe('CLOSED');

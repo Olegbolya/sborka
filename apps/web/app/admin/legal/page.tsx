@@ -18,6 +18,7 @@ interface Claim {
   strikes: number;
   resolution: string | null;
   clarifyRequestedAt: string | null;
+  waitingForClaimant?: boolean;
 }
 
 interface Authority {
@@ -43,7 +44,8 @@ function ClaimCard({ c, onDone }: { c: Claim; onDone: () => void }) {
       <div style={css.row}>
         <strong>{c.claimant.name}</strong>
         <Badge color={c.open ? (c.overdue ? '#dc2626' : '#d97706') : '#6b665d'}>{CLAIM_STATUS[c.status] ?? c.status}</Badge>
-        {c.open ? <span style={{ color: c.overdue ? '#dc2626' : 'inherit', fontWeight: 600 }}>{remainingText(c.remainingMs)}</span> : null}
+        {c.open && c.waitingForClaimant ? <span style={css.muted}>ждём уточнений от заявителя: {remainingText(c.remainingMs)}</span> : null}
+        {c.open && !c.waitingForClaimant ? <span style={{ color: c.overdue ? '#dc2626' : 'inherit', fontWeight: 600 }}>{remainingText(c.remainingMs)}</span> : null}
         {c.strikes > 0 ? <span style={css.muted}>снятий по этой сборке: {c.strikes}</span> : null}
       </div>
       <p style={css.muted}>
@@ -64,6 +66,9 @@ function ClaimCard({ c, onDone }: { c: Claim; onDone: () => void }) {
           <div style={{ ...css.row, marginTop: 8 }}>
             {c.status === 'NEW' && !c.clarifyRequestedAt ? (
               <button type="button" style={css.btnLight} disabled={busy} onClick={() => void run(() => api(`/admin/copyright-claims/${c.id}/clarify`, { method: 'POST' }), 'Уточнение запрошено')}>Запросить уточнение (один раз)</button>
+            ) : null}
+            {c.status === 'CLARIFY_REQUESTED' ? (
+              <button type="button" style={css.btnLight} disabled={busy} onClick={() => void run(() => api(`/admin/copyright-claims/${c.id}/clarified`, { method: 'POST' }), 'Уточнения получены: 24 часа на решение отсчитываются заново')}>Уточнения получены</button>
             ) : null}
             <button type="button" style={css.btnDanger} disabled={busy} onClick={() => void run(() => api(`/admin/copyright-claims/${c.id}/resolve`, { method: 'POST', body: { outcome: 'REMOVED', note, ...(mediaId ? { mediaId } : {}) } }), 'Материал снят')}>Снять материал</button>
             <button type="button" style={css.btnLight} disabled={busy} onClick={() => void run(() => api(`/admin/copyright-claims/${c.id}/resolve`, { method: 'POST', body: { outcome: 'REJECTED_WITH_PROOF', note } }), 'Ответ с доказательствами записан')}>Ответить с доказательствами</button>

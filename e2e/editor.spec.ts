@@ -226,8 +226,11 @@ test.describe('E-17 · автосохранение и сеть', () => {
     await context.setOffline(true);
     await page.getByLabel('Название сборки').fill('Из очереди');
     await expect(saveStatus(page)).toHaveAttribute('data-status', 'offline');
+    // A closing tab on a slow machine can outlive `close()` and see the network come back: it must not send the draft itself,
+    // so what reaches the server below is the browser queue the next tab finds.
+    await page.route('**/api/v1/projects/*/draft', (route) => route.abort('internetdisconnected'));
     await page.close(); // the tab is closed while there is no network
-    await new Promise((resolve) => setTimeout(resolve, 600)); // the closing page is gone before the network comes back
+    await new Promise((resolve) => setTimeout(resolve, 600));
     await context.setOffline(false);
 
     const again = await context.newPage();

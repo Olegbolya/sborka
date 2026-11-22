@@ -121,6 +121,12 @@ export class AdminController {
     await this.legal.clarify(user, id, ip);
   }
 
+  @Post('copyright-claims/:id/clarified')
+  @HttpCode(204)
+  async clarified(@Param('id') id: string, @CurrentUser() user: RequestUser, @Ip() ip: string) {
+    await this.legal.clarified(user, id, ip);
+  }
+
   @Post('copyright-claims/:id/resolve')
   @HttpCode(204)
   async resolveClaim(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {

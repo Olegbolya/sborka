@@ -147,7 +147,7 @@ export function CopyrightForm() {
         </Field>
         <label style={s.check}>
           <input type="checkbox" checked={checks.hasRights} onChange={(e) => setChecks((c) => ({ ...c, hasRights: e.target.checked }))} />
-          <span>Подтверждаю, что права на этот материал принадлежат мне или тому, кого я представляю.</span>
+          <span>Подтверждаю, что исключительное право на этот материал или исключительная лицензия на него принадлежат мне или тому, кого я представляю.</span>
         </label>
         <label style={s.check}>
           <input type="checkbox" checked={checks.noPermission} onChange={(e) => setChecks((c) => ({ ...c, noPermission: e.target.checked }))} />

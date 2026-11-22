@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       slugs:
-        description: 'Адреса трёх эталонных сборок через запятую'
+        description: 'Три эталонные сборки через запятую или «;»: адрес (slug), ссылка https://blokker.ru/s/… или https://blokker.ru/q/…'
         required: true
       vus:
         description: 'Сколько участников одновременно'
@@ -35,11 +35,32 @@ jobs:
         run: |
           curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xz
           ./k6-v0.54.0-linux-amd64/k6 version
+      - name: Адреса сборок
+        id: slugs
+        env:
+          RAW: ${{ inputs.slugs }}
+        run: |
+          # Ссылка /q/<код> — точка доступа (QR): сайт перенаправляет её на /s/<адрес>; адрес берётся из перенаправления.
+          out=""
+          for item in $(printf '%s' "$RAW" | tr ',;' '  '); do
+            case "$item" in
+              */q/*) item="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$item")" ;;
+            esac
+            slug="$(printf '%s' "$item" | sed -E 's@^https?://[^/]+/s/@@; s@[?#].*$@@; s@/$@@')"
+            printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9_-]{3,80}$' || { echo "::error::Не удалось понять адрес сборки: $item"; exit 1; }
+            out="${out:+$out,}$slug"
+          done
+          echo "Сборки: $out"
+          echo "list=$out" >> "$GITHUB_OUTPUT"
       - name: Нагрузка
+        env:
+          SLUGS: ${{ steps.slugs.outputs.list }}
+          VUS: ${{ inputs.vus }}
+          HOLD: ${{ inputs.hold }}
         run: |
           ./k6-v0.54.0-linux-amd64/k6 run --summary-export=/tmp/summary.json \
             -e BASE_URL=https://blokker.ru -e API_PREFIX=/api/v1 \
-            -e SLUGS='${{ inputs.slugs }}' -e VUS='${{ inputs.vus }}' -e HOLD='${{ inputs.hold }}' \
+            -e SLUGS="$SLUGS" -e VUS="$VUS" -e HOLD="$HOLD" \
             infra/load/play.js 2>&1 | tee /tmp/k6.txt
       - name: Здоровье после теста
         if: always()
