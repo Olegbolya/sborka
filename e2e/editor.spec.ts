@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 import { subscribeOwner } from './helpers/plan';
 import { hit, nextButton, openEditor, saveStatus, screensList, seedProject, serverDraft, stage, textBlock, openTab, tap, ensurePanel } from './helpers/editor';
@@ -226,15 +226,18 @@ test.describe('E-17 · автосохранение и сеть', () => {
     await context.setOffline(true);
     await page.getByLabel('Название сборки').fill('Из очереди');
     await expect(saveStatus(page)).toHaveAttribute('data-status', 'offline');
-    // A closing tab on a slow machine can outlive `close()` and see the network come back: it must not send the draft itself,
-    // so what reaches the server below is the browser queue the next tab finds.
-    await page.route('**/api/v1/projects/*/draft', (route) => route.abort('internetdisconnected'));
+    // The closing tab's own `keepalive` request outlives the tab (and the tab's offline emulation) and can reach the server
+    // on a slow machine: the whole context refuses draft saves until the server is checked, so what arrives afterwards is
+    // the browser queue the next tab finds.
+    const blockSaves = (route: Route) => (route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.fallback());
+    await context.route('**/api/v1/projects/*/draft', blockSaves);
     await page.close(); // the tab is closed while there is no network
     await new Promise((resolve) => setTimeout(resolve, 600));
     await context.setOffline(false);
 
     const again = await context.newPage();
     expect((await serverDraft(again, id)).doc.meta.title).toBe('Сборка для проверки');
+    await context.unroute('**/api/v1/projects/*/draft', blockSaves);
     await again.goto(`/app/projects/${id}/edit`);
     await expect(again.getByLabel('Название сборки')).toHaveValue('Из очереди');
     await expect(again.getByText('Восстановлены несохранённые правки')).toBeVisible();

@@ -22,7 +22,7 @@ test.describe('P8.4, P8.5 · юридические формы', () => {
     await page.getByLabel(/^Паспортные данные/).fill('паспорт 9200 123456, выдан ОВД г. Казани 01.02.2015');
     await page.getByRole('button', { name: 'Отправить заявление' }).click();
     await expect(page.locator('form [role="alert"]')).toContainText('права на материал');
-    for (const text of ['права на этот материал', 'разрешения на размещение', 'Согласен на обработку']) await page.getByRole('checkbox', { name: new RegExp(text) }).check();
+    for (const text of ['право на этот материал', 'разрешения на размещение', 'Согласен на обработку']) await page.getByRole('checkbox', { name: new RegExp(text) }).check();
     await page.getByRole('button', { name: 'Отправить заявление' }).click();
     await expect(page.getByRole('status')).toContainText('Номер заявления');
     await expect(page.getByRole('status')).toContainText('по московскому времени');
@@ -41,7 +41,7 @@ test.describe('P8.4, P8.5 · юридические формы', () => {
     await page.getByLabel('Электронная почта для ответа').fill('anna@example.ru');
     await page.getByLabel(/^Что защищается/).fill('Фотография «Закат над Волгой», 2024 год');
     await page.getByLabel(/^Ссылки на страницы/).fill('https://blokker.ru/s/zakat-test');
-    for (const text of ['права на этот материал', 'разрешения на размещение', 'Согласен на обработку']) await page.getByRole('checkbox', { name: new RegExp(text) }).check();
+    for (const text of ['право на этот материал', 'разрешения на размещение', 'Согласен на обработку']) await page.getByRole('checkbox', { name: new RegExp(text) }).check();
     await page.getByRole('button', { name: 'Отправить заявление' }).click();
     await expect(page.locator('form [role="alert"]')).toContainText('Приложите файл доверенности');
     await file.setInputFiles({ name: 'doverennost.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n') });
