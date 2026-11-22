@@ -322,7 +322,7 @@ describe('AD-01, AD-08 · Роли и админ', () => {
     expect(backupRes.body.user).toBeTruthy();
   });
 
-  it('AD-01 · TS-30 · М-7 · после СМС не больше пяти попыток кода приложения, затем 429', async () => {
+  it('A-01 · AD-01 · TS-30 · М-7 · после СМС не больше пяти попыток кода приложения, затем 429', async () => {
     if (skip()) return;
     const phone = '+79991250011';
     const cookieSetup = await loginViaOtp(phone);
