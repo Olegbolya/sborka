@@ -28,6 +28,14 @@ echo "  clamdscan: $(clamdscan --version 2>/dev/null | cut -c1-60 || echo 'не�
 echo "  clamscan: $(clamscan --version 2>/dev/null | cut -c1-60 || echo 'НЕ НАЙДЕН — файлы будут ждать антивирус')"
 db_url="$(grep '^DATABASE_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
 echo "  файлы, ждущие обработки дольше часа: $( [ -n "$db_url" ] && psql "$db_url" -Atc "select count(*) from media where status in ('UPLOADED','PROCESSING') and created_at < now() - interval '1 hour'" 2>/dev/null || echo 'не удалось прочитать')"
+# The notice to Roskomnadzor says backups are encrypted (infra/backup.sh refuses to make an unencrypted one): whether the key is set
+# (never its value) and the newest copy are shown.
+echo "== Резервные копии базы (шифрование age) =="
+if grep -qE '^AGE_RECIPIENT(_FILE)?=.+' "$ENV_FILE" 2>/dev/null; then echo "  ключ шифрования: задан"; else echo "  ключ шифрования: НЕ ЗАДАН — копии не делаются (владельцу: age-keygen, публичную часть в .env.prod как AGE_RECIPIENT)"; fi
+backups_dir="$(grep '^BACKUP_DIR=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
+backups_dir="${backups_dir:-/srv/blokum/backups}"
+newest="$(find "$backups_dir" -maxdepth 1 -name '*.dump.age' -printf '%TY-%Tm-%Td %TH:%TM %s\n' 2>/dev/null | sort | tail -n 1)"
+echo "  последняя копия: ${newest:-нет ни одной} · всего: $(find "$backups_dir" -maxdepth 1 -name '*.dump.age' 2>/dev/null | wc -l)"
 echo "── Ошибки API (5xx, последние; по коду запроса из сообщения «Внутренняя ошибка сервера»)"
 # shellcheck disable=SC2016 # JavaScript for node, not shell
 grep -ahE '"msg":"(необработанная ошибка|ошибка внешнего сервиса)"' "$LOGS/blokum-api-out.log" "$LOGS/blokum-api-error.log" 2>/dev/null | tail -n 6 | node -e '
