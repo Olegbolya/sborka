@@ -1,8 +1,63 @@
 import { Injectable } from '@nestjs/common';
-import { normalizePath } from '@blokum/schema';
+import { normalizePath, parsePath, serializePath } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 
 const MAX_SVG_BYTES = 1_048_576;
+
+/** Containers whose shapes are not drawn by themselves (they are referenced from elsewhere). */
+const HIDDEN_CONTAINERS = new Set(['defs', 'clippath', 'mask', 'symbol', 'pattern', 'marker', 'lineargradient', 'radialgradient', 'filter']);
+
+/** An affine matrix [a b c d e f] as in SVG: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+type Matrix = readonly [number, number, number, number, number, number];
+const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+
+function multiply(p: Matrix, q: Matrix): Matrix {
+  return [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]];
+}
+
+/** The `transform` attribute: matrix, translate, scale, rotate (with a centre), skewX, skewY, in order. Anything else is ignored. */
+export function parseTransform(value: string): Matrix {
+  let m: Matrix = IDENTITY;
+  const rad = (deg: number): number => (deg * Math.PI) / 180;
+  for (const [, fn, argsRaw] of value.matchAll(/(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g)) {
+    const a = (argsRaw ?? '').split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.some((v) => !Number.isFinite(v))) continue;
+    let t: Matrix = IDENTITY;
+    switch (fn) {
+      case 'matrix': if (a.length === 6) t = [a[0]!, a[1]!, a[2]!, a[3]!, a[4]!, a[5]!]; break;
+      case 'translate': t = [1, 0, 0, 1, a[0] ?? 0, a[1] ?? 0]; break;
+      case 'scale': t = [a[0] ?? 1, 0, 0, a[1] ?? a[0] ?? 1, 0, 0]; break;
+      case 'rotate': {
+        const c = Math.cos(rad(a[0] ?? 0));
+        const s = Math.sin(rad(a[0] ?? 0));
+        const [cx, cy] = [a[1] ?? 0, a[2] ?? 0];
+        t = multiply(multiply([1, 0, 0, 1, cx, cy], [c, s, -s, c, 0, 0]), [1, 0, 0, 1, -cx, -cy]);
+        break;
+      }
+      case 'skewX': t = [1, 0, Math.tan(rad(a[0] ?? 0)), 1, 0, 0]; break;
+      case 'skewY': t = [1, Math.tan(rad(a[0] ?? 0)), 0, 1, 0, 0]; break;
+    }
+    m = multiply(m, t);
+  }
+  return m;
+}
+
+/** Every point of absolute M/L/C/Z segments through the matrix (a cubic curve stays a cubic curve under an affine map). */
+function transformPoints(segs: ReturnType<typeof parsePath>, m: Matrix): ReturnType<typeof parsePath> {
+  if (m === IDENTITY) return segs;
+  return segs.map((sg) => {
+    if (sg.c === 'Z') return sg;
+    const p = (x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+    if (sg.c === 'C') {
+      const [x1, y1] = p(sg.x1, sg.y1);
+      const [x2, y2] = p(sg.x2, sg.y2);
+      const [x, y] = p(sg.x, sg.y);
+      return { c: 'C', x1, y1, x2, y2, x, y };
+    }
+    const [x, y] = p(sg.x, sg.y);
+    return { c: sg.c, x, y };
+  });
+}
 
 /** Tags whose geometry we extract (whitelist). */
 const GEOMETRIC = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);
@@ -27,18 +82,32 @@ export class SvgImportService {
     const clean = svg.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
 
     const results: SvgPath[] = [];
+    // ADR-133 · the transforms of the shape and of every group around it are applied (rotation and skew change the contour itself);
+    // shapes inside definitions, clip paths, masks, symbols, patterns and markers are not drawn by themselves and are not taken.
+    const stack: Array<{ name: string; m: Matrix; hidden: boolean }> = [];
+    const top = (): { m: Matrix; hidden: boolean } => stack[stack.length - 1] ?? { m: IDENTITY, hidden: false };
 
-    for (const { name, attrs } of parseTags(clean)) {
+    for (const tag of parseTags(clean)) {
+      if (tag.closing) {
+        const at = stack.map((e) => e.name).lastIndexOf(tag.name);
+        if (at >= 0) stack.length = at;
+        continue;
+      }
+      const parent = top();
+      const m = multiply(parent.m, parseTransform(tag.attrs['transform'] ?? ''));
+      const hidden = parent.hidden || HIDDEN_CONTAINERS.has(tag.name);
+      if (!tag.selfClosing) stack.push({ name: tag.name, m, hidden });
       // Only process whitelisted geometric tags — everything else is silently ignored.
-      if (!GEOMETRIC.has(name)) continue;
+      if (!GEOMETRIC.has(tag.name) || hidden) continue;
 
       // Derive path data only from geometric attributes; all other attrs (event handlers,
       // fill, href, filter, etc.) are never read, so they can never affect stored data.
-      const d = shapeToPath(name, attrs);
+      const d = shapeToPath(tag.name, tag.attrs);
       if (!d) continue;
 
       try {
-        const normalised = normalizePath(d);
+        const placed = serializePath(transformPoints(parsePath(d), m));
+        const normalised = normalizePath(placed);
         // A Z in the normalised data indicates a closed contour.
         const closed = normalised.toUpperCase().includes('Z');
         results.push({ d: normalised, closed });
@@ -53,7 +122,7 @@ export class SvgImportService {
 }
 
 /** Yield every opening tag in the SVG as { name (lower-case), attrs }. */
-function* parseTags(svg: string): Generator<{ name: string; attrs: Record<string, string> }> {
+function* parseTags(svg: string): Generator<{ name: string; attrs: Record<string, string>; closing: boolean; selfClosing: boolean }> {
   let i = 0;
   while (i < svg.length) {
     const lt = svg.indexOf('<', i);
@@ -67,10 +136,12 @@ function* parseTags(svg: string): Generator<{ name: string; attrs: Record<string
       i = gt === -1 ? svg.length : gt + 1;
       continue;
     }
-    // Skip closing tags
+    // A closing tag: its name, so the nesting is known.
     if (ch === '/') {
       const gt = svg.indexOf('>', i);
+      const closeName = svg.slice(i + 1, gt === -1 ? svg.length : gt).trim().toLowerCase().replace(/^[a-z]+:/, '');
       i = gt === -1 ? svg.length : gt + 1;
+      if (closeName) yield { name: closeName, attrs: {}, closing: true, selfClosing: false };
       continue;
     }
 
@@ -99,7 +170,8 @@ function* parseTags(svg: string): Generator<{ name: string; attrs: Record<string
     }
     i++; // skip >
 
-    yield { name, attrs: parseAttrs(attrsStr) };
+    const selfClosing = attrsStr.trimEnd().endsWith('/');
+    yield { name, attrs: parseAttrs(attrsStr), closing: false, selfClosing };
   }
 }
 

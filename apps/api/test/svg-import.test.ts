@@ -150,3 +150,27 @@ describe('TS-27 · E-21 · SVG-импорт контуров', () => {
     expect((res.body.paths[0] as { closed: boolean }).closed).toBe(true);
   });
 });
+
+describe('E-21 · ADR-133 · импорт SVG: преобразования и скрытые фигуры', () => {
+  it('E-21 · поворот на 45° квадрата даёт ромб, а не квадрат; поворот группы складывается с поворотом фигуры', async () => {
+    const { SvgImportService } = await import('../src/editor/svg-import.service.js');
+    const svc = new SvgImportService();
+    const plain = svc.import(Buffer.from('<svg viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>'))[0]!.d;
+    expect(plain).toBe('M0 0L100 0L100 100L0 100Z');
+    const rotated = svc.import(Buffer.from('<svg><rect x="0" y="0" width="10" height="10" transform="rotate(45 5 5)"/></svg>'))[0]!.d;
+    // A rhombus: the corners go to the middles of the sides of its box.
+    expect(rotated).toBe('M50 0L100 50L50 100L0 50Z');
+    const nested = svc.import(Buffer.from('<svg><g transform="rotate(30 5 5)"><rect width="10" height="10" transform="rotate(15 5 5)"/></g></svg>'))[0]!.d;
+    expect(nested).toBe(rotated);
+    // Translation and uniform scale do not change the shape in its own box.
+    expect(svc.import(Buffer.from('<svg><g transform="translate(40 7) scale(3)"><rect width="10" height="10"/></g></svg>'))[0]!.d).toBe(plain);
+  });
+
+  it('E-21 · фигуры из defs, clipPath, mask и symbol не берутся; соседние после них — берутся', async () => {
+    const { SvgImportService } = await import('../src/editor/svg-import.service.js');
+    const svc = new SvgImportService();
+    const out = svc.import(Buffer.from('<svg><defs><circle r="5"/></defs><clipPath id="k"><rect width="3" height="9"/></clipPath><mask id="m"><ellipse rx="2" ry="4"/></mask><symbol id="s"><path d="M0 0L5 5L0 5Z"/></symbol><polygon points="0,0 10,0 5,8"/></svg>'));
+    expect(out).toHaveLength(1);
+    expect(out[0]!.d).toBe('M0 0L100 0L50 100Z');
+  });
+});

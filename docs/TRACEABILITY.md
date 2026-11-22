@@ -642,3 +642,4 @@
 | B-04 | P4.1 | `apps/api/src/media/media.service.ts#startSession`; `apps/api/src/media/media.service.ts#completeSession`; `apps/web/lib/api-browser.ts#uploadMedia` | `apps/api/test/media.test.ts`; `apps/web/test/upload-media.test.ts` |
 | LB-05 | P4.7 | `apps/api/src/admin/library-admin.service.ts#importZip` | `apps/api/test/library.test.ts` |
 | TS-25 | P4.2 | `apps/worker/src/media/lottie.ts#cleanDotLottie`; `apps/worker/src/media/lottie.ts#reencodeEmbedded` | `apps/worker/test/lottie.test.ts` |
+| E-21 | P3.4 | `apps/api/src/editor/svg-import.service.ts#parseTransform` | `apps/api/test/svg-import.test.ts` |
