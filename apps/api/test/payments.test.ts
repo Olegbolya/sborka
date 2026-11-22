@@ -717,6 +717,21 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
       expect(paidOnly.orders.every((x) => x.status === 'PAID' && x.kind === 'PASS')).toBe(true);
     });
 
+    it('AD-05 · ADR-141 · тариф «Админ» без ограничений выдаётся только вручную: до 1200 месяцев, не продаётся', async () => {
+      const admin = await adminLogin();
+      const user = await login(t, db);
+      const g = { userId: user.userId, kind: 'SUBSCRIPTION', planCode: 'ADMIN', months: 1201, reason: 'Рекламные сборки' };
+      await adm('post', '/grants', admin.cookie, g).expect(400);
+      await adm('post', '/grants', admin.cookie, { ...g, planCode: 'PRO', months: 37 }).expect(400);
+      await adm('post', '/grants', admin.cookie, { ...g, months: 1200 }).expect(201);
+      const plan = await ent.planOf(user.userId);
+      expect(plan.code).toBe('ADMIN');
+      expect(plan.limits).toMatchObject({ publishedProjects: null, accessPointsPerProject: null, ownThemes: null, completionsPerMonth: Number.MAX_SAFE_INTEGER, storageBytes: Number.MAX_SAFE_INTEGER, watermark: false });
+      // Not for sale: the public list of plans does not have it, and the checkout refuses it.
+      const listed = (await request(t.http()).get(`/${API_PREFIX}/plans`).expect(200)).body as { plans: Array<{ code: string }> };
+      expect(listed.plans.map((p) => p.code)).not.toContain('ADMIN');
+    });
+
     it('AD-05 · начисление по телефону в любом написании; повторное начисление того же тарифа продлевает его после конца действующего', async () => {
       const admin = await adminLogin();
       const user = await login(t, db);

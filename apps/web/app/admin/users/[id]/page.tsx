@@ -19,7 +19,7 @@ interface Profile {
   history: Array<{ id: string; targetType: string; action: string; actionLabel: string; reasonLabel: string; note: string; actorId: string; createdAt: string }>;
 }
 
-const PLAN_TITLE: Record<string, string> = { FREE: 'Бесплатный', AUTHOR: 'Автор', PLUS: 'Плюс', PRO: 'Про' };
+const PLAN_TITLE: Record<string, string> = { FREE: 'Бесплатный', AUTHOR: 'Автор', PLUS: 'Плюс', PRO: 'Про', ADMIN: 'Админ' };
 
 /** The tariff that works now and the one that ends last, in words. */
 function currentPlan(list: Profile['subscriptions']): string {

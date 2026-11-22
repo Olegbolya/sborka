@@ -23,7 +23,7 @@ import {
 export async function seedPlans(db: Db): Promise<number> {
   const inserted = await db
     .insert(plans)
-    .values(PLANS.map((p) => ({ ...p, public: true })))
+    .values(PLANS.map(({ hidden, ...p }) => ({ ...p, public: hidden !== true })))
     .onConflictDoNothing({ target: plans.code })
     .returning({ code: plans.code });
   // P7.5: the extra purchases are created the same way; the count returned is still that of the plans.

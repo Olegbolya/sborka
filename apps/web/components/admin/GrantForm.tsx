@@ -44,9 +44,10 @@ export function GrantForm({ onDone, userId: fixedUser }: { onDone: () => void; u
                 <option value="AUTHOR">Автор</option>
                 <option value="PLUS">Плюс</option>
                 <option value="PRO">Про</option>
+                <option value="ADMIN">Админ (без ограничений)</option>
               </select>
             </Field>
-            <Field label="Месяцев (1–36)">
+            <Field label={planCode === 'ADMIN' ? 'Месяцев (1–1200)' : 'Месяцев (1–36)'}>
               <input style={{ ...css.input, width: 90 }} inputMode="numeric" value={months} onChange={(e) => setMonths(e.target.value)} />
             </Field>
           </>

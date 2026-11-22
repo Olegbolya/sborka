@@ -63,6 +63,16 @@ test.describe('P7.7 · админка платежей', () => {
     await form.getByTestId('grant-reason').fill('Проверка продления');
     await form.getByTestId('grant-submit').click();
     await expect(page.getByRole('status')).toHaveText('Начислено');
+
+    // ADR-141 · «Админ» — without limits, for advertising projects; given for up to 1200 months.
+    await form.locator('select').nth(1).selectOption('ADMIN');
+    await expect(form.getByLabel('Месяцев (1–1200)')).toBeVisible();
+    await form.getByLabel('Месяцев (1–1200)').fill('1200');
+    await form.getByTestId('grant-reason').fill('Рекламные сборки');
+    await form.getByTestId('grant-submit').click();
+    await expect(page.getByTestId('user-plan')).toContainText('«Админ»');
+    await page.getByTestId('grant-form').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `e2e/__screenshots__/admin-user-grant-admin-${info.project.name}.png` });
   });
 
   test('AD-05 · обычный пользователь не видит админку платежей', async ({ page }) => {

@@ -194,7 +194,9 @@ export class PaymentsAdminService {
       if (kind === 'SUBSCRIPTION') {
         const planCode = typeof body.planCode === 'string' ? body.planCode : '';
         const months = Number(body.months);
-        if (!Number.isInteger(months) || months < 1 || months > 36) throw fail(400, 'INVALID_INPUT', 'Срок — целое число месяцев от 1 до 36.');
+        // ADR-141 · «Админ» is the owner's own tariff and is given for a long time (up to 100 years); a gift of a sold tariff — up to 3 years.
+        const maxMonths = planCode === 'ADMIN' ? 1200 : 36;
+        if (!Number.isInteger(months) || months < 1 || months > maxMonths) throw fail(400, 'INVALID_INPUT', `Срок — целое число месяцев от 1 до ${maxMonths}.`);
         const [plan] = await tx.select({ code: schema.plans.code, priceOnceRub: schema.plans.priceOnceRub }).from(schema.plans).where(eq(schema.plans.code, planCode));
         if (!plan || plan.priceOnceRub !== null || plan.code === 'FREE') throw fail(400, 'INVALID_INPUT', 'Такого тарифа нет.');
         const [order] = await tx.insert(schema.orders).values({ userId, kind: 'SUBSCRIPTION', item: { kind: 'SUBSCRIPTION', planCode, period: 'MONTH', manual: true, months, reason, byAdmin: actorId }, amountKop: 0, status: 'PAID', provider: 'manual', paidAt: now }).returning({ id: schema.orders.id });

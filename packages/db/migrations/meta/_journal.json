@@ -246,6 +246,13 @@
       "when": 1795238566397,
       "tag": "0034_wet_daimon_hellstrom",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795238567397,
+      "tag": "0035_admin_tariff",
+      "breakpoints": true
     }
   ]
 }

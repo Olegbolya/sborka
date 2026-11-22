@@ -11,6 +11,8 @@ const mb = (bytes: number): string => `${Math.ceil(bytes / 1024 / 1024)} МБ`;
 
 /** Строка расхода: «12 из 100», на 80 % и больше — с пометкой, чтобы подойти к границе не вслепую. */
 function UsageLine({ label, used, limit, format = String }: { label: string; used: number; limit: number; format?: (n: number) => string }) {
+  // ADR-141 · the tariff «Админ» has no limit: the number that stands for it is not shown.
+  if (limit >= Number.MAX_SAFE_INTEGER) return <>{label}: <strong>{format(used)}</strong> — без ограничения</>;
   const share = limit > 0 ? used / limit : 0;
   return (
     <>

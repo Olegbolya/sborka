@@ -2,15 +2,19 @@ import { type PlanLimits } from './schema/billing.js';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
+/** «Без ограничения» for a limit that is always a number: no account reaches it. */
+const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 
 export interface PlanSeed {
-  code: 'FREE' | 'PASS' | 'AUTHOR' | 'PLUS' | 'PRO';
+  code: 'FREE' | 'PASS' | 'AUTHOR' | 'PLUS' | 'PRO' | 'ADMIN';
   title: string;
   priceMonthRub: number | null;
   priceYearRub: number | null;
   priceOnceRub: number | null;
   sort: number;
   limits: PlanLimits;
+  /** Not on the price page and not for sale: only given by an administrator (ADR-141). */
+  hidden?: boolean;
 }
 
 const FREE_ACCOUNT = { ownThemes: 2, ownTemplates: 3, ownElements: 10 } as const;
@@ -250,5 +254,55 @@ export const PLANS: readonly PlanSeed[] = [
       invoicePayment: false,
       supportHours: 24,
     },
-  }
+  },
+  // ADR-141 · «Админ»: the owner's own tariff for advertising showcases, without limits of a tariff. Not sold and not shown on the
+  // price page; an administrator gives it by hand (AD-05). What stays is the platform's own ceiling, the same for everybody: the
+  // document (50 screens, 1000 rules — DOCUMENT_LIMITS), 200 moving copies (SC-05), video not higher than 2160 lines.
+  {
+    code: 'ADMIN',
+    title: 'Админ',
+    priceMonthRub: null,
+    priceYearRub: null,
+    priceOnceRub: null,
+    sort: 9,
+    hidden: true,
+    limits: {
+      publishedProjects: null,
+      completionsPerMonth: NO_LIMIT,
+      completionsScope: 'account',
+      screensPerProject: 50,
+      ownThemes: null,
+      ownTemplates: null,
+      ownElements: null,
+      ownFonts: true,
+      rulesPerProject: 1000,
+      behaviors: 'all',
+      movingObjects: 200,
+      mediaTransitionsPerProject: null,
+      premiumTransitions: true,
+      audio: true,
+      watermark: false,
+      customSlug: true,
+      styledQr: true,
+      accessPointsPerProject: null,
+      accessControls: true,
+      contactsCollection: true,
+      storageBytes: NO_LIMIT,
+      maxImageBytes: NO_LIMIT,
+      maxGifBytes: NO_LIMIT,
+      maxVideoBytes: NO_LIMIT,
+      maxVideoSeconds: NO_LIMIT,
+      maxVideoHeight: 2160,
+      answersRetentionDays: NO_LIMIT,
+      exportFormats: ['csv', 'xlsx'],
+      notifications: 'instant_plus',
+      versionHistoryDays: NO_LIMIT,
+      ownBranding: true,
+      allowIndexing: true,
+      allowCopy: true,
+      directExternalLinks: true,
+      invoicePayment: false,
+      supportHours: null,
+    },
+  },
 ];

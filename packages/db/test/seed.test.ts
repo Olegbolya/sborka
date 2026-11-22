@@ -81,11 +81,13 @@ describe('seed', () => {
   });
   beforeEach(({ skip }) => { if (pgSkip) skip(); });
 
-  it('тарифы создаются и не перезаписываются при повторном запуске', async () => {
-    // Миграция 0010 уже положила пять тарифов (ADR-048), seed ничего не добавляет.
+  it('ADR-141 · тарифы создаются и не перезаписываются при повторном запуске; «Админ» скрыт и не продаётся', async () => {
+    // Миграции уже положили пять тарифов (0010, ADR-048) и скрытый «Админ» (0035, ADR-141): seed ничего не добавляет.
     expect(await seedPlans(t.db)).toBe(0);
+    const [admin] = await t.db.select().from(plans).where(eq(plans.code, 'ADMIN'));
+    expect(admin).toMatchObject({ title: 'Админ', public: false, priceMonthRub: null, priceYearRub: null, priceOnceRub: null });
     await t.db.delete(plans);
-    expect(await seedPlans(t.db)).toBe(5);
+    expect(await seedPlans(t.db)).toBe(6);
     expect(await seedPlans(t.db)).toBe(0);
     await t.db.update(plans).set({ priceMonthRub: 399 }).where(eq(plans.code, 'PLUS'));
     expect(await seedPlans(t.db)).toBe(0);
@@ -109,13 +111,15 @@ describe('seed', () => {
       await fresh.db.insert(plans).values({ code: 'PLUS', title: 'Плюс (старый)', priceMonthRub: 499, limits: PLANS[3]!.limits, sort: 9 });
       await runMigrations(fresh.db);
       const rows = await fresh.db.select().from(plans);
-      for (const p of PLANS) {
+      // The five tariffs of the launch (0010); the hidden «Админ» comes from its own migration 0035 (ADR-141).
+      for (const p of PLANS.filter((x) => x.hidden !== true)) {
         const r = rows.find((x) => x.code === p.code);
         expect(r, p.code).toBeDefined();
         expect(r).toMatchObject({ title: p.title, priceMonthRub: p.priceMonthRub, priceYearRub: p.priceYearRub, priceOnceRub: p.priceOnceRub, sort: p.sort, public: true });
         expect(r!.limits).toEqual(p.limits);
       }
       expect(rows.find((x) => x.code === 'BUSINESS')?.public).toBe(false);
+      expect(rows.find((x) => x.code === 'ADMIN')).toMatchObject({ title: 'Админ', public: false, priceMonthRub: null });
     } finally {
       await fresh.drop();
     }
