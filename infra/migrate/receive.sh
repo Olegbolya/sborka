@@ -76,7 +76,7 @@ log "✓ .env.prod — со старого сервера (прежний сох
 if [ -n "$(find "$T/clamav" -type f 2>/dev/null)" ]; then
   mkdir -p "$APP/shared/clamav-import"
   cp "$T/clamav/"* "$APP/shared/clamav-import/"
-  log "✓ базы антивируса — в shared/clamav-import (их ставит в систему: sudo bash ~/blokum/setup/infra/server-setup.sh)"
+  log "✓ базы антивируса — в shared/clamav-import (их ставит в систему: sudo bash /home/deploy/blokum/setup/infra/server-setup.sh)"
 fi
 
 log "→ запускаю Блоккер"

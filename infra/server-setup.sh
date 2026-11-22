@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Однократная подготовка домашнего сервера для Блоккера (docs/02-ARCHITECTURE.md §3.2).
 # Запускает владелец, один раз и после изменения infra/nginx/blokum.conf.template или домена:
-#   sudo bash /home/deploy/blokum/repo-setup/infra/server-setup.sh
+#   sudo bash /home/deploy/blokum/setup/infra/server-setup.sh
 # Повторный запуск безопасен: каждый шаг сначала проверяет, сделан ли он.
 # Скрипт НЕ трогает BST: его каталог, базу, Redis-БД, процессы PM2 и nginx-конфиг mybst.ru.
 #

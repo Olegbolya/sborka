@@ -4,7 +4,7 @@ name: Переезд на другой сервер
 # со старого сервера через раннер GitHub прямо на новый, ничего не сохраняется у GitHub и не печатается.
 #   check — только проверить оба сервера (ничего не останавливает);
 #   move  — остановить Блоккер на старом сервере, перенести и запустить на новом. Нужно ввести слово ПЕРЕЕЗД.
-# После move: A-записи домена — на новый адрес, затем на новом сервере `sudo bash ~/blokum/setup/infra/server-setup.sh`
+# После move: A-записи домена — на новый адрес, затем на новом сервере `sudo bash /home/deploy/blokum/setup/infra/server-setup.sh`
 # (сертификат и базы антивируса). Процессы BST на старом сервере не трогаются.
 on:
   workflow_dispatch:
@@ -84,7 +84,7 @@ jobs:
           set -o pipefail
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15"
           $SSH "deploy@$FROM" 'bash /tmp/blokum-send.sh send' | $SSH "deploy@$TO" 'bash /tmp/blokum-receive.sh receive'
-          echo "::notice title=Перенос завершён::Блоккер работает на $TO. Дальше: A-записи домена на $TO, затем на новом сервере sudo bash ~/blokum/setup/infra/server-setup.sh"
+          echo "::notice title=Перенос завершён::Блоккер работает на $TO. Дальше: A-записи домена на $TO, затем на новом сервере sudo bash /home/deploy/blokum/setup/infra/server-setup.sh"
       - name: Перенос сорвался — Блоккер снова работает на старом сервере
         if: failure() && inputs.mode == 'move'
         env:

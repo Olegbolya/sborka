@@ -12,7 +12,7 @@
 #   ~/blokum/releases/<время>-<коммит> — собранные релизы (храним 3 последних)
 #   ~/blokum/current -> releases/…     — то, что запущено в PM2
 #   ~/blokum/shared/.env.prod  — секреты (создаёт server-setup.sh)
-#   ~/blokum/setup/infra       — копия скриптов для владельца (sudo bash ~/blokum/setup/infra/server-setup.sh)
+#   ~/blokum/setup/infra       — копия скриптов для владельца (sudo bash /home/deploy/blokum/setup/infra/server-setup.sh)
 # Процессы BST (bst-api, bst-renderer) и его файлы скрипт не трогает: команды PM2 — только с --only blokum-*.
 set -euo pipefail
 
