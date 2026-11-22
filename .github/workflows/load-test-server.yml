@@ -1,0 +1,95 @@
+name: Нагрузочный тест на сервере
+
+# N-02 · ADR-140: замер скорости плеера прямо на сервере. k6 и сценарий infra/load/play.js копируются на сервер по SSH (как
+# диагностика) и бьют в API на 127.0.0.1:3100 — без nginx (его защита пропускает 20 запросов в секунду с одного адреса) и без
+# пути от зарубежных серверов GitHub до Москвы. Нагрузку создаёт тот же сервер, поэтому результат с запасом (хуже настоящего).
+# Запускать только когда в infra/server.env подняты PLAY_STARTS_PER_HOUR_PER_IP и PLAY_ANSWERS_PER_MINUTE (все участники — с 127.0.0.1).
+on:
+  workflow_dispatch:
+    inputs:
+      slugs:
+        description: 'Три эталонные сборки через запятую или «;»: адрес (slug), ссылка https://blokker.ru/s/… или https://blokker.ru/q/…'
+        required: true
+      vus:
+        description: 'Сколько участников одновременно'
+        default: '200'
+      hold:
+        description: 'Сколько держать нагрузку (2m, 5m)'
+        default: '2m'
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    name: Нагрузка на API с самого сервера
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERVER_ADDR: 195.209.215.79
+    steps:
+      - uses: actions/checkout@v4
+      - name: Адреса сборок
+        id: slugs
+        env:
+          RAW: ${{ inputs.slugs }}
+        run: |
+          # Ссылка /q/<код> — точка доступа (QR): сайт перенаправляет её на /s/<адрес>; адрес берётся из перенаправления.
+          out=""
+          for item in $(printf '%s' "$RAW" | tr ',;' '  '); do
+            case "$item" in
+              */q/*) item="$(curl -fsS -o /dev/null -w '%{redirect_url}' "$item")" ;;
+            esac
+            slug="$(printf '%s' "$item" | sed -E 's@^https?://[^/]+/s/@@; s@[?#].*$@@; s@/$@@')"
+            printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9_-]{3,80}$' || { echo "::error::Не удалось понять адрес сборки: $item"; exit 1; }
+            out="${out:+$out,}$slug"
+          done
+          echo "Сборки: $out"
+          echo "list=$out" >> "$GITHUB_OUTPUT"
+      - name: Установить k6
+        run: |
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz | tar xz
+          ./k6-v0.54.0-linux-amd64/k6 version
+      - name: Нагрузка на сервере
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SLUGS: ${{ steps.slugs.outputs.list }}
+          VUS: ${{ inputs.vus }}
+          HOLD: ${{ inputs.hold }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Нет секрета DEPLOY_SSH_KEY"; exit 1; }
+          printf '%s' "$VUS" | grep -Eq '^[0-9]{1,4}$' || { echo "::error::Число участников — целое"; exit 1; }
+          printf '%s' "$HOLD" | grep -Eq '^[0-9]{1,3}[sm]$' || { echo "::error::Время — например 2m"; exit 1; }
+          install -m 700 -d ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          SSH="ssh -i $HOME/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 deploy@${SERVER_ADDR}"
+          DIR=/tmp/blokum-load
+          $SSH "mkdir -p $DIR && rm -f $DIR/*"
+          scp -i ~/.ssh/k -o StrictHostKeyChecking=accept-new ./k6-v0.54.0-linux-amd64/k6 infra/load/play.js "deploy@${SERVER_ADDR}:$DIR/"
+          $SSH "curl -fsS http://127.0.0.1:3100/api/v1/health" | tee before.json; echo
+          # The run, the health after it and the cleaning of the copied files happen on the server; the output comes back here.
+          set +e
+          $SSH "cd $DIR && ./k6 run --summary-export=$DIR/summary.json -e BASE_URL=http://127.0.0.1:3100 -e API_PREFIX=/api/v1 -e SLUGS='$SLUGS' -e VUS=$VUS -e HOLD=$HOLD play.js" 2>&1 | grep -v 'running (' | tee k6.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          scp -i ~/.ssh/k "deploy@${SERVER_ADDR}:$DIR/summary.json" summary.json || true
+          $SSH "curl -fsS http://127.0.0.1:3100/api/v1/health; echo; uptime; free -m | head -2; rm -rf $DIR" | tee after.txt
+          rm -f ~/.ssh/k
+          {
+            echo '### Нагрузочный тест на сервере (N-02)'
+            echo '```'
+            grep -E "✓|✗|http_req_duration|player_request_ms|passages_|iterations|http_reqs|http_req_failed" k6.txt || true
+            echo '--- после теста'
+            cat after.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          TXT="$(grep -E "✓|✗|player_request_ms|passages_|http_req_failed" k6.txt | head -c 3000 | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')"
+          echo "::notice title=Нагрузочный тест на сервере::$TXT"
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-server
+          path: |
+            summary.json
+            k6.txt
+            after.txt
