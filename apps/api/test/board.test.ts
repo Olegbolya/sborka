@@ -219,6 +219,21 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     expect(board.rows.map((r) => [r.rank, r.name, r.value])).toEqual([[1, 'А', 10], [2, 'Б', 4], [2, 'В', 4], [4, 'Г', 1]]);
   });
 
+  it('D-20 · D-15 · в расчёт идут последние 5000 прохождений: 5001-е видно на табло и получает место', async () => {
+    const g = await game();
+    await settings(g, {}).expect(200);
+    const [p] = await db.db.select({ versionId: schema.projects.publishedVersionId }).from(schema.projects).where(eq(schema.projects.id, g.id));
+    const base = Date.now() - 3_600_000;
+    const old = Array.from({ length: 5000 }, (_, i) => ({ id: createId(), projectId: g.id, versionId: p!.versionId!, status: 'COMPLETED' as const, score: 1, startedAt: new Date(base + i), lastActivityAt: new Date(base + i), completedAt: new Date(base + i) }));
+    for (let i = 0; i < old.length; i += 1000) await db.db.insert(schema.participantSessions).values(old.slice(i, i + 1000));
+    const fresh5001 = await pass(g, { quiz: 0 });
+    // Раньше брались первые 5000 по времени — новое прохождение не попадало на табло и не получало места.
+    expect(fresh5001.board).toEqual({ place: 1, total: 5000 });
+    const board = await fresh(g);
+    expect(board.total).toBe(5000);
+    expect(board.rows[0]).toMatchObject({ rank: 1, value: 10 });
+  });
+
   it('D-16 · ник показывается только с согласием «Показывать моё имя» и без стоп-слов, иначе «Участник N»', async () => {
     await db.db.insert(schema.safetyTerms).values({ kind: 'STOP', term: 'дурак', category: 'A', weight: 90, active: true });
     // The board reads the dictionary once a minute; the test does not wait for it.

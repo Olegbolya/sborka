@@ -423,17 +423,32 @@ function BlockBody({ block, instanceId, state, option, inFlow, face, appear, lea
       </div>
       <div className="bk-content" style={content}>
         {(ctx.renderContent ?? blockContent)(block, css, instanceId)}
-        {textLayer &&
-          (style.text.path.kind === 'none' ? (
-            <RichTextView text={textLayer} style={css.text} />
-          ) : (
-            <PathTextView text={textLayer} typography={style.text} style={css.text} w={w} h={h} />
-          ))}
-        {option && places && ctx.mode === 'player' && (occupied || places.left !== null) && (
-          <span className="bk-option-note" data-testid={occupied ? 'option-taken' : 'option-left'} style={{ position: 'absolute', right: u(8), bottom: u(4), fontSize: u(12), lineHeight: 1.2, pointerEvents: 'none', color: 'inherit', opacity: 0.85 }}>
-            {occupied ? 'Занято' : leftText(places.left ?? 0)}
-          </span>
-        )}
+        {(() => {
+          const text = textLayer ? (style.text.path.kind === 'none' ? <RichTextView text={textLayer} style={css.text} /> : <PathTextView text={textLayer} typography={style.text} style={css.text} w={w} h={h} />) : null;
+          if (!(option && places && ctx.mode === 'player' && (occupied || places.left !== null))) return text;
+          // PL-25 · «Занято» / «осталось N мест» belongs to its option: on the line of the option's text (the first baseline), at the
+          // right; an option without a straight text gets it at the right, in the middle of its frame.
+          const label = occupied ? 'Занято' : leftText(places.left ?? 0);
+          const noteStyle: CSSProperties = { fontSize: u(12), lineHeight: 1.2, pointerEvents: 'none', color: 'inherit', opacity: 0.85, whiteSpace: 'nowrap' };
+          const testId = occupied ? 'option-taken' : 'option-left';
+          if (textLayer && style.text.path.kind === 'none')
+            return (
+              <div className="bk-option-line" style={{ display: 'flex', alignItems: 'baseline', gap: u(8), minWidth: 0 }}>
+                <div style={{ flex: '1 1 auto', minWidth: 0 }}>{text}</div>
+                <span className="bk-option-note" data-testid={testId} style={noteStyle}>
+                  {label}
+                </span>
+              </div>
+            );
+          return (
+            <>
+              {text}
+              <span className="bk-option-note" data-testid={testId} style={{ ...noteStyle, position: 'absolute', right: u(8), top: '50%', transform: 'translateY(-50%)' }}>
+                {label}
+              </span>
+            </>
+          );
+        })()}
         {block.children.map((child) => {
           const opt = choiceOptions?.get(child.id);
           const side = flip ? (child.id === flip.frontId ? 'front' : child.id === flip.backId ? 'back' : null) : null;

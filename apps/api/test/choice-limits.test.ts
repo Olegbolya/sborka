@@ -157,6 +157,22 @@ describe('B-24, PL-24, PL-25, PL-26, D-12, B-25 · лимит выборов в�
     expect((await places(c))[d.options[0]!]!.taken).toBe(true);
   });
 
+  it('PL-24 · PL-26 · гонка завершения с истёкшим удержанием и чужого выбора последнего места: место получает ровно один', async () => {
+    const d = await dinner({}, (doc) => void (doc.settings.choiceHoldHours = 2));
+    for (let round = 0; round < 6; round++) {
+      const a = await start(d.id);
+      await choose(a, d.questionId, d.options[1]!).expect(200);
+      await choose(await start(d.id), d.questionId, d.options[1]!).expect(200);
+      // Место a держалось дольше срока: оно свободно, и в этот же момент a завершает, а новый участник выбирает.
+      await db.db.update(schema.participantSessions).set({ lastActivityAt: new Date(Date.now() - 3 * 3_600_000) }).where(eq(schema.participantSessions.id, a));
+      const b = await start(d.id);
+      const [done, chosen] = await Promise.all([open(t, 'post', `/play/sessions/${a}/complete`, {}), choose(b, d.questionId, d.options[1]!)]);
+      expect([done.status, chosen.status].filter((x) => x === 200)).toHaveLength(1);
+      // Освобождаем вариант для следующего круга: все прохождения этого раунда удаляются.
+      await db.db.delete(schema.participantSessions).where(eq(schema.participantSessions.projectId, d.id));
+    }
+  });
+
   it('D-12 · кабинет видит, кто занял вариант; удаление прохождения и ручное освобождение возвращают место', async () => {
     const d = await dinner();
     const a = await start(d.id);

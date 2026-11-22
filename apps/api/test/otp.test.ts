@@ -170,6 +170,24 @@ describe('A-01, TS-30 · OTP вход по телефону', () => {
     expect(res.body.error.code).toBe('OTP_MAX_ATTEMPTS');
   });
 
+  it('A-01 · TS-30 · М-7 · двенадцать неверных кодов одновременно дают ровно пять попыток; верный код после них не принимается', async () => {
+    if (skipIfNoDb()) return;
+
+    const phone = '+79991234570';
+    sentCodes.length = 0;
+    await request(t.http()).post(`/${API_PREFIX}/auth/otp/request`).set('x-blokum-csrf', '1').send({ phone, captchaToken: 'ok' }).expect(200);
+    const right = sentCodes[0]!.code;
+    const wrong = String((Number(right) + 1) % 1_000_000).padStart(6, '0');
+    const all = await Promise.all(
+      Array.from({ length: 12 }, () => request(t.http()).post(`/${API_PREFIX}/auth/otp/verify`).set('x-blokum-csrf', '1').send({ phone, code: wrong })),
+    );
+    const codes = all.map((r) => (r.body as { error: { code: string } }).error.code);
+    expect(codes.filter((c) => c === 'INVALID_OTP')).toHaveLength(5);
+    expect(codes.filter((c) => c === 'OTP_MAX_ATTEMPTS')).toHaveLength(7);
+    const res = await request(t.http()).post(`/${API_PREFIX}/auth/otp/verify`).set('x-blokum-csrf', '1').send({ phone, code: right }).expect(400);
+    expect(res.body.error.code).toBe('OTP_MAX_ATTEMPTS');
+  });
+
   it('A-01 · после истечения срока код недействителен', async () => {
     if (skipIfNoDb()) return;
 

@@ -1,7 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { HttpException, Inject, Injectable, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
-import { and, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import {
   type AnswerValue,
@@ -244,17 +244,15 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     // 05-LEGAL §2.4, ADR-131: personal data left without the consent checkbox ticked is not kept — whatever the browser did.
     if (session.status === 'IN_PROGRESS') await this.dropUnconsentedPd(sessionId, doc);
     const answers = await this.answersOf(sessionId);
-    if (session.status === 'IN_PROGRESS') {
-      // A passage that waited longer than the hold time may have lost its place to someone else (PL-26): it must choose again.
-      const held = Object.values(answers).flatMap((a) => (a.kind === 'choice' ? a.optionIds : []));
-      const mine = limitedOptions(doc).filter((o) => held.includes(o.optionId));
-      if (mine.length > 0) {
-        const full = await this.db.transaction(async (tx) => {
-          await lockOptions(tx, session.projectId, mine.map((o) => o.optionId));
-          return fullOptionsFor(tx, session.projectId, doc, held, sessionId);
-        });
-        if (full.length > 0) throw optionTaken(full);
-      }
+    // A passage that waited longer than the hold time may have lost its place to someone else (PL-26): it must choose again. The check
+    // and the completion are one transaction under the locks of the options (PL-24, М-8 of the review P11.2): nobody can take the last
+    // place between «there is a place» and «the passage is finished».
+    const held = Object.values(answers).flatMap((a) => (a.kind === 'choice' ? a.optionIds : []));
+    const mine = limitedOptions(doc).filter((o) => held.includes(o.optionId));
+    if (session.status === 'IN_PROGRESS' && mine.length > 0) {
+      // Early answer before anything is drawn or counted; the decisive check is repeated inside the completion below.
+      const full = await fullOptionsFor(this.db, session.projectId, doc, held, sessionId);
+      if (full.length > 0) throw optionTaken(full);
     }
     const variables = ((session.runtimeState ?? {}) as { variables?: Record<string, never> }).variables ?? {};
     const seed = createHash('sha256').update(sessionId).digest().readUInt32BE(0);
@@ -273,6 +271,11 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     let completions: number | null = null;
     if (session.status === 'IN_PROGRESS') {
       await this.db.transaction(async (tx) => {
+        if (mine.length > 0) {
+          await lockOptions(tx, session.projectId, mine.map((o) => o.optionId));
+          const full = await fullOptionsFor(tx, session.projectId, doc, held, sessionId);
+          if (full.length > 0) throw optionTaken(full);
+        }
         const done = await tx
           .update(schema.participantSessions)
           .set({ status: 'COMPLETED', completedAt: now, lastActivityAt: now, score: totals.score, resultKey: result?.key ?? null, durationMs: Math.max(0, now.getTime() - session.startedAt.getTime()), runtimeState: { ...(session.runtimeState ?? {}), result: result ?? null } })
@@ -323,14 +326,25 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
    * day are cleaned the same way. Returns how many answers were deleted. `now` is a parameter so tests choose the time.
    */
   async purgeUnconsented(now: Date = new Date()): Promise<number> {
+    // A passage is looked at once after it went idle; again only if something happened in it since (М-5 of the review P11.2):
+    // otherwise every hour would go through all the abandoned passages ever made.
     const stale = await this.db
       .selectDistinct({ id: schema.participantSessions.id, document: schema.projectVersions.document })
       .from(schema.participantSessions)
       .innerJoin(schema.answers, eq(schema.answers.sessionId, schema.participantSessions.id))
       .innerJoin(schema.projectVersions, eq(schema.projectVersions.id, schema.participantSessions.versionId))
-      .where(and(ne(schema.participantSessions.status, 'COMPLETED'), lt(schema.participantSessions.lastActivityAt, new Date(now.getTime() - 86_400_000))));
+      .where(
+        and(
+          ne(schema.participantSessions.status, 'COMPLETED'),
+          lt(schema.participantSessions.lastActivityAt, new Date(now.getTime() - 86_400_000)),
+          or(isNull(schema.participantSessions.pdCheckedAt), lt(schema.participantSessions.pdCheckedAt, schema.participantSessions.lastActivityAt)),
+        ),
+      );
     let dropped = 0;
-    for (const row of stale) dropped += await this.dropUnconsentedPd(row.id, row.document as unknown as ProjectDocument);
+    for (const row of stale) {
+      dropped += await this.dropUnconsentedPd(row.id, row.document as unknown as ProjectDocument);
+      await this.db.update(schema.participantSessions).set({ pdCheckedAt: now }).where(eq(schema.participantSessions.id, row.id));
+    }
     return dropped;
   }
 

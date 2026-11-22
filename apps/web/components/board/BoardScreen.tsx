@@ -17,7 +17,7 @@ interface BoardData {
   theme: { tokens: { colors: Record<string, string>; fonts?: { heading?: { kind?: string; name?: string } } } };
 }
 
-/** D-17 · how often the board asks for the standings (the server answers from a cache of three seconds). */
+/** D-15, D-20 · how often the board asks for the standings (the server answers from a cache of three seconds). */
 const POLL_MS = 4000;
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 
@@ -32,7 +32,7 @@ function onColor(hex: string): string {
   return lum > 0.6 ? '#111111' : '#ffffff';
 }
 
-/** D-16, D-17 · the board on the big screen: the places 1…N in the theme of the project, the rows move when places change. */
+/** D-15, D-16, D-19 · the board on the big screen: the places 1…N in the theme of the project, the rows move when places change. */
 export function BoardScreen({ code }: { code: string }) {
   const [data, setData] = useState<BoardData | null>(null);
   const [missing, setMissing] = useState(false);

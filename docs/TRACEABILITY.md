@@ -649,3 +649,9 @@
 | LB-05 | P4.7 | `apps/api/src/admin/library-admin.service.ts#importZip` | `apps/api/test/library.test.ts` |
 | TS-25 | P4.2 | `apps/worker/src/media/lottie.ts#cleanDotLottie`; `apps/worker/src/media/lottie.ts#reencodeEmbedded` | `apps/worker/test/lottie.test.ts` |
 | E-21 | P3.4 | `apps/api/src/editor/svg-import.service.ts#parseTransform` | `apps/api/test/svg-import.test.ts` |
+| D-13 | P11.5 | `apps/web/components/cabinet/BoardTab.tsx` | `e2e/board.spec.ts` |
+| D-15 | P11.5 | `apps/api/src/board/board.service.ts#standing` | `apps/api/test/board.test.ts` |
+| D-20 | P11.5 | `apps/api/src/board/board.service.ts#standing` | `apps/api/test/board.test.ts` |
+| PL-24 | P11.5 | `apps/api/src/play/play-sessions.service.ts#complete` | `apps/api/test/choice-limits.test.ts` |
+| PL-25 | P11.5 | `packages/renderer/src/components/BlockView.tsx` | `packages/renderer/test/components.test.tsx`; `e2e/choice-limits.spec.ts` |
+| A-01 | P11.5 | `apps/api/src/auth/otp.service.ts`; `apps/api/src/auth/otp.controller.ts` | `apps/api/test/otp.test.ts`; `apps/api/test/otp.units.test.ts`; `apps/api/test/admin.test.ts` |

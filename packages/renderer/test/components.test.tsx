@@ -170,3 +170,31 @@ describe('TH-06: смена темы и ручные правки', () => {
     expect(styleOf(host.querySelector('.bk-stage'))).toContain(`background-color:${DEV_THEMES.light.colors.background}`);
   });
 });
+
+describe('PL-25 · подпись мест у варианта с лимитом', () => {
+  it('PL-25 · «Занято» и «осталось N мест» — в одной строке с текстом своего варианта, а не в нижнем углу рамки', () => {
+    const q = createBlock('singleChoice', { id: 'vopros-mesta' });
+    if (q.type !== 'singleChoice') throw new Error('тип');
+    const [taken, free] = q.props.options;
+    const host = render(<BlockView block={q} />, { mode: 'player', optionPlaces: new Map([[taken!.id, { taken: true, left: null }], [free!.id, { taken: false, left: 3 }]]) });
+    const note = host.querySelector('[data-testid="option-taken"]');
+    expect(note?.textContent).toBe('Занято');
+    expect(note?.closest(`[data-block-id="${taken!.blockId}"]`)).not.toBeNull();
+    for (const el of [note, host.querySelector('[data-testid="option-left"]')]) {
+      // В одной строке с текстом варианта (общая базовая линия), а не в углу рамки.
+      const line = el?.parentElement;
+      expect(line?.className).toBe('bk-option-line');
+      expect(styleOf(line)).toContain('align-items:baseline');
+      expect(line?.textContent).toMatch(/^Вариант \d/);
+      expect(styleOf(el)).not.toContain('position:absolute');
+    }
+    // Вариант без текста (картинка): подпись справа посередине рамки.
+    const bare = createBlock('singleChoice', { id: 'vopros-bez-teksta' });
+    if (bare.type !== 'singleChoice') throw new Error('тип');
+    for (const c of bare.children) delete (c as { textLayer?: unknown }).textLayer;
+    const bareHost = render(<BlockView block={bare} />, { mode: 'player', optionPlaces: new Map([[bare.props.options[0]!.id, { taken: true, left: null }]]) });
+    const bareNote = bareHost.querySelector('[data-testid="option-taken"]');
+    expect(styleOf(bareNote)).toContain('position:absolute');
+    expect(styleOf(bareNote)).toContain('top:50%');
+  });
+});

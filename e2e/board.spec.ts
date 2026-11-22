@@ -78,6 +78,13 @@ test.describe('D-13…D-19 · табло', () => {
     await page.getByTestId('board-save').click();
     await expect(page.getByTestId('board-saved')).toBeVisible();
     await expect(page.getByTestId('board-qr')).toBeVisible();
+    // D-13 · QR скачивается в SVG и PNG.
+    for (const [testId, type] of [['board-qr-svg', 'image/svg+xml'], ['board-qr-png', 'image/png']] as const) {
+      const href = (await page.getByTestId(testId).getAttribute('href'))!;
+      const file = await page.request.get(href);
+      expect(file.ok()).toBe(true);
+      expect(file.headers()['content-type']).toContain(type);
+    }
     const link = (await page.getByTestId('board-link').innerText()).trim();
     expect(link).toMatch(/\/b\/[a-z0-9]{10}$/);
     mkdirSync(SHOTS, { recursive: true });

@@ -19,6 +19,8 @@ export const participantSessions = pgTable(
     startedAt: ts('started_at').notNull().defaultNow(),
     completedAt: ts('completed_at'),
     lastActivityAt: ts('last_activity_at').notNull().defaultNow(),
+    /** ADR-131 · when the hourly cleaning last looked at an idle passage for personal data without consent; it looks again only after new activity. */
+    pdCheckedAt: ts('pd_checked_at'),
     deviceTokenHash: text('device_token_hash'),
     ipHash: text('ip_hash'),
     deviceType: deviceType('device_type').notNull().default('UNKNOWN'),

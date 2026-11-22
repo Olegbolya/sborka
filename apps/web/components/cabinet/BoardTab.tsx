@@ -68,7 +68,7 @@ function Select({ id, text, value, onChange, options, empty }: { id: string; tex
   );
 }
 
-/** D-13…D-19 · «Табло»: switch on, choose what is counted and by whom, the address and QR, freeze, a new round, hide a row. */
+/** D-13…D-18, D-21 · «Табло»: switch on, choose what is counted and by whom, the address and QR, freeze, a new round, hide a row. */
 export function BoardTab({ projectId, setError }: { projectId: string; setError: (e: string) => void }) {
   const [state, setState] = useState<BoardState | null>(null);
   const [form, setForm] = useState<Settings | null>(null);
@@ -186,7 +186,9 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
           </p>
           <img src={`/api/v1/projects/${projectId}/board/qr.svg`} alt="QR-код табло" width={160} height={160} data-testid="board-qr" style={{ background: '#fff' }} />
           <p style={note}>
-            <a href={`/api/v1/projects/${projectId}/board/qr.png`} download>Скачать QR (PNG)</a> · Откройте адрес на проекторе и нажмите «Полный экран».
+            {/* D-13 · QR табло в SVG (для печати в любом размере) и PNG. */}
+            Скачать QR: <a href={`/api/v1/projects/${projectId}/board/qr.svg`} download={`tablo-${projectId}.svg`} data-testid="board-qr-svg">SVG</a> ·{' '}
+            <a href={`/api/v1/projects/${projectId}/board/qr.png`} download data-testid="board-qr-png">PNG</a> · Откройте адрес на проекторе и нажмите «Полный экран».
           </p>
         </section>
       )}

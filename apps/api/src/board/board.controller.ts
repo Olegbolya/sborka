@@ -4,7 +4,7 @@ import { CurrentUser, Public } from '../auth/decorators.js';
 import type { RequestUser } from '../auth/session.service.js';
 import { BoardService } from './board.service.js';
 
-/** D-17 · the public board: no sign-in, no answers of anyone in it, only the standings. */
+/** D-15, D-16 · the public board: no sign-in, no answers of anyone in it, only the standings. */
 @Controller('board')
 export class PublicBoardController {
   constructor(private readonly board: BoardService) {}
@@ -18,7 +18,7 @@ export class PublicBoardController {
   }
 }
 
-/** D-13, D-19 · the creator's side of the board. */
+/** D-13, D-18 · the creator's side of the board. */
 @Controller('projects/:projectId/board')
 export class CreatorBoardController {
   constructor(private readonly board: BoardService) {}

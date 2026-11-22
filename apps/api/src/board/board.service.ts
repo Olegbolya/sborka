@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, gt, inArray, isNotNull, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, lt } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { optionLabel } from '@blokum/engine';
 import { type Block, type ProjectDocument, type PublicDocument, compileTerms, findTerms, toPublicDocument, walkBlocks } from '@blokum/schema';
@@ -12,7 +12,7 @@ import { buildSvg, DEFAULT_QR_STYLE, renderPng } from '../projects/qr-render.js'
 import { API_CONFIG, DB } from '../tokens.js';
 
 const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
-/** One computation of a board is shared by everyone who looks within this time (D-17). */
+/** One computation of a board is shared by everyone who looks within this time (D-20). */
 const CACHE_MS = 3000;
 const CACHE_MAX = 500;
 /** A board shows at most this many rows; a longer list is cut at the bottom. */
@@ -195,14 +195,14 @@ export class BoardService {
     return row;
   }
 
-  /** D-19 · «итоги подведены»: the board keeps what it had at that moment; «возобновить» lets later passages in again. */
+  /** D-18 · «итоги подведены»: the board keeps what it had at that moment; «возобновить» lets later passages in again. */
   async freeze(userId: string, projectId: string, frozen: unknown): Promise<void> {
     const row = await this.rowOf(userId, projectId);
     await this.db.update(schema.boards).set({ frozenAt: frozen === true ? new Date() : null }).where(eq(schema.boards.projectId, projectId));
     this.forget(row.code);
   }
 
-  /** D-19 · a new round: only passages that end from now on count; the hidden rows are shown again (they belonged to the old round); the freeze is lifted. */
+  /** D-18 · a new round: only passages that end from now on count; the hidden rows are shown again (they belonged to the old round); the freeze is lifted. */
   async reset(userId: string, projectId: string): Promise<void> {
     const row = await this.rowOf(userId, projectId);
     await this.db.transaction(async (tx) => {
@@ -212,7 +212,7 @@ export class BoardService {
     this.forget(row.code);
   }
 
-  /** D-19 · hide a row (a participant or a team) from the public board, or show it again. */
+  /** D-18 · hide a row (a participant or a team) from the public board, or show it again. */
   async hide(userId: string, projectId: string, rowKey: unknown, hidden: unknown): Promise<void> {
     const row = await this.rowOf(userId, projectId);
     if (typeof rowKey !== 'string' || rowKey === '' || rowKey.length > 200) throw fail(422, 'ROW', 'Не указана строка.');
@@ -221,7 +221,7 @@ export class BoardService {
     this.forget(row.code);
   }
 
-  /** D-19 · the rows for the creator, hidden ones included (marked), with the keys the buttons need. */
+  /** D-18 · the rows for the creator, hidden ones included (marked), with the keys the buttons need. */
   async rowsForCreator(userId: string, projectId: string): Promise<BoardStanding & { frozen: boolean }> {
     const row = await this.rowOf(userId, projectId);
     const standing = await this.standing(row, { includeHidden: true });
@@ -254,7 +254,7 @@ export class BoardService {
   /**
    * D-14, D-15, D-16 · the standings of the round: finished passages of the current round (after `resetAt`, before `frozenAt`), each by the points
    * or by the number variable; a team (the answer to a choice question) sums or averages its passages, a participant is a row of his own.
-   * Equal values share a place (1, 2, 2, 4). A nick that the person did not agree to show, or that the stop words catch (D-20), is «Участник N».
+   * Equal values share a place (1, 2, 2, 4). A nick that the person did not agree to show, or that the stop words catch (D-16), is «Участник N».
    */
   async standing(board: typeof schema.boards.$inferSelect, opts: { includeHidden?: boolean } = {}): Promise<BoardStanding> {
     const [project] = await this.db.select({ published: schema.projects.publishedVersionId }).from(schema.projects).where(eq(schema.projects.id, board.projectId));
@@ -262,12 +262,15 @@ export class BoardService {
     const conditions = [eq(schema.participantSessions.projectId, board.projectId), eq(schema.participantSessions.status, 'COMPLETED'), eq(schema.participantSessions.isPreview, false), isNotNull(schema.participantSessions.completedAt)];
     if (board.resetAt) conditions.push(gt(schema.participantSessions.completedAt, board.resetAt));
     if (board.frozenAt) conditions.push(lt(schema.participantSessions.completedAt, board.frozenAt));
-    const sessions = await this.db
-      .select({ id: schema.participantSessions.id, score: schema.participantSessions.score, completedAt: schema.participantSessions.completedAt })
-      .from(schema.participantSessions)
-      .where(and(...conditions))
-      .orderBy(schema.participantSessions.completedAt)
-      .limit(SESSIONS_MAX);
+    // D-20 · at most 5000 passages are counted — the latest ones, so a new passage is always on the board (D-15); then in the order of finishing.
+    const sessions = (
+      await this.db
+        .select({ id: schema.participantSessions.id, score: schema.participantSessions.score, completedAt: schema.participantSessions.completedAt })
+        .from(schema.participantSessions)
+        .where(and(...conditions))
+        .orderBy(desc(schema.participantSessions.completedAt), desc(schema.participantSessions.id))
+        .limit(SESSIONS_MAX)
+    ).reverse();
     const hiddenRows = await this.db.select({ key: schema.boardHidden.rowKey }).from(schema.boardHidden).where(eq(schema.boardHidden.projectId, board.projectId));
     const hidden = new Set(hiddenRows.map((h) => h.key));
     if (sessions.length === 0) return { rows: [], total: 0 };
@@ -330,7 +333,7 @@ export class BoardService {
     return { rows: visible, total: visible.filter((r) => !r.hidden).reduce((n, r) => n + r.count, 0) };
   }
 
-  /** D-17 · what everyone sees at `/b/{code}`: null when there is no such board, it is off, or the project is not published. Cached for three seconds. */
+  /** D-15, D-16, D-20 · what everyone sees at `/b/{code}`: null when there is no such board, it is off, or the project is not published. Cached for three seconds. */
   async publicBoard(code: string): Promise<PublicBoard | null> {
     if (!/^[a-z0-9]{10}$/.test(code)) return null;
     const now = Date.now();
@@ -373,13 +376,13 @@ export class BoardService {
 
   // ── The participant's side ───────────────────────────────────────────────
 
-  /** D-18 · the code of the board when the creator switched it on and wants the button on the last screen. */
+  /** D-17 · the code of the board when the creator switched it on and wants the button on the last screen. */
   async finishLink(projectId: string): Promise<{ code: string } | null> {
     const [b] = await this.db.select({ code: schema.boards.code, enabled: schema.boards.enabled, show: schema.boards.showOnFinish }).from(schema.boards).where(eq(schema.boards.projectId, projectId));
     return b?.enabled && b.show ? { code: b.code } : null;
   }
 
-  /** D-18 · the place of a finished passage and the number of passages counted — for `{{место}}` and `{{всего_участников}}`. null — no board, or the passage is not in it. */
+  /** D-17 · the place of a finished passage and the number of passages counted — for `{{место}}` and `{{всего_участников}}`. null — no board, or the passage is not in it. */
   async placeOf(projectId: string, sessionId: string): Promise<{ place: number | null; total: number } | null> {
     const [board] = await this.db.select().from(schema.boards).where(eq(schema.boards.projectId, projectId));
     if (!board || !board.enabled) return null;

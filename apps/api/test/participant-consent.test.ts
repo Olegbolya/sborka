@@ -167,5 +167,14 @@ describe('PL-23 · B-20 · согласие участника на обрабо
     await service.purgeUnconsented(new Date(Date.now() + 25 * 3_600_000));
     expect((await answersOf(left)).filter((a) => a.blockId === p.phoneId)).toHaveLength(0);
     expect((await answersOf(agreed)).filter((a) => a.blockId === p.phoneId)).toHaveLength(1);
+
+    // М-5 ревью P11.2: проверенное прохождение больше не перебирается каждый час — только после новой активности в нём.
+    const look = vi.spyOn(service, 'dropUnconsentedPd');
+    await service.purgeUnconsented(new Date(Date.now() + 26 * 3_600_000));
+    expect(look).not.toHaveBeenCalled();
+    await db.db.update(schema.participantSessions).set({ lastActivityAt: new Date(Date.now() + 27 * 3_600_000) }).where(eq(schema.participantSessions.id, agreed));
+    await service.purgeUnconsented(new Date(Date.now() + 52 * 3_600_000));
+    expect(look.mock.calls.map((c) => c[0])).toEqual([agreed]);
+    look.mockRestore();
   });
 });

@@ -1,15 +1,15 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { BlockedIdentitiesService } from '../admin/blocked-identities.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
-import { and, count, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import type { ApiConfig } from '../config.js';
 import { API_CONFIG, CAPTCHA_VERIFIER, DB, OTP_SENDER } from '../tokens.js';
 import type { CaptchaVerifier } from './captcha.js';
 import type { OtpSender } from './otp-sender.js';
 import { type RequestUser, SessionService } from './session.service.js';
-import { TotpService } from './totp.service.js';
+import { AdminMfaService } from './admin-mfa.service.js';
 import { AuditLogService } from './audit-log.service.js';
 import { hashIp } from './ip-hash.js';
 
@@ -52,7 +52,7 @@ function generateId(): string {
 }
 
 export type OtpVerifyResult =
-  | { requiresTotp: true }
+  | { requiresTotp: true; pending: string }
   | { requiresTotp: false; token: string; user: RequestUser };
 
 @Injectable()
@@ -63,7 +63,7 @@ export class OtpService {
     @Inject(OTP_SENDER) private readonly sender: OtpSender,
     @Inject(CAPTCHA_VERIFIER) private readonly captcha: CaptchaVerifier,
     private readonly sessions: SessionService,
-    private readonly totp: TotpService,
+    private readonly mfa: AdminMfaService,
     private readonly auditLog: AuditLogService,
     @Optional() private readonly flags?: FeatureFlagsService,
     @Optional() private readonly blocked?: BlockedIdentitiesService,
@@ -117,19 +117,27 @@ export class OtpService {
       throw new BadRequestException({ error: { code: 'OTP_EXPIRED', message: 'Код не найден или истёк. Запросите новый.' } });
     }
 
-    if (otp.attempts >= OTP_MAX_ATTEMPTS) {
+    // TS-30, М-7 of the review P11.2: an attempt is taken in the database before the code is compared, so parallel guesses cannot get
+    // more than five tries out of one code; and the code is used once even when two right answers come at the same moment.
+    const [attempt] = await this.db
+      .update(schema.otpRequests)
+      .set({ attempts: sql`${schema.otpRequests.attempts} + 1` })
+      .where(and(eq(schema.otpRequests.id, otp.id), lt(schema.otpRequests.attempts, OTP_MAX_ATTEMPTS), isNull(schema.otpRequests.usedAt)))
+      .returning({ id: schema.otpRequests.id });
+    if (!attempt) {
       throw new BadRequestException({ error: { code: 'OTP_MAX_ATTEMPTS', message: 'Превышено число попыток. Запросите новый код.' } });
     }
 
     if (otp.codeHash !== codeHash) {
-      await this.db
-        .update(schema.otpRequests)
-        .set({ attempts: otp.attempts + 1 })
-        .where(eq(schema.otpRequests.id, otp.id));
       throw new BadRequestException({ error: { code: 'INVALID_OTP', message: 'Неверный код' } });
     }
 
-    await this.db.update(schema.otpRequests).set({ usedAt: new Date() }).where(eq(schema.otpRequests.id, otp.id));
+    const [used] = await this.db
+      .update(schema.otpRequests)
+      .set({ usedAt: new Date() })
+      .where(and(eq(schema.otpRequests.id, otp.id), isNull(schema.otpRequests.usedAt)))
+      .returning({ id: schema.otpRequests.id });
+    if (!used) throw new BadRequestException({ error: { code: 'OTP_EXPIRED', message: 'Код не найден или истёк. Запросите новый.' } });
 
     await this.blocked?.assertFree('PHONE', phoneE164, 'LOGIN', ip);
     const user = await this.findOrCreateUser(phoneE164);
@@ -137,55 +145,12 @@ export class OtpService {
     // AD-01: admins/moderators with TOTP enabled require a second factor.
     if ((user.role === 'ADMIN' || user.role === 'MODERATOR') && user.totpSecretEnc) {
       await this.auditLog.log({ actorId: user.id, action: 'OTP_VERIFIED_TOTP_REQUIRED', targetType: 'user', targetId: user.id, ip });
-      return { requiresTotp: true };
+      // М-7: the second step belongs to this browser (a signed pending sign-in in a cookie), not to whoever knows the number.
+      return { requiresTotp: true, pending: this.mfa.begin(user.id) };
     }
 
     const token = await this.sessions.create(user.id, { ip, ua });
     return { requiresTotp: false, token, user };
-  }
-
-  /** AD-01: second factor — verify TOTP or backup code after successful OTP. */
-  async verifyTotp(rawPhone: string, totpCode: string, ip: string, ua: string): Promise<{ token: string; user: RequestUser }> {
-    const phoneE164 = normalizePhone(rawPhone);
-
-    // Check that OTP was verified recently (within 5 min) for this phone.
-    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
-    const [recentOtp] = await this.db
-      .select()
-      .from(schema.otpRequests)
-      .where(and(eq(schema.otpRequests.phoneE164, phoneE164), gt(schema.otpRequests.usedAt, fiveMinAgo)))
-      .orderBy(desc(schema.otpRequests.createdAt))
-      .limit(1);
-
-    if (!recentOtp) {
-      throw new UnauthorizedException({ error: { code: 'OTP_NOT_VERIFIED', message: 'Сначала выполните вход по СМС-коду' } });
-    }
-
-    const [userRow] = await this.db.select().from(schema.users).where(eq(schema.users.phoneE164, phoneE164)).limit(1);
-    if (!userRow || !userRow.totpSecretEnc) {
-      throw new UnauthorizedException({ error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP не настроен для этого аккаунта' } });
-    }
-
-    const isValidTotp = this.totp.verifyTotpCode(userRow.totpSecretEnc, totpCode);
-    let usedBackup = false;
-    if (!isValidTotp) {
-      usedBackup = await this.totp.verifyAndConsumeBackupCode(userRow.id, totpCode);
-      if (!usedBackup) {
-        await this.auditLog.log({ actorId: userRow.id, action: 'TOTP_FAILED', targetType: 'user', targetId: userRow.id, ip });
-        throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный код TOTP' } });
-      }
-    }
-
-    const requestUser: RequestUser = { id: userRow.id, role: userRow.role, status: userRow.status, displayName: userRow.displayName, phoneE164: userRow.phoneE164 };
-    const token = await this.sessions.create(userRow.id, { ip, ua });
-    await this.auditLog.log({
-      actorId: userRow.id,
-      action: usedBackup ? 'TOTP_LOGIN_BACKUP' : 'TOTP_LOGIN',
-      targetType: 'user',
-      targetId: userRow.id,
-      ip,
-    });
-    return { token, user: requestUser };
   }
 
   private async checkRateLimits(phoneE164: string, ipHash: string): Promise<void> {

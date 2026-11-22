@@ -237,11 +237,21 @@ describe('AD-01, AD-08 · Роли и админ', () => {
     expect(verifyRes.body.requiresTotp).toBe(true);
     const noCookie = (verifyRes.headers['set-cookie'] as unknown as string[] | undefined)?.find((c: string) => c.startsWith('session='));
     expect(noCookie).toBeUndefined();
+    // М-7: the second step belongs to this browser — the pending cookie of the SMS step.
+    const pending = (verifyRes.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('bk_mfa='))!.split(';')[0]!;
+
+    // Another browser that knows the number and even the right code of the authenticator gets nothing.
+    await request(t.http())
+      .post(`/${API_PREFIX}/auth/otp/totp-verify`)
+      .set('X-Blokum-CSRF', '1')
+      .send({ phone, code: computeTotp(plainSecret) })
+      .expect(401);
 
     // Second factor: submit TOTP code to get session.
     const totpCode = computeTotp(plainSecret);
     const totpRes = await request(t.http())
       .post(`/${API_PREFIX}/auth/otp/totp-verify`)
+      .set('Cookie', pending)
       .set('X-Blokum-CSRF', '1')
       .send({ phone, code: totpCode })
       .expect(200);
@@ -296,18 +306,41 @@ describe('AD-01, AD-08 · Роли и админ', () => {
       .expect(200);
     const otpCode = sentCodes[sentCodes.length - 1]!.code;
     sentCodes.length = 0;
-    await request(t.http())
+    const verified = await request(t.http())
       .post(`/${API_PREFIX}/auth/otp/verify`)
       .set('X-Blokum-CSRF', '1')
       .send({ phone, code: otpCode })
       .expect(200);
+    const pending = (verified.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('bk_mfa='))!.split(';')[0]!;
 
     const backupRes = await request(t.http())
       .post(`/${API_PREFIX}/auth/otp/totp-verify`)
+      .set('Cookie', pending)
       .set('X-Blokum-CSRF', '1')
       .send({ phone, code: backupCode })
       .expect(200);
     expect(backupRes.body.user).toBeTruthy();
+  });
+
+  it('AD-01 · TS-30 · М-7 · после СМС не больше пяти попыток кода приложения, затем 429', async () => {
+    if (skip()) return;
+    const phone = '+79991250011';
+    const cookieSetup = await loginViaOtp(phone);
+    await request(t.http()).post(`/${API_PREFIX}/auth/account/totp/setup`).set('Cookie', cookieSetup).set('X-Blokum-CSRF', '1').expect(200);
+    const [row] = await db.db.select({ totpSecretEnc: schema.users.totpSecretEnc }).from(schema.users).where(eq(schema.users.phoneE164, phone));
+    const plainSecret = decryptTotpSecret(row!.totpSecretEnc!, testConfig.totpSecretKey);
+    await request(t.http()).post(`/${API_PREFIX}/auth/account/totp/confirm`).set('Cookie', cookieSetup).set('X-Blokum-CSRF', '1').send({ code: computeTotp(plainSecret) }).expect(200);
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.phoneE164, phone));
+    await request(t.http()).post(`/${API_PREFIX}/auth/otp/request`).set('X-Blokum-CSRF', '1').send({ phone, captchaToken: 'ok' }).expect(200);
+    const otpCode = sentCodes[sentCodes.length - 1]!.code;
+    sentCodes.length = 0;
+    const verified = await request(t.http()).post(`/${API_PREFIX}/auth/otp/verify`).set('X-Blokum-CSRF', '1').send({ phone, code: otpCode }).expect(200);
+    const pending = (verified.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('bk_mfa='))!.split(';')[0]!;
+    const right = computeTotp(plainSecret);
+    const wrong = String((Number(right) + 1) % 1_000_000).padStart(6, '0');
+    for (let i = 0; i < 5; i++) await request(t.http()).post(`/${API_PREFIX}/auth/otp/totp-verify`).set('Cookie', pending).set('X-Blokum-CSRF', '1').send({ code: wrong }).expect(400);
+    // Даже верный код после пяти промахов не принимается, пока не пройдёт пауза.
+    await request(t.http()).post(`/${API_PREFIX}/auth/otp/totp-verify`).set('Cookie', pending).set('X-Blokum-CSRF', '1').send({ code: right }).expect(429);
   });
 
   it('AD-01 · DELETE /auth/account/totp → отключает TOTP', async () => {

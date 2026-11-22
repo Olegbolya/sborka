@@ -194,25 +194,28 @@ describe('A-01 · OtpService.verifyCode', () => {
 
   it('отклоняет при превышении числа попыток', async () => {
     const otpRow = { id: 'otp1', phoneE164: '+79991234567', codeHash: 'x', attempts: 5, expiresAt: futureExpiry, usedAt: null, ipHash: 'h', createdAt: new Date() };
-    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([otpRow]) })) })) })) })), update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn().mockResolvedValue([]) })) })), insert: vi.fn() };
+    // The database takes no more attempts (the condition «attempts < 5» matches no row): nothing is returned.
+    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([otpRow]) })) })) })) })), update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn().mockResolvedValue([]) })) })) })), insert: vi.fn() };
     const sender: OtpSender = { sendCode: vi.fn() };
     const captcha: CaptchaVerifier = { verify: vi.fn() };
     const sessions = { create: vi.fn() };
     const svc = new OtpService(db as never, testConfig, sender, captcha, sessions as never, {} as never, {} as never);
-    await expect(svc.verifyCode('+79991234567', '000000', '1.2.3.4', '')).rejects.toThrow(BadRequestException);
+    await expect(svc.verifyCode('+79991234567', '000000', '1.2.3.4', '')).rejects.toMatchObject({ response: { error: { code: 'OTP_MAX_ATTEMPTS' } } });
   });
 
   it('отклоняет неверный код и увеличивает счётчик попыток', async () => {
     const otpRow = { id: 'otp1', phoneE164: '+79991234567', codeHash: 'wronghash', attempts: 0, expiresAt: futureExpiry, usedAt: null, ipHash: 'h', createdAt: new Date() };
-    const updateWhere = vi.fn().mockResolvedValue([]);
+    const updateWhere = vi.fn(() => ({ returning: vi.fn().mockResolvedValue([{ id: 'otp1' }]) }));
     const updateSet = vi.fn(() => ({ where: updateWhere }));
     const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn().mockResolvedValue([otpRow]) })) })) })) })), update: vi.fn(() => ({ set: updateSet })), insert: vi.fn() };
     const sender: OtpSender = { sendCode: vi.fn() };
     const captcha: CaptchaVerifier = { verify: vi.fn() };
     const sessions = { create: vi.fn() };
     const svc = new OtpService(db as never, testConfig, sender, captcha, sessions as never, {} as never, {} as never);
-    await expect(svc.verifyCode('+79991234567', '000000', '1.2.3.4', '')).rejects.toThrow(BadRequestException);
-    expect(updateSet).toHaveBeenCalledWith({ attempts: 1 });
+    await expect(svc.verifyCode('+79991234567', '000000', '1.2.3.4', '')).rejects.toMatchObject({ response: { error: { code: 'INVALID_OTP' } } });
+    // The attempt is taken in the database (attempts + 1 under the condition), before the code is compared; the code is not marked used.
+    expect(updateSet).toHaveBeenCalledTimes(1);
+    expect(Object.keys((updateSet.mock.calls[0] as unknown as [Record<string, unknown>])[0])).toEqual(['attempts']);
   });
 });
 
