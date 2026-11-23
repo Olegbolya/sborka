@@ -1,17 +1,18 @@
 import { and, eq } from 'drizzle-orm';
 import type { Db } from './client.js';
 import { users } from './schema/users.js';
-import { vkLinks } from './schema/moderation.js';
+import { alertRecipients } from './schema/moderation.js';
 
 /**
- * Решение владельца 23.11.2026: тревоги сервера — сообщением во ВКонтакте только администраторам. Получатели — диалоги с
- * сообществом тех администраторов, которые подключили ВКонтакте в «Настройках» (таблица `vk_links`); заблокированные не получают.
+ * Решение владельца 23.11.2026 (ADR-147, ADR-149): тревоги сервера — сообщением во ВКонтакте только администраторам. Получатели —
+ * диалоги, которые администратор подключил в админке («Состояние» → «Тревоги во ВКонтакте», таблица `alert_recipients`).
+ * Диалог для сообщений о прохождениях (`vk_links`) тревог не получает; снятый с роли или заблокированный — тоже.
  */
 export async function adminAlertPeers(db: Db): Promise<string[]> {
   const rows = await db
-    .select({ peerId: vkLinks.peerId })
-    .from(vkLinks)
-    .innerJoin(users, eq(users.id, vkLinks.userId))
+    .select({ peerId: alertRecipients.peerId })
+    .from(alertRecipients)
+    .innerJoin(users, eq(users.id, alertRecipients.userId))
     .where(and(eq(users.role, 'ADMIN'), eq(users.status, 'ACTIVE')));
   return [...new Set(rows.map((r) => r.peerId))];
 }

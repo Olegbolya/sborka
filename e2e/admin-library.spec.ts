@@ -60,6 +60,29 @@ test.describe('AD-10 · библиотека в админке', () => {
     await card.getByRole('button', { name: 'Удалить коллекцию' }).click();
     await expect(page.getByTestId('library-collection').filter({ hasText: title })).toHaveCount(0);
 
+    // ADR-149 · «Состояние» → «Тревоги во ВКонтакте»: своя привязка администратора, отдельная от сообщений о прохождениях.
+    await page.goto('/admin/system');
+    await page.getByTestId('alerts-vk-connect').click();
+    const href = await page.getByTestId('alerts-vk-open').getAttribute('href');
+    const code = (await page.getByTestId('alerts-vk-code').innerText()).trim();
+    expect(href).toBe(`https://vk.me/${process.env.VK_GROUP_SCREEN_NAME ?? 'blokker_e2e'}?ref=${code}`);
+    const event = {
+      type: 'message_new',
+      group_id: Number(process.env.VK_GROUP_ID ?? 230000001),
+      secret: process.env.VK_CALLBACK_SECRET ?? 'e2e-callback-secret',
+      event_id: `e2e-alerts-${info.project.name}`,
+      v: '5.199',
+      object: { message: { from_id: 777000200, peer_id: 777000200, text: 'Начать', ref: code } },
+    };
+    expect(await (await page.request.post('/api/v1/vk/callback', { data: event })).text()).toBe('ok');
+    await expect(page.getByTestId('alerts-vk-linked')).toContainText('тревоги приходят вам', { timeout: 10_000 });
+    mkdirSync('e2e/__screenshots__', { recursive: true });
+    await page.getByTestId('alerts-vk').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `e2e/__screenshots__/admin-alerts-vk-${info.project.name}.png` });
+    await page.getByTestId('alerts-vk-unlink').click();
+    await expect(page.getByTestId('alerts-vk-connect')).toBeVisible();
+    await page.goto('/admin/library');
+
     // The manifest lists only what is in the library now: the withdrawn item is not there. The phone emulation of Playwright treats
     // the saving of a file as a navigation and waits on it, so the manifest is checked in the computer profile.
     if (info.project.name.startsWith('mobile')) return;

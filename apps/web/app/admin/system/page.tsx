@@ -2,6 +2,7 @@
 import { api } from '../../../lib/api-browser';
 import { Badge, css, useLoad } from '../../../components/admin/ui';
 import { dateTime } from '../../../lib/admin/format';
+import { AlertsVk } from '../../../components/admin/AlertsVk';
 
 interface State {
   version: string;
@@ -34,6 +35,7 @@ export default function SystemPage() {
             </div>
             <p style={css.muted}>Версия {s.version} · работает {Math.round(s.uptimeSeconds / 60)} мин</p>
           </div>
+          <AlertsVk />
           <div style={css.card} aria-label="Очереди">
             <strong>Обработка файлов</strong>
             <p style={{ margin: '6px 0 0' }}>В очереди: {s.queues.mediaWaiting} · застряли дольше 10 минут: <span style={{ color: s.queues.mediaStuck > 0 ? '#dc2626' : 'inherit' }}>{s.queues.mediaStuck}</span> · отклонено за сутки: {s.queues.mediaRejected24h}</p>

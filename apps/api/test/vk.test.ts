@@ -148,6 +148,58 @@ describe('D-07 · сообщество ВКонтакте: привязка ди
     expect(await linkOf(u.id)).toBeUndefined();
   });
 
+  it('P0.6 · ADR-149 · тревоги: администратор подключает диалог в админке; проверочная тревога доходит; «стоп» тревоги не выключает; отключение — в аудите', async () => {
+    const { adminAlertPeers } = await import('@blokum/db');
+    const admin = await login(t);
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.id));
+    // Диалог для прохождений у администратора есть — тревог он не получает.
+    await callback(message(7001, 'Начать', { ref: (await startCode(admin.cookie)).code }));
+    expect(await linkOf(admin.id)).toMatchObject({ peerId: '7001' });
+    expect(await adminAlertPeers(db.db)).not.toContain('7001');
+    expect((await api(t, admin.cookie, 'get', '/admin/alerts/vk').expect(200)).body).toMatchObject({ configured: true, linked: false });
+    await api(t, admin.cookie, 'post', '/admin/alerts/vk/test').expect(409);
+
+    const { url, code } = (await api(t, admin.cookie, 'post', '/admin/alerts/vk/link').expect(200)).body as { url: string; code: string };
+    expect(url).toBe(`https://vk.me/blokker?ref=${code}`);
+    calls.length = 0;
+    await callback(message(7002, 'Начать', { ref: code }));
+    expect(await adminAlertPeers(db.db)).toEqual(['7002']);
+    expect(await linkOf(admin.id)).toMatchObject({ peerId: '7001' });
+    expect(calls[0]!.params).toMatchObject({ peer_id: '7002' });
+    expect(calls[0]!.params.message).toContain('тревоги о сбоях');
+    expect((await api(t, admin.cookie, 'get', '/admin/alerts/vk').expect(200)).body).toMatchObject({ linked: true });
+
+    calls.length = 0;
+    expect((await api(t, admin.cookie, 'post', '/admin/alerts/vk/test').expect(200)).body).toEqual({ sent: true });
+    expect(calls[0]!.params).toMatchObject({ peer_id: '7002' });
+    expect(calls[0]!.params.message).toContain('проверочная тревога');
+
+    await callback(message(7002, 'стоп'));
+    expect(await adminAlertPeers(db.db)).toEqual(['7002']);
+
+    await api(t, admin.cookie, 'delete', '/admin/alerts/vk').expect(204);
+    expect(await adminAlertPeers(db.db)).toEqual([]);
+    const audit = await db.db.select().from(schema.auditLog).where(eq(schema.auditLog.actorId, admin.id));
+    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(['ALERTS_VK_LINKED', 'ALERTS_VK_UNLINKED']));
+  });
+
+  it('P0.6 · ADR-149 · создатель и модератор тревоги не подключают; слово администратора, снятого с роли, не привязывает', async () => {
+    const { adminAlertPeers } = await import('@blokum/db');
+    const user = await login(t);
+    await api(t, user.cookie, 'post', '/admin/alerts/vk/link').expect(403);
+    const moder = await login(t);
+    await db.db.update(schema.users).set({ role: 'MODERATOR' }).where(eq(schema.users.id, moder.id));
+    await api(t, moder.cookie, 'get', '/admin/alerts/vk').expect(403);
+
+    const former = await login(t);
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, former.id));
+    const { code } = (await api(t, former.cookie, 'post', '/admin/alerts/vk/link').expect(200)).body as { code: string };
+    await db.db.update(schema.users).set({ role: 'USER' }).where(eq(schema.users.id, former.id));
+    await callback(message(7101, 'Начать', { ref: code }));
+    expect(await adminAlertPeers(db.db)).not.toContain('7101');
+    expect(await db.db.select().from(schema.alertRecipients).where(eq(schema.alertRecipients.userId, former.id))).toHaveLength(0);
+  });
+
   it('D-07 · слово можно прислать текстом (если диалог открыт без ссылки); оно живёт 15 минут', async () => {
     const u = await login(t);
     await subscribe(u.id, 'PRO');

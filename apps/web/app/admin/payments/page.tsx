@@ -82,15 +82,17 @@ function IncomeBlock({ view, onDone }: { view: Income; onDone: () => void }) {
   );
 }
 
-function OrderRow({ o, onDone }: { o: AdminOrder; onDone: () => void }) {
+function OrderRow({ o, onDone }: { o: AdminOrder; onDone: (message: string) => void }) {
   const [open, setOpen] = useState<'' | 'refund' | 'payer'>('');
   const [reason, setReason] = useState('');
   const [payerType, setPayerType] = useState<'PERSON' | 'BUSINESS'>(o.payerType);
   const [inn, setInn] = useState(o.payerInn ?? '');
-  const { busy, error, ok, run } = useAction(() => {
-    setOpen('');
-    onDone();
-  });
+  const action = useAction(() => setOpen(''));
+  const { busy, error } = action;
+  // The message of success is shown above the table: after a refund the order may leave the filtered list together with its row.
+  const run = async (fn: () => Promise<unknown>, done: string): Promise<void> => {
+    if (await action.run(fn, done)) onDone(done);
+  };
   const st = STATUS[o.status] ?? { label: o.status, color: '#6b665d' };
   return (
     <>
@@ -144,13 +146,13 @@ function OrderRow({ o, onDone }: { o: AdminOrder; onDone: () => void }) {
           {o.status === 'REFUNDED' && o.refundedAt ? (
             <span style={css.muted} data-testid={`refund-done-${o.id}`}>Деньги возвращены {dateTime(o.refundedAt)}</span>
           ) : null}
-          {!open && (ok || error) ? <Notice ok={ok} error={error} /> : null}
+          {!open && error ? <Notice error={error} /> : null}
         </td>
       </tr>
       {open ? (
         <tr>
           <td style={css.td} colSpan={8}>
-            <Notice error={error} ok={ok} />
+            <Notice error={error} />
             {open === 'refund' ? (
               <div style={{ ...css.row, alignItems: 'flex-end' }}>
                 <Field label={`Причина возврата ${rubles(o.amountKop)} (от 3 знаков)`}>
@@ -198,6 +200,7 @@ export default function PaymentsPage() {
   const [page, setPage] = useState(0);
   const incomeLoad = useLoad(() => api<Income>('/admin/payments/income'));
   const ordersLoad = useLoad(() => api<{ orders: AdminOrder[]; total: number }>(`/admin/payments/orders?page=${page}${status ? `&status=${status}` : ''}${noReceipt ? '&receipt=missing' : ''}`), [status, noReceipt, page]);
+  const [done, setDone] = useState('');
   const reload = () => {
     incomeLoad.reload();
     ordersLoad.reload();
@@ -224,6 +227,7 @@ export default function PaymentsPage() {
         </label>
       </div>
       {ordersLoad.error ? <p role="alert" style={css.error}>{ordersLoad.error}</p> : null}
+      <Notice ok={done} />
       {ordersLoad.data && ordersLoad.data.orders.length === 0 ? <p style={css.muted}>Заказов нет.</p> : null}
       {ordersLoad.data && ordersLoad.data.orders.length > 0 ? (
         <div style={{ overflowX: 'auto' }}>
@@ -232,7 +236,7 @@ export default function PaymentsPage() {
               <tr><th style={css.th}>Дата</th><th style={css.th}>Кто</th><th style={css.th}>Что</th><th style={css.th}>Сумма</th><th style={css.th}>Статус</th><th style={css.th}>Плательщик</th><th style={css.th}>Чек</th><th style={css.th}>Действия</th></tr>
             </thead>
             <tbody>
-              {ordersLoad.data.orders.map((o) => <OrderRow key={o.id} o={o} onDone={reload} />)}
+              {ordersLoad.data.orders.map((o) => <OrderRow key={o.id} o={o} onDone={(message) => { setDone(message); reload(); }} />)}
             </tbody>
           </table>
         </div>

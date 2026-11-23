@@ -320,9 +320,23 @@ export const vkLinkCodes = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     expiresAt: ts('expires_at').notNull(),
+    /** What the word links: `passages` — messages about passages (D-07); `alerts` — alerts of the service to an administrator (ADR-149). */
+    purpose: text('purpose').notNull().default('passages'),
   },
   (t) => [index('vk_link_codes_user_idx').on(t.userId)],
 );
+
+/**
+ * ADR-149 · the VK dialog an administrator linked in the admin («Состояние» → «Тревоги во ВКонтакте») for alerts of the service.
+ * Separate from `vk_links` (messages about passages): alerts go only here, and only while the person is an active administrator.
+ */
+export const alertRecipients = pgTable('alert_recipients', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  peerId: text('peer_id').notNull(),
+  linkedAt: ts('linked_at').notNull().defaultNow(),
+});
 
 /**
  * AD-13 · вопросы пользователей со страницы «Помощь» — у каждого своя переписка (чат) с поддержкой: сообщения в

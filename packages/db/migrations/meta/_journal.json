@@ -267,6 +267,13 @@
       "when": 1795373247929,
       "tag": "0037_supreme_black_tom",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795435908134,
+      "tag": "0038_ambitious_kylun",
+      "breakpoints": true
     }
   ]
 }

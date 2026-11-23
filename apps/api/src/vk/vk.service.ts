@@ -3,6 +3,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, gt, lt } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { fail } from '../admin/errors.js';
+import { hashIp } from '../auth/ip-hash.js';
 import { type ApiConfig } from '../config.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { API_CONFIG, DB, VK_FETCH } from '../tokens.js';
@@ -18,6 +19,9 @@ const CODE_IN_TEXT = /\b([a-f0-9]{24})\b/;
 const CHAT_PEER_FROM = 2_000_000_000;
 /** VK answers these when the community may no longer write to the person (blacklist, no permission, privacy settings). */
 const GONE_ERRORS = new Set([900, 901, 902]);
+
+/** What a one-time word links (ADR-149). */
+type LinkPurpose = 'passages' | 'alerts';
 
 export interface VkStatus {
   /** The community of the owner is connected (all five values are set). */
@@ -89,20 +93,57 @@ export class VkService {
 
   /** The link to the community dialog with a one-time word, and the word itself (if the link opens a dialog without it). */
   async startLink(userId: string): Promise<{ url: string; code: string; expiresAt: string }> {
-    const vk = this.config.vk;
-    if (!vk) throw fail(503, 'VK_OFF', 'Сообщения во ВКонтакте ещё не подключены.');
+    if (!this.config.vk) throw fail(503, 'VK_OFF', 'Сообщения во ВКонтакте ещё не подключены.');
     if (!(await this.allowedFor(userId))) throw fail(402, 'PLAN_REQUIRED', 'Сообщения во ВКонтакте есть на платных тарифах.');
+    return this.newCode(userId, 'passages');
+  }
+
+  private async newCode(userId: string, purpose: LinkPurpose): Promise<{ url: string; code: string; expiresAt: string }> {
+    const vk = this.config.vk!;
     const code = randomBytes(12).toString('hex');
     const expiresAt = new Date(Date.now() + CODE_TTL_MS);
     await this.db.delete(schema.vkLinkCodes).where(lt(schema.vkLinkCodes.expiresAt, new Date()));
-    await this.db.delete(schema.vkLinkCodes).where(eq(schema.vkLinkCodes.userId, userId));
-    await this.db.insert(schema.vkLinkCodes).values({ code, userId, expiresAt });
+    await this.db.delete(schema.vkLinkCodes).where(and(eq(schema.vkLinkCodes.userId, userId), eq(schema.vkLinkCodes.purpose, purpose)));
+    await this.db.insert(schema.vkLinkCodes).values({ code, userId, expiresAt, purpose });
     return { url: `https://vk.me/${vk.screenName}?ref=${code}`, code, expiresAt: expiresAt.toISOString() };
   }
 
   async unlink(userId: string): Promise<void> {
     await this.db.delete(schema.vkLinks).where(eq(schema.vkLinks.userId, userId));
-    await this.db.delete(schema.vkLinkCodes).where(eq(schema.vkLinkCodes.userId, userId));
+    await this.db.delete(schema.vkLinkCodes).where(and(eq(schema.vkLinkCodes.userId, userId), eq(schema.vkLinkCodes.purpose, 'passages')));
+  }
+
+  // ── ADR-149 · alerts of the service: a dialog an administrator links in the admin, separate from messages about passages ──
+
+  async alertStatus(userId: string): Promise<{ configured: boolean; linked: boolean; linkedAt: string | null }> {
+    const [row] = await this.db.select({ linkedAt: schema.alertRecipients.linkedAt }).from(schema.alertRecipients).where(eq(schema.alertRecipients.userId, userId));
+    return { configured: Boolean(this.config.vk), linked: Boolean(row), linkedAt: row?.linkedAt.toISOString() ?? null };
+  }
+
+  /** The route is for administrators only (the controller); the role is checked once more here, when the word is used. */
+  async startAlertLink(userId: string): Promise<{ url: string; code: string; expiresAt: string }> {
+    if (!this.config.vk) throw fail(503, 'VK_OFF', 'Сообщество ВКонтакте не настроено на сервере: нет ключа сообщества.');
+    return this.newCode(userId, 'alerts');
+  }
+
+  async unlinkAlerts(userId: string, ip?: string): Promise<void> {
+    const gone = await this.db.delete(schema.alertRecipients).where(eq(schema.alertRecipients.userId, userId)).returning();
+    await this.db.delete(schema.vkLinkCodes).where(and(eq(schema.vkLinkCodes.userId, userId), eq(schema.vkLinkCodes.purpose, 'alerts')));
+    if (gone.length > 0) await this.audit(userId, 'ALERTS_VK_UNLINKED', ip);
+  }
+
+  /** A test alert to the dialog of this administrator: shows the chain works end to end. */
+  async testAlert(userId: string): Promise<{ sent: boolean }> {
+    const [row] = await this.db.select({ peerId: schema.alertRecipients.peerId }).from(schema.alertRecipients).where(eq(schema.alertRecipients.userId, userId));
+    if (!row) throw fail(409, 'ALERTS_NOT_LINKED', 'Сначала подключите ВКонтакте для тревог.');
+    const res = await this.say(row.peerId, `Блоккер · проверочная тревога (${new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} МСК). Если вы это читаете — тревоги о сбоях будут приходить сюда.`);
+    if (res.error !== undefined && GONE_ERRORS.has(res.error)) await this.db.delete(schema.alertRecipients).where(eq(schema.alertRecipients.userId, userId));
+    if (res.error !== undefined) throw fail(502, 'VK_SEND_FAILED', 'ВКонтакте не принял сообщение. Проверьте, что сообщения от сообщества разрешены, и подключите заново.');
+    return { sent: true };
+  }
+
+  private async audit(userId: string, action: string, ip?: string, meta: Record<string, unknown> = {}): Promise<void> {
+    await this.db.insert(schema.auditLog).values({ actorId: userId, action, targetType: 'user', targetId: userId, ipHash: ip ? hashIp(ip) : null, meta });
   }
 
   private same(a: string, b: string): boolean {
@@ -123,7 +164,11 @@ export class VkService {
     if (typeof e.secret !== 'string' || !this.same(e.secret, vk.secret)) return 'ok';
     if (e.type === 'message_deny') {
       const userId = (e.object as { user_id?: unknown } | null)?.user_id;
-      if (typeof userId === 'number') await this.db.delete(schema.vkLinks).where(eq(schema.vkLinks.peerId, String(userId)));
+      if (typeof userId === 'number') {
+        await this.db.delete(schema.vkLinks).where(eq(schema.vkLinks.peerId, String(userId)));
+        // Messages from the community are forbidden: no alert can be delivered there either.
+        await this.db.delete(schema.alertRecipients).where(eq(schema.alertRecipients.peerId, String(userId)));
+      }
       return 'ok';
     }
     if (e.type === 'message_new') await this.onMessage(e.object).catch(() => undefined);
@@ -147,11 +192,23 @@ export class VkService {
         return;
       }
       await this.db.delete(schema.vkLinkCodes).where(eq(schema.vkLinkCodes.code, code));
+      if (row.purpose === 'alerts') {
+        const [user] = await this.db.select({ role: schema.users.role, status: schema.users.status }).from(schema.users).where(eq(schema.users.id, row.userId));
+        if (user?.role !== 'ADMIN' || user.status !== 'ACTIVE') {
+          await this.say(person, 'Тревоги Блоккера получают только администраторы.');
+          return;
+        }
+        await this.db.insert(schema.alertRecipients).values({ userId: row.userId, peerId: person, linkedAt: new Date() }).onConflictDoUpdate({ target: schema.alertRecipients.userId, set: { peerId: person, linkedAt: new Date() } });
+        await this.audit(row.userId, 'ALERTS_VK_LINKED', undefined, { peerId: person });
+        await this.say(person, 'Готово! Сюда будут приходить тревоги о сбоях Блоккера. Отключить можно в админке: «Состояние» → «Тревоги во ВКонтакте».');
+        return;
+      }
       await this.db.insert(schema.vkLinks).values({ userId: row.userId, peerId: person, linkedAt: new Date() }).onConflictDoUpdate({ target: schema.vkLinks.userId, set: { peerId: person, linkedAt: new Date() } });
       await this.say(person, 'Готово! Сюда будут приходить сообщения о новых прохождениях ваших сборок. Отключить — напишите «стоп».');
       return;
     }
     if (/^\/?(стоп|stop)$/i.test(text)) {
+      // «стоп» switches off messages about passages; alerts of the service are switched off only in the admin — a stray word must not silence them.
       await this.db.delete(schema.vkLinks).where(eq(schema.vkLinks.peerId, person));
       await this.say(person, 'Отключено. Подключить снова можно в «Настройках» на сайте Блоккера.');
       return;
