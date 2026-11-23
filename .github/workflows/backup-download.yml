@@ -73,8 +73,17 @@ jobs:
           export PATH="/usr/lib/postgresql/16/bin:$PATH"
           KEYFILE="$(mktemp)"
           trap 'rm -f "$KEYFILE"' EXIT
-          printf '%s\n' "$AGE_IDENTITY" > "$KEYFILE"
           chmod 600 "$KEYFILE"
+          # Из секрета берём только строку секретного ключа: без комментариев age-keygen, \r из Windows и невидимого BOM.
+          printf '%s\n' "$AGE_IDENTITY" | tr -d '\r' | sed 's/^\xEF\xBB\xBF//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep '^AGE-SECRET-KEY-1' > "$KEYFILE" || true
+          if [ ! -s "$KEYFILE" ]; then
+            if printf '%s' "$AGE_IDENTITY" | grep -q 'age1'; then
+              echo "::error title=Не тот ключ::В секрете AGE_IDENTITY открытый ключ (age1…). Нужен секретный — строка AGE-SECRET-KEY-1… из файла, который создал age-keygen."
+            else
+              echo "::error title=Не тот ключ::В секрете AGE_IDENTITY нет строки AGE-SECRET-KEY-1…. Вставьте содержимое файла ключа, который создал age-keygen."
+            fi
+            exit 1
+          fi
           AGE_IDENTITY_FILE="$KEYFILE" bash infra/restore-check.sh "backup/$NAME.dump.age"
           echo "::notice title=Копия восстанавливается::$NAME — расшифрована, восстановлена во временную базу, число строк сошлось"
       - name: Выложить копию для скачивания
