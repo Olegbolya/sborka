@@ -72,6 +72,9 @@ export class VkService {
   }
 
   async allowedFor(userId: string): Promise<boolean> {
+    // ADR-148: an administrator links the dialog on any plan — alerts of the service go to administrators with a linked VK (ADR-147).
+    const [user] = await this.db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId));
+    if (user?.role === 'ADMIN') return true;
     if (!this.entitlements) return true;
     // Every paid plan has instant messages; «Старт» has only the daily digest in the cabinet.
     if ((await this.entitlements.limitsOf(userId)).notifications !== 'daily') return true;

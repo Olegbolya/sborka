@@ -102,6 +102,13 @@ describe('D-07 · сообщество ВКонтакте: привязка ди
     expect((await api(t, pass.cookie, 'get', '/account/vk').expect(200)).body).toMatchObject({ allowed: true });
   });
 
+  it('D-07 · администратор подключает ВКонтакте на «Старте» — туда приходят тревоги сервиса (ADR-147, ADR-148)', async () => {
+    const admin = await login(t);
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.id));
+    expect((await api(t, admin.cookie, 'get', '/account/vk').expect(200)).body).toMatchObject({ configured: true, allowed: true, linked: false });
+    await api(t, admin.cookie, 'post', '/account/vk/link').expect(200);
+  });
+
   it('D-07 · «Про»: ссылка vk.me с одноразовым словом привязывает диалог; без секрета, чужое слово и беседа не привязывают; «стоп» отвязывает', async () => {
     const u = await login(t);
     await subscribe(u.id, 'PRO');
