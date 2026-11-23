@@ -231,12 +231,16 @@ test.describe('E-17 · автосохранение и сеть', () => {
     // the browser queue the next tab finds.
     const blockSaves = (route: Route) => (route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.fallback());
     await context.route('**/api/v1/projects/*/draft', blockSaves);
-    // Playwright may lift the tab's offline emulation before `pagehide` fires on close: then `navigator.onLine` is true for a moment
-    // and the closing tab's `keepalive` request leaves outside the routes of the context (CI 8eb2a55 and 8e35f49, desktop-1440). The
-    // condition of the test is «the tab is closed with no network», so inside the tab a request meant to outlive it fails as without one.
+    // Playwright may lift the tab's offline emulation while the tab is closing: `navigator.onLine` turns true for a moment, the editor
+    // hears «online» and sends the draft (an ordinary request or the `keepalive` one of `pagehide`), and a closing tab's requests are no
+    // longer caught by the routes of the context (CI 8eb2a55, 8e35f49, cde3e99 — desktop-1440). The condition of the test is «the tab is
+    // closed with no network», so inside the closing tab every save of the draft fails as it would without one (ADR-145).
     await page.evaluate(() => {
       const real = window.fetch.bind(window);
-      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => (init?.keepalive ? Promise.reject(new TypeError('Нет сети')) : real(input, init));
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        return init?.method === 'PUT' && url.includes('/draft') ? Promise.reject(new TypeError('Нет сети')) : real(input, init);
+      };
     });
     await page.close(); // the tab is closed while there is no network
     await new Promise((resolve) => setTimeout(resolve, 600));
