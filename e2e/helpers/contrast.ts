@@ -17,6 +17,13 @@ export async function lowContrast(page: Page, min = 3): Promise<LowContrast[]> {
   return page.evaluate((minRatio) => {
     type Rgba = [number, number, number, number];
     const parse = (c: string): Rgba | null => {
+      // `color-mix()` (the hover of the main button) is computed as `color(srgb r g b / a)` with channels 0…1, not as `rgb()`:
+      // without this the colour was skipped and the button read as white text on the page behind it.
+      const srgb = /color\(srgb\s+([^)]+)\)/.exec(c);
+      if (srgb) {
+        const p = srgb[1]!.split(/[ ,/]+/).filter(Boolean).map(Number);
+        return [p[0]! * 255, p[1]! * 255, p[2]! * 255, p[3] ?? 1];
+      }
       const m = /rgba?\(([^)]+)\)/.exec(c);
       if (!m) return null;
       const p = m[1]!.split(/[ ,/]+/).filter(Boolean).map(Number);
