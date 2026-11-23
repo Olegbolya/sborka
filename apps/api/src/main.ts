@@ -29,10 +29,9 @@ if (config.phoneLogin && production) {
 const otpSender: OtpSender | undefined = config.phoneLogin ? new DevOtpSender() : undefined;
 const captchaVerifier: CaptchaVerifier | undefined = config.phoneLogin ? new DevCaptchaVerifier() : undefined;
 
-// Until a real email provider is configured, log to server log. Email verification won't work in production.
-const emailSender: EmailSender = production
-  ? { sendVerification: (to) => { logger.warn({ to }, 'Email-провайдер не настроен — письмо не отправлено'); return Promise.resolve(); } }
-  : new DevEmailSender();
+// ADR-150 · no email provider in production: the sender is absent, so the account page hides the email block (it used to
+// answer «письмо отправлено» while no letter left the server). Development logs letters to stdout.
+const emailSender: EmailSender | null = production ? null : new DevEmailSender();
 
 const app = await createApp(config, {
   logger,

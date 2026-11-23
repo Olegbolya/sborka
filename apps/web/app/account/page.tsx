@@ -210,38 +210,24 @@ export default function AccountPage() {
 
       <div style={s.divider} />
 
-      <section style={s.section}>
-        <p style={s.sectionTitle}>Email для уведомлений</p>
-        {profile.emailVerifiedAt && profile.email && (
-          <p style={s.notice}>Подтверждён адрес: {profile.email}</p>
-        )}
-        <div style={s.row}>
-          <input
-            type="email"
-            style={s.input}
-            placeholder="email@example.ru"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            aria-label="Email для уведомлений"
-            disabled={!profile.emailAvailable}
-          />
-          <button
-            type="button"
-            style={profile.emailAvailable ? s.btn : { ...s.btn, opacity: 0.4, cursor: 'not-allowed' }}
-            disabled={!profile.emailAvailable}
-            onClick={() => void act('Письмо со ссылкой отправлено. Перейдите по ней, чтобы подтвердить адрес.', () => api('/auth/account/email', { method: 'POST', body: { email } }))}
-          >
-            Подтвердить
-          </button>
-        </div>
-        <p style={s.notice}>
-          {profile.emailAvailable
-            ? 'На указанный адрес придёт письмо со ссылкой подтверждения. Email используется только для уведомлений, не для входа.'
-            : 'Подтверждение почты пока недоступно: почтовый сервис ещё не подключён. Email используется только для уведомлений, не для входа.'}
-        </p>
-      </section>
+      {/* ADR-150 · the block is shown only while an email provider is connected: without it no letter can be sent. */}
+      {profile.emailAvailable && (
+        <>
+          <section style={s.section}>
+            <p style={s.sectionTitle}>Email для уведомлений</p>
+            {profile.emailVerifiedAt && profile.email && <p style={s.notice}>Подтверждён адрес: {profile.email}</p>}
+            <div style={s.row}>
+              <input type="email" style={s.input} placeholder="email@example.ru" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email для уведомлений" />
+              <button type="button" style={s.btn} onClick={() => void act('Письмо со ссылкой отправлено. Перейдите по ней, чтобы подтвердить адрес.', () => api('/auth/account/email', { method: 'POST', body: { email } }))}>
+                Подтвердить
+              </button>
+            </div>
+            <p style={s.notice}>На указанный адрес придёт письмо со ссылкой подтверждения. Email используется только для уведомлений, не для входа.</p>
+          </section>
 
-      <div style={s.divider} />
+          <div style={s.divider} />
+        </>
+      )}
 
       <section style={s.section}>
         <p style={s.sectionTitle}>Сеансы</p>

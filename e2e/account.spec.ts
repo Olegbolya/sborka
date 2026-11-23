@@ -50,6 +50,19 @@ test.describe('A-03, A-04, A-05, D-10 · Аккаунт работает чер�
     await expect(page.getByRole('status')).toContainText('Письмо со ссылкой отправлено');
   });
 
+  test('A-03 · ADR-150 · без почтового сервиса блока «Email для уведомлений» нет: письмо всё равно не ушло бы', async ({ page }) => {
+    await loginAndOnboard(page, freshUser('Ия'));
+    await page.route('**/api/v1/auth/account', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+      return route.fulfill({ json: { ...real, emailAvailable: false } });
+    });
+    await page.goto('/account');
+    await expect(page.getByLabel('Отображаемое имя')).toBeVisible();
+    await expect(page.getByText('Email для уведомлений')).toHaveCount(0);
+    await expect(page.getByLabel('Email для уведомлений')).toHaveCount(0);
+  });
+
   test('A-03 · неверный адрес почты отклоняется', async ({ page }) => {
     await loginAndOnboard(page, freshUser('Ева'));
     await page.goto('/account');
