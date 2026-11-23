@@ -37,6 +37,11 @@ backups_dir="$(grep '^BACKUP_DIR=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
 backups_dir="${backups_dir:-/srv/blokum/backups}"
 newest="$(find "$backups_dir" -maxdepth 1 -name '*.dump.age' -printf '%TY-%Tm-%Td %TH:%TM %s\n' 2>/dev/null | sort | tail -n 1)"
 echo "  последняя копия: ${newest:-нет ни одной} · всего: $(find "$backups_dir" -maxdepth 1 -name '*.dump.age' 2>/dev/null | wc -l)"
+# P11.3 · 05-LEGAL §8 «канал тревог администратору работает»: только «задано / не задано», значения не печатаются.
+echo "== Тревоги администратору (P0.6) =="
+for k in TELEGRAM_ALERT_BOT_TOKEN TELEGRAM_ALERT_CHAT_ID ALERT_EMAIL ADMIN_ACCOUNTS; do
+  echo "  $k: $(grep -q "^$k=." "$ENV_FILE" 2>/dev/null && echo 'задано' || echo 'не задано')"
+done
 echo "── Ошибки API (5xx, последние; по коду запроса из сообщения «Внутренняя ошибка сервера»)"
 # shellcheck disable=SC2016 # JavaScript for node, not shell
 grep -ahE '"msg":"(необработанная ошибка|ошибка внешнего сервиса)"' "$LOGS/blokum-api-out.log" "$LOGS/blokum-api-error.log" 2>/dev/null | tail -n 6 | node -e '
