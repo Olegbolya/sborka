@@ -430,15 +430,17 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
       saved.push(`• ${v.name}: ${clip(text)}`);
       if (saved.length >= 20) break;
     }
-    const history = ((session.runtimeState ?? {}) as { history?: unknown }).history;
+    // The screens in the order the participant saw them: the ones left behind and the one the passage ended on (as in the cabinet).
+    const { history, screenId } = (session.runtimeState ?? {}) as { history?: unknown; screenId?: unknown };
+    const route = [...(Array.isArray(history) ? history.filter((h): h is string => typeof h === 'string') : []), ...(typeof screenId === 'string' ? [screenId] : [])];
     const screenName = (id: string): string => clip(doc.screens.find((x) => x.id === id)?.name ?? '', 40);
-    const way = Array.isArray(history) ? history.filter((h): h is string => typeof h === 'string').map(screenName).filter(Boolean) : [];
+    const way = route.filter((id, i) => id !== route[i - 1]).map(screenName).filter(Boolean);
 
     const parts = [
       lines.length > 0 ? `Ответы:\n${lines.join('\n')}` : 'Ответов на вопросы не было.',
       ...(saved.length > 0 ? [`Сохранённые значения:\n${saved.join('\n')}`] : []),
       ...(resultKey ? [`Результат: ${clip(resultKey, 80)}`] : []),
-      ...(way.length > 0 ? [`Путь: ${way.join(' → ')}`] : []),
+      ...(way.length > 0 ? [`Пройденные экраны: ${way.join(' → ')}`] : []),
     ];
     const title = `Новое прохождение: «${clip(project.title, 80)}»`;
     const body = parts.join('\n\n');

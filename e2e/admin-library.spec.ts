@@ -12,6 +12,9 @@ test.describe('AD-10 · библиотека в админке', () => {
     await adminLogin(page, { id: libraryAdminId(info), name: 'Администратор библиотеки' });
     await page.goto('/admin/library');
     await expect(page.getByRole('heading', { name: 'Библиотека', level: 1 })).toBeVisible();
+    // ADR-148 · из админки — в свой кабинет и аккаунт (там «Уведомления во ВКонтакте», куда приходят тревоги).
+    await expect(page.getByTestId('admin-to-account')).toHaveAttribute('href', '/account');
+    await expect(page.getByTestId('admin-to-cabinet')).toHaveAttribute('href', '/cabinet/projects');
 
     const title = `Наклейки ${info.project.name} ${Date.now()}`;
     await page.getByLabel('Вид').selectOption('STICKERS');

@@ -68,6 +68,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Link>
           ))}
           <span style={{ marginLeft: 'auto', ...css.muted }}>{me.displayName} · {ROLE_LABEL[me.role]}</span>
+          <Link href="/cabinet/projects" style={{ color: 'inherit' }} data-testid="admin-to-cabinet">
+            Мои сборки
+          </Link>
+          <Link href="/account" style={{ color: 'inherit' }} data-testid="admin-to-account">
+            Мой аккаунт
+          </Link>
         </nav>
       </header>
       <MeContext.Provider value={me}>{children}</MeContext.Provider>

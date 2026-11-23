@@ -170,14 +170,14 @@ describe('D-07 · сообщество ВКонтакте: привязка ди
     await callback(message(4242, 'Начать', { ref: (await startCode(u.cookie)).code }));
 
     const notices = t.app.get(PassageNoticesService);
-    const body = 'Ответы:\n• Имя: Мишаня\n• Хочет ли подарок: ДА\n• Цвет: синий\n\nПуть: Старт → Конец';
+    const body = 'Ответы:\n• Имя: Мишаня\n• Хочет ли подарок: ДА\n• Цвет: синий\n\nПройденные экраны: Старт → Конец';
     calls.length = 0;
     await notices.deliver({ ownerId: u.id, projectId: project.id, title: 'Новое прохождение: «Письмо Деду Морозу»', body, mode: 'instant' });
     expect(calls).toHaveLength(1);
     const text = calls[0]!.params.message!;
     expect(calls[0]!.params.peer_id).toBe('4242');
     expect(text).toBe(`Новое прохождение сборки «Письмо Деду Морозу».\nВсего прохождений: 0.\n\nОткрыть в кабинете: http://localhost:3110/cabinet/projects/${project.id}?tab=responses`);
-    for (const secret of ['Мишаня', 'синий', 'ДА', 'Путь', '•']) expect(text).not.toContain(secret);
+    for (const secret of ['Мишаня', 'синий', 'ДА', 'Пройденные экраны', '•']) expect(text).not.toContain(secret);
     expect(((await api(t, u.cookie, 'get', '/notifications').expect(200)).body as Array<{ kind: string }>).some((n) => n.kind === 'passage')).toBe(true);
 
     // «выкл» — nothing.

@@ -266,7 +266,7 @@ test.describe('P6.8 · GS-01 «Письмо Деду Морозу»', () => {
     await page.getByRole('button', { name: 'Карточка' }).click();
     const card = page.getByTestId('response-path').locator('xpath=ancestor::div[1]/parent::div');
     await expect(page.getByText(/^Длительность: \d/)).toBeVisible();
-    await expect(page.getByTestId('response-path')).toHaveText('Путь: Желание → Письмо → Финал');
+    await expect(page.getByTestId('response-path')).toHaveText('Пройденные экраны: Желание → Письмо → Финал');
     await expect(page.getByTestId('response-source')).toContainText('Источник:');
     await expect(card.getByText('Санки', { exact: true })).toBeVisible();
     await expect(card.getByText('Хочу санки и мандарины', { exact: true })).toBeVisible();

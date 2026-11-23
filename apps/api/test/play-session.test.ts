@@ -529,6 +529,8 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     const sid = await startSession(z.id);
     await answer(sid, z.q1.id, { kind: 'choice', optionIds: [z.q1.optionIds[0]!] }).expect(200);
     await answer(sid, z.text, { kind: 'text', value: 'Возьми две пачки' }).expect(200);
+    // Экран, на котором закончилось прохождение, тоже в списке (раньше в сообщение попадали только оставленные позади экраны).
+    await open(t, 'put', `/play/sessions/${sid}/state`, { history: [], screenId: z.resultScreen }).expect(200);
     await open(t, 'post', `/play/sessions/${sid}/complete`).expect(200);
     await open(t, 'post', `/play/sessions/${sid}/complete`).expect(200);
     const notes = (await call(t, cookie, 'get', '/notifications').expect(200)).body as Array<{ kind: string; title: string; body: string; projectId: string | null; read: boolean }>;
@@ -541,6 +543,7 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     expect(mine[0]!.body).not.toContain(z.q1.optionIds[0]!);
     expect(mine[0]!.body).toMatch(/• [^\n]+: [^\n]+/);
     expect(mine[0]!.body).toMatch(/Результат: (Эксперт|Новичок)/);
+    expect(mine[0]!.body).toContain('Пройденные экраны: Много');
 
     // Чужой создатель этого сообщения не видит.
     const stranger = await loginViaOtp();

@@ -199,7 +199,7 @@ function ResponseCard({ detail }: { detail: ResponseDetail }) {
         <span>Длительность: {formatDuration(detail.durationMs)}</span>
         <span>Устройство: {detail.deviceType === 'desktop' ? 'ПК' : detail.deviceType === 'mobile' ? 'Телефон' : detail.deviceType}</span>
         {detail.source && <span data-testid="response-source">Источник: {detail.source.kind === 'QR' ? `QR-код · ${detail.source.label}` : detail.source.label}</span>}
-        {detail.path && detail.path.length > 0 && <span data-testid="response-path">Путь: {detail.path.join(' → ')}</span>}
+        {detail.path && detail.path.length > 0 && <span data-testid="response-path">Пройденные экраны: {detail.path.join(' → ')}</span>}
       </div>
       {detail.answers.length === 0 ? (
         <p style={{ margin: 0, color: 'var(--muted)', fontStyle: 'italic' }}>Ответов нет</p>
