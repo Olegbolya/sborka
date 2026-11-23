@@ -408,6 +408,17 @@ export class PaymentsService {
   }
 
   /**
+   * AD-05 · решение владельца 23.11.2026: пока платёжный сервис не делает возвраты по запросу (Робокасса, ошибка 8401), деньги
+   * возвращаются вручную в личном кабинете сервиса, а здесь заказ отмечается возвращённым — права закрываются так же, как по уведомлению.
+   */
+  async markRefundedByHand(orderId: string): Promise<void> {
+    const [order] = await this.db.select({ status: schema.orders.status, provider: schema.orders.provider }).from(schema.orders).where(eq(schema.orders.id, orderId));
+    if (!order || order.status !== 'PAID' || order.provider === 'manual' || order.provider === 'promo') throw fail(409, 'REFUND_IMPOSSIBLE', 'Отметить возврат можно только у оплаченного заказа.');
+    const done = await this.markRefunded(orderId);
+    if (done.duplicate) throw fail(409, 'REFUND_IMPOSSIBLE', 'Заказ уже отмечен возвращённым.');
+  }
+
+  /**
    * Возврат полной суммы заказа (кнопка в админке — P7.7): статус меняется, когда провайдер подтвердит возврат уведомлением.
    * ADR-113: возврат идёт через того провайдера, который принял оплату, а не через того, кто принимает новые оплаты.
    */
@@ -420,7 +431,7 @@ export class PaymentsService {
     try {
       result = await provider.refund({ providerPaymentId: order.providerPaymentId, amountKop: order.amountKop, idempotenceKey: `refund-${order.id}` });
     } catch (e) {
-      if (e instanceof PaymentProviderError) throw fail(502, 'PAYMENTS_FAILED', 'Платёжный сервис отказал в возврате.', e);
+      if (e instanceof PaymentProviderError) throw fail(502, 'PAYMENTS_FAILED', 'Платёжный сервис отказал в возврате. Верните деньги в личном кабинете платёжного сервиса и нажмите «Деньги уже вернул вручную».', e);
       throw e;
     }
     // ADR-116: the provider answered our own request with the key of the shop that the refund is done — the order is closed at once;

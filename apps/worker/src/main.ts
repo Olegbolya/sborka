@@ -1,6 +1,6 @@
 import { createAlertsFromEnv, createLogger } from '@blokum/observability';
 import { Redis } from 'ioredis';
-import { createDb } from '@blokum/db';
+import { adminAlertPeers, createDb } from '@blokum/db';
 import { loadWorkerConfig } from './config.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startDiskWatch } from './monitoring.js';
@@ -8,7 +8,9 @@ import { startMediaProcessor } from './media/processor.js';
 
 const config = loadWorkerConfig();
 const logger = createLogger({ service: 'blokum-worker' });
-const alerts = createAlertsFromEnv(process.env, { logger });
+const dbHandle = createDb(config.databaseUrl, { applicationName: 'blokum-worker', max: 4 });
+// Тревоги администратору — во ВКонтакте (решение владельца 23.11.2026), получатели — подключившие ВКонтакте администраторы.
+const alerts = createAlertsFromEnv(process.env, { logger, vkAlertPeers: () => adminAlertPeers(dbHandle.db) });
 const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
 redis.on('error', (e) => logger.warn({ err: e }, 'Redis недоступен'));
 
@@ -20,7 +22,6 @@ const heartbeat = startHeartbeat(redis, {
 await heartbeat.beat();
 const disks = startDiskWatch({ paths: config.diskPaths, alerts, logger, intervalMs: config.diskCheckIntervalMs });
 
-const dbHandle = createDb(config.databaseUrl, { applicationName: 'blokum-worker', max: 4 });
 
 const redisUrl = new URL(config.redisUrl);
 const redisConnection = {

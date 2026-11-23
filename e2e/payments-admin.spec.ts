@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { adminLogin, freshUser, loginAndOnboard } from './helpers/auth';
+import { paidOrder } from './helpers/plan';
 
 /** The administrator of this browser project for the payments page (scripts/e2e-api.sh). */
 const payAdminId = (info: { project: { name: string } }): string => (info.project.name.startsWith('mobile') ? '700000000034' : '700000000033');
@@ -73,6 +74,33 @@ test.describe('P7.7 · админка платежей', () => {
     await expect(page.getByTestId('user-plan')).toContainText('«Админ»');
     await page.getByTestId('grant-form').scrollIntoViewIfNeeded();
     await page.screenshot({ path: `e2e/__screenshots__/admin-user-grant-admin-${info.project.name}.png` });
+  });
+
+  test('AD-05 · возврат сделан вручную в кабинете Робокассы: администратор отмечает заказ, тариф человека закрывается', async ({ page, browser }, info) => {
+    const person = await browser.newContext({ baseURL: info.project.use.baseURL!, locale: 'ru-RU' });
+    const personPage = await person.newPage();
+    await loginAndOnboard(personPage, freshUser('Покупатель'));
+    const me = (await (await personPage.request.get('/api/v1/auth/me')).json()) as { id: string };
+    const orderId = await paidOrder(me.id);
+
+    await adminLogin(page, { id: info.project.name.startsWith('mobile') ? '700000000050' : '700000000049', name: 'Администратор возвратов' });
+    await page.goto('/admin/payments');
+    await page.getByTestId('orders-status').selectOption('PAID');
+    const actions = page.getByTestId(`order-actions-${orderId}`);
+    await actions.getByRole('button', { name: 'Вернуть деньги' }).click();
+    const manual = page.getByTestId(`refund-manual-${orderId}`);
+    await expect(manual).toBeDisabled();
+    await page.getByLabel(/Причина возврата/).fill('Вернул в кабинете Робокассы');
+    await manual.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `e2e/__screenshots__/admin-refund-manual-${info.project.name}.png` });
+    await manual.click();
+    await expect(page.getByRole('status')).toContainText('Заказ отмечен возвращённым');
+    await page.getByTestId('orders-status').selectOption('');
+    await expect(page.getByTestId(`refund-done-${orderId}`)).toContainText('Деньги возвращены');
+    // У человека тариф по этому заказу закрыт.
+    const plan = (await (await personPage.request.get('/api/v1/billing/me')).json()) as { plan?: { code?: string } };
+    expect(plan.plan?.code).not.toBe('AUTHOR');
+    await person.close();
   });
 
   test('AD-05 · обычный пользователь не видит админку платежей', async ({ page }) => {

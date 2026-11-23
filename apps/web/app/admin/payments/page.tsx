@@ -138,6 +138,7 @@ function OrderRow({ o, onDone }: { o: AdminOrder; onDone: () => void }) {
             <div data-testid={`refund-pending-${o.id}`} style={{ marginTop: 8 }}>
               <Badge color="#d97706">Возврат запрошен {dateTime(o.refundRequestedAt)}</Badge>
               <p style={{ ...css.muted, margin: '4px 0 0' }}>Ждём подтверждения платёжного сервиса — обычно несколько минут.</p>
+              <button type="button" style={{ ...css.btnLight, marginTop: 6 }} onClick={() => setOpen(open === 'refund' ? '' : 'refund')}>Вернул вручную</button>
             </div>
           ) : null}
           {o.status === 'REFUNDED' && o.refundedAt ? (
@@ -155,8 +156,14 @@ function OrderRow({ o, onDone }: { o: AdminOrder; onDone: () => void }) {
                 <Field label={`Причина возврата ${rubles(o.amountKop)} (от 3 знаков)`}>
                   <input style={{ ...css.input, minWidth: 280 }} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
                 </Field>
-                <button type="button" style={css.btnDanger} disabled={busy || reason.trim().length < 3} onClick={() => void run(() => api(`/admin/payments/orders/${o.id}/refund`, { method: 'POST', body: { reason } }), 'Возврат отправлен в платёжный сервис. Если он подтвердит сразу, заказ уже «Возвращён»; иначе станет таким после подтверждения.')}>
-                  Подтвердить возврат
+                {o.refundRequestedAt ? null : (
+                  <button type="button" style={css.btnDanger} disabled={busy || reason.trim().length < 3} onClick={() => void run(() => api(`/admin/payments/orders/${o.id}/refund`, { method: 'POST', body: { reason } }), 'Возврат отправлен в платёжный сервис. Если он подтвердит сразу, заказ уже «Возвращён»; иначе станет таким после подтверждения.')}>
+                    Подтвердить возврат
+                  </button>
+                )}
+                {/* AD-05 · решение владельца 23.11.2026: возврат сделан вручную в кабинете платёжного сервиса — заказ закрывается здесь. */}
+                <button type="button" style={css.btnLight} data-testid={`refund-manual-${o.id}`} disabled={busy || reason.trim().length < 3} onClick={() => void run(() => api(`/admin/payments/orders/${o.id}/refund-manual`, { method: 'POST', body: { reason } }), 'Заказ отмечен возвращённым, тариф или пропуск по нему закрыт.')}>
+                  Деньги уже вернул вручную
                 </button>
               </div>
             ) : (

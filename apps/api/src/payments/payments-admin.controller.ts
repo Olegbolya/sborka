@@ -39,6 +39,13 @@ export class PaymentsAdminController {
     return this.admin.refund(user.id, id, body?.reason, ip);
   }
 
+  /** AD-05 · деньги возвращены вручную в кабинете платёжного сервиса: заказ отмечается возвращённым, права закрываются. */
+  @Post('orders/:id/refund-manual')
+  @HttpCode(200)
+  refundByHand(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentUser() user: RequestUser, @Ip() ip: string) {
+    return this.admin.refundByHand(user.id, id, body?.reason, ip);
+  }
+
   @Post('orders/:id/recheck')
   @HttpCode(200)
   recheck(@Param('id') id: string, @CurrentUser() user: RequestUser, @Ip() ip: string) {

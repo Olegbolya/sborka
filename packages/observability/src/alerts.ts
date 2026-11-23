@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { maskString } from './mask.js';
 
 export type AlertSeverity = 'critical' | 'warning';
@@ -130,6 +131,46 @@ export class TelegramChannel implements AlertChannel {
   }
 }
 
+type FormFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+
+/**
+ * Решение владельца 23.11.2026 (вместо Telegram-бота): тревога приходит сообщением от сообщества Блоккера во ВКонтакте — только
+ * администраторам, которые подключили ВКонтакте в «Настройках» (получателей даёт `peers`, номер ВК в окружение не пишется).
+ * Ключ сообщества — тот же `VK_GROUP_TOKEN`, что у сообщений создателям (ADR-110). В тексте нет персональных данных.
+ */
+export class VkChannel implements AlertChannel {
+  readonly name = 'vk';
+  constructor(
+    private readonly token: string,
+    private readonly peers: () => Promise<string[]>,
+    private readonly fetchFn: FormFetch = fetch,
+  ) {}
+
+  async send(alert: Alert): Promise<void> {
+    const to = await this.peers();
+    if (to.length === 0) throw new Error('ВКонтакте: ни один администратор не подключил ВКонтакте в «Настройках»');
+    const failed: string[] = [];
+    for (const peer of to) {
+      const body = new URLSearchParams({
+        access_token: this.token,
+        v: '5.199',
+        peer_id: peer,
+        random_id: String(randomInt(1, 2 ** 31 - 1)),
+        message: formatText(alert).slice(0, 4000),
+        dont_parse_links: '1',
+      }).toString();
+      const res = await this.fetchFn('https://api.vk.com/method/messages.send', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+      if (!res.ok) {
+        failed.push(`ответ ${res.status}`);
+        continue;
+      }
+      const data = (await res.json()) as { error?: { error_code?: unknown } };
+      if (data.error) failed.push(`ошибка ${String(data.error.error_code)}`);
+    }
+    if (failed.length === to.length) throw new Error(`ВКонтакте не принял тревогу: ${failed.join(', ')}`);
+  }
+}
+
 export interface Mailer {
   send(message: { to: string; subject: string; text: string }): Promise<void>;
 }
@@ -147,12 +188,13 @@ export class EmailChannel implements AlertChannel {
   }
 }
 
-/** Builds alerts from environment: Telegram if both bot settings are set, e-mail if a mailer and address exist. */
+/** Builds alerts from environment: VK if the community key and the recipients are given, Telegram if both bot settings are set, e-mail if a mailer and address exist. */
 export function createAlertsFromEnv(
   env: NodeJS.ProcessEnv,
-  deps: { logger?: AlertsLogger; mailer?: Mailer; fetchFn?: FetchLike; now?: () => number } = {},
+  deps: { logger?: AlertsLogger; mailer?: Mailer; fetchFn?: FetchLike; vkFetch?: FormFetch; vkAlertPeers?: () => Promise<string[]>; now?: () => number } = {},
 ): Alerts {
   const channels: AlertChannel[] = [];
+  if (env.VK_GROUP_TOKEN?.trim() && deps.vkAlertPeers) channels.push(new VkChannel(env.VK_GROUP_TOKEN.trim(), deps.vkAlertPeers, deps.vkFetch));
   if (env.TELEGRAM_ALERT_BOT_TOKEN && env.TELEGRAM_ALERT_CHAT_ID) {
     channels.push(new TelegramChannel(env.TELEGRAM_ALERT_BOT_TOKEN, env.TELEGRAM_ALERT_CHAT_ID, deps.fetchFn));
   }

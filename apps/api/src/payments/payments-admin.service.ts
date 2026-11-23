@@ -156,6 +156,15 @@ export class PaymentsAdminService {
     return result;
   }
 
+  /** AD-05 · the money was returned by hand in the account of the provider (the owner's decision of 23.11.2026): the order is closed here. */
+  async refundByHand(actorId: string, orderId: string, reason: unknown, ip?: string): Promise<{ status: 'REFUNDED' }> {
+    const text = typeof reason === 'string' ? reason.trim() : '';
+    if (text.length < 3 || text.length > 300) throw fail(400, 'INVALID_INPUT', 'Напишите причину возврата — от 3 до 300 знаков.');
+    await this.payments.markRefundedByHand(orderId);
+    await this.audit.log({ actorId, action: 'ORDER_REFUNDED_BY_HAND', targetType: 'ORDER', targetId: orderId, ...(ip ? { ip } : {}), meta: { reason: text } });
+    return { status: 'REFUNDED' };
+  }
+
   /** A lost notice (AD-05): the provider is asked about the payment again; the order is settled by its answer. */
   async recheck(actorId: string, orderId: string, ip?: string): Promise<{ status: string }> {
     const result = await this.payments.recheck(orderId);

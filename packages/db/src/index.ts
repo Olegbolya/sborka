@@ -5,3 +5,4 @@ export * from './plans.js';
 export * from './addons.js';
 export * from './seed.js';
 export * as schema from './schema/index.js';
+export * from './alert-peers.js';

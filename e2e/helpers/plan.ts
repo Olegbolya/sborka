@@ -48,3 +48,31 @@ export async function setSubscriptions(userId: string, rows: Array<[string, numb
     await client.end();
   }
 }
+
+/**
+ * AD-05 · оплаченный через Робокассу заказ «Автор» на месяц и подписка по нему — напрямую в базе e2e (как после настоящей оплаты),
+ * чтобы проверить действия администратора с оплаченным заказом. Возвращает номер заказа.
+ */
+export async function paidOrder(userId: string): Promise<string> {
+  const requireFromDb = createRequire(path.resolve(process.cwd(), 'packages/db/package.json'));
+  const { Client } = requireFromDb('pg') as { Client: new (config: { connectionString: string }) => PgClient };
+  const client = new Client({ connectionString: process.env.DATABASE_URL ?? 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test' });
+  await client.connect();
+  try {
+    const order = await client.query(
+      // The receipt is marked issued, as Robokassa issues it itself: the filter «Только без чека» of other tests stays empty.
+      `INSERT INTO orders (id, user_id, kind, item, amount_kop, status, provider, provider_payment_id, paid_at, receipt)
+       VALUES (gen_random_uuid()::text, $1, 'SUBSCRIPTION', '{"kind":"SUBSCRIPTION","planCode":"AUTHOR","period":"MONTH"}'::jsonb, 19900, 'PAID', 'robokassa', $2, now(), jsonb_build_object('issuedAt', now()::text))
+       RETURNING id`,
+      [userId, String(Date.now())],
+    );
+    await client.query(
+      `INSERT INTO subscriptions (id, user_id, plan_code, period, status, current_period_start, current_period_end)
+       VALUES (gen_random_uuid()::text, $1, 'AUTHOR', 'MONTH', 'ACTIVE', now() - interval '1 hour', now() + interval '30 days')`,
+      [userId],
+    );
+    return order.rows[0]!.id as string;
+  } finally {
+    await client.end();
+  }
+}

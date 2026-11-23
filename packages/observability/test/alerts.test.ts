@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type Alert, type AlertChannel, Alerts, EmailChannel, TelegramChannel, createAlertsFromEnv } from '../src/index.js';
+import { type Alert, type AlertChannel, Alerts, EmailChannel, TelegramChannel, VkChannel, createAlertsFromEnv } from '../src/index.js';
 
 const collector = () => {
   const sent: Alert[] = [];
@@ -114,5 +114,41 @@ describe('каналы', () => {
     const none = createAlertsFromEnv({ TELEGRAM_ALERT_BOT_TOKEN: 't' }, { fetchFn });
     await none.raise('k', 'x');
     expect(fetchFn).toHaveBeenCalledOnce();
+  });
+
+  it('ВКонтакте: тревога уходит каждому администратору сообщением от сообщества, с ключом сообщества', async () => {
+    const vkFetch = vi.fn((_url: string, _init: { body: string }) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: 1 }) }));
+    const ch = new VkChannel('KLYUCH', () => Promise.resolve(['111', '222']), vkFetch);
+    await ch.send({ key: 'k', title: 'Диск заполнен', severity: 'critical', at: new Date(0), occurrences: 1 });
+    expect(vkFetch).toHaveBeenCalledTimes(2);
+    const [url, init] = vkFetch.mock.calls[0]!;
+    expect(url).toBe('https://api.vk.com/method/messages.send');
+    const body = new URLSearchParams(init.body);
+    expect(body.get('access_token')).toBe('KLYUCH');
+    expect(body.get('peer_id')).toBe('111');
+    expect(body.get('message')).toContain('🔴 Блоккер: Диск заполнен');
+    expect(new URLSearchParams(vkFetch.mock.calls[1]![1].body).get('peer_id')).toBe('222');
+  });
+
+  it('ВКонтакте: нет подключивших ВКонтакте администраторов или ВК отказал всем — исключение (его ловит Alerts и пишет в журнал)', async () => {
+    await expect(new VkChannel('K', () => Promise.resolve([])).send({ key: 'k', title: 'x', severity: 'warning', at: new Date(), occurrences: 1 })).rejects.toThrow('ни один администратор');
+    const refused = new VkChannel('K', () => Promise.resolve(['1', '2']), (() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ error: { error_code: 901 } }) })));
+    await expect(refused.send({ key: 'k', title: 'x', severity: 'warning', at: new Date(), occurrences: 1 })).rejects.toThrow('ошибка 901');
+    const down = new VkChannel('K', () => Promise.resolve(['1']), (() => Promise.resolve({ ok: false, status: 502, json: () => Promise.resolve({}) })));
+    await expect(down.send({ key: 'k', title: 'x', severity: 'warning', at: new Date(), occurrences: 1 })).rejects.toThrow('ответ 502');
+    // Один из двух получил — тревога доставлена.
+    let n = 0;
+    const half = new VkChannel('K', () => Promise.resolve(['1', '2']), (() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(n++ === 0 ? { error: { error_code: 901 } } : { response: 1 }) })));
+    await expect(half.send({ key: 'k', title: 'x', severity: 'warning', at: new Date(), occurrences: 1 })).resolves.toBeUndefined();
+  });
+
+  it('ВКонтакте из окружения: только при ключе сообщества и списке получателей', async () => {
+    const vkFetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: 1 }) }));
+    const peers = vi.fn(() => Promise.resolve(['7']));
+    await createAlertsFromEnv({ VK_GROUP_TOKEN: 'k' }, { vkAlertPeers: peers, vkFetch }).raise('k', 'x');
+    expect(vkFetch).toHaveBeenCalledOnce();
+    await createAlertsFromEnv({ VK_GROUP_TOKEN: ' ' }, { vkAlertPeers: peers, vkFetch }).raise('k2', 'x');
+    await createAlertsFromEnv({ VK_GROUP_TOKEN: 'k' }, { vkFetch }).raise('k3', 'x');
+    expect(vkFetch).toHaveBeenCalledOnce();
   });
 });

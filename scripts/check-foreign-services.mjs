@@ -5,7 +5,10 @@ import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { join, relative, extname, basename } from 'node:path';
 import { ROOT } from './lib/plan.mjs';
 
-const SCAN_DIRS = ['apps', 'packages', 'infra'];
+// М-9 ревью P11.2 (разрешение владельца 23.11.2026): ещё e2e и scripts — тесты и скрипты не должны тянуть иностранные CDN и сервисы.
+const SCAN_DIRS = ['apps', 'packages', 'infra', 'e2e', 'scripts'];
+/** This file lists the domains it looks for. */
+const SELF = 'scripts/check-foreign-services.mjs';
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.next', 'coverage', 'build', '.turbo']);
 const EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css', '.html', '.conf', '.sh', '.yml', '.yaml', '.env', '.example']);
 
@@ -15,6 +18,9 @@ const DOMAINS = [
   'workers.dev', 'cloudflare.com', 'cloudflareinsights.com', 'unpkg.com', 'cdn.jsdelivr.net',
   'resend.com', 'sendgrid', 'mailchimp', 'mailgun', 'stripe.com', 'sentry.io', 'vercel-insights', 'vercel.live',
   'amazonaws.com', 'cloudfront.net', 'firebaseio.com', 'segment.io', 'mixpanel.com', 'hotjar.com', 'intercom.io',
+  // М-9: CDN и встраиваемые сервисы, которые получают адрес и браузер участника.
+  'jsdelivr.net', 'fonts.bunny.net', 'youtube.com', 'youtu.be', 'youtube-nocookie.com', 'vimeo.com', 'connect.facebook.net',
+  'platform.twitter.com', 'tiktok.com', 'hcaptcha.com', 'typekit.net', 'fontawesome.com', 'polyfill.io',
 ];
 const IMPORTS = ['next/font/google', 'next-auth/providers/google', 'next-auth/providers/apple', '@react-oauth/google'];
 const PACKAGES = [/^resend$/, /^@sendgrid\//, /^@mailchimp\//, /^mailgun/, /^stripe$/, /^@stripe\//, /^@sentry\//, /^@vercel\/(analytics|speed-insights)$/, /^firebase/, /^@google-cloud\//, /^@react-oauth\/google$/, /^react-google-recaptcha/];
@@ -37,6 +43,7 @@ if (existsSync(join(ROOT, 'package.json'))) files.push(join(ROOT, 'package.json'
 const problems = [];
 for (const full of files) {
   const rel = relative(ROOT, full).split('\\').join('/');
+  if (rel === SELF) continue;
   const text = readFileSync(full, 'utf8');
   if (basename(full) === 'package.json') {
     const pkg = JSON.parse(text);

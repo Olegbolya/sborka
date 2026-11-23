@@ -655,3 +655,4 @@
 | PL-24 | P11.5 | `apps/api/src/play/play-sessions.service.ts#complete` | `apps/api/test/choice-limits.test.ts` |
 | PL-25 | P11.5 | `packages/renderer/src/components/BlockView.tsx` | `packages/renderer/test/components.test.tsx`; `e2e/choice-limits.spec.ts` |
 | A-01 | P11.5 | `apps/api/src/auth/otp.service.ts`; `apps/api/src/auth/otp.controller.ts` | `apps/api/test/otp.test.ts`; `apps/api/test/otp.units.test.ts`; `apps/api/test/admin.test.ts` |
+| AD-05 | P11.3 | `apps/api/src/payments/payments.service.ts#markRefundedByHand`; `apps/api/src/payments/payments-admin.service.ts#refundByHand`; `apps/web/app/admin/payments/page.tsx` | `apps/api/test/robokassa.test.ts`; `e2e/payments-admin.spec.ts` |

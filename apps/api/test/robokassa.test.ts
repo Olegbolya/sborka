@@ -167,4 +167,27 @@ describe('P7.3 · Robokassa: запасной провайдер платеже�
     const audit = await db.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, o.id));
     expect(audit.some((a) => a.action === 'ORDER_RECHECKED')).toBe(true);
   });
+
+  it('AD-05 · Робокасса не делает возврат по запросу (ошибка 8401): деньги возвращены вручную — администратор отмечает заказ, тариф закрывается', async () => {
+    const { o, userId } = await buy();
+    const admin = await login();
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.userId));
+    // Оплата пришла: заказ оплачен, подписка действует.
+    rk.ops.set(o.providerPaymentId!, { code: 100, outSum: (o.amountKop / 100).toFixed(2), order: o.id });
+    await request(t.http()).post(`/${API_PREFIX}/admin/payments/orders/${o.id}/recheck`).set('Cookie', admin.cookie).set('X-Blokum-CSRF', '1').expect(200);
+    const manual = (cookie: string, reason: string) => request(t.http()).post(`/${API_PREFIX}/admin/payments/orders/${o.id}/refund-manual`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ reason });
+    const someone = await login();
+    await manual(someone.cookie, 'Чужой возврат').expect(403);
+    expect((await manual(admin.cookie, 'да').expect(400)).body.error.code).toBe('INVALID_INPUT');
+    expect((await manual(admin.cookie, 'Вернул в кабинете Робокассы').expect(200)).body).toEqual({ status: 'REFUNDED' });
+    const [order] = await db.db.select().from(schema.orders).where(eq(schema.orders.id, o.id));
+    expect(order!.status).toBe('REFUNDED');
+    expect(order!.refundedAt).not.toBeNull();
+    const [sub] = await db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId));
+    expect(sub!.currentPeriodEnd.getTime()).toBeLessThanOrEqual(Date.now());
+    const audit = await db.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, o.id));
+    expect(audit.find((a) => a.action === 'ORDER_REFUNDED_BY_HAND')?.meta).toMatchObject({ reason: 'Вернул в кабинете Робокассы' });
+    // Второй раз — понятный отказ, права не трогаются повторно.
+    expect((await manual(admin.cookie, 'Ещё раз').expect(409)).body.error.code).toBe('REFUND_IMPOSSIBLE');
+  });
 });

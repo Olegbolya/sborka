@@ -1,4 +1,4 @@
-import { checkDatabase, createDb } from '@blokum/db';
+import { adminAlertPeers, checkDatabase, createDb } from '@blokum/db';
 import { createAlertsFromEnv, createLogger, diskUsagePercent } from '@blokum/observability';
 import { Redis } from 'ioredis';
 import { createApp } from './app.js';
@@ -12,8 +12,9 @@ import { loadApiConfig } from './config.js';
 
 const config = loadApiConfig();
 const logger = createLogger({ service: 'blokum-api', version: config.version });
-const alerts = createAlertsFromEnv(process.env, { logger });
 const db = createDb(config.databaseUrl, { applicationName: 'blokum-api' });
+// Тревоги администратору — во ВКонтакте (решение владельца 23.11.2026), получатели — подключившие ВКонтакте администраторы.
+const alerts = createAlertsFromEnv(process.env, { logger, vkAlertPeers: () => adminAlertPeers(db.db) });
 const redis = new Redis(config.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 2, enableOfflineQueue: false });
 redis.on('error', (e) => logger.warn({ err: e }, 'Redis недоступен'));
 await redis.connect().catch((e: unknown) => logger.error({ err: e }, 'Не удалось подключиться к Redis'));
