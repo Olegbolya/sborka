@@ -57,6 +57,10 @@ git --git-dir="$REPO_DIR" archive "$SHA" infra | tar -x -C "$APP_ROOT/setup"
 ok "Скрипты подготовки сервера: $APP_ROOT/setup/infra"
 
 [ -f "$ENV_FILE" ] || fail "Сервер ещё не подготовлен (нет $ENV_FILE). Владельцу: ssh на сервер и sudo bash $APP_ROOT/setup/infra/server-setup.sh" 3
+# Review P11.7-3, В-3 · the settings as they were before this deploy: if new secrets keep the API from starting, they are put back.
+ENV_BEFORE="$APP_ROOT/shared/.env.prod.before-deploy"
+[ -f "$ENV_FILE" ] && install -m 600 "$ENV_FILE" "$ENV_BEFORE"
+
 # Secrets added after the server was prepared are generated once into the existing file (never printed).
 ensure_secret() {
   grep -qE "^$1=[0-9a-fA-F]{64}$" "$ENV_FILE" && return 0
@@ -249,12 +253,29 @@ fi
 rollback() {
   local reason="$1"
   echo "✗ $reason" >&2
+  # The settings changed in this deploy are put back first: a wrong new secret must not keep the site down (review P11.7-3, В-3).
+  local env_restored=0
+  if [ -f "$ENV_BEFORE" ] && ! cmp -s "$ENV_BEFORE" "$ENV_FILE"; then
+    install -m 600 "$ENV_BEFORE" "$ENV_FILE"
+    env_restored=1
+    echo "  → .env.prod возвращён к виду до этого деплоя (новые секреты не подошли)" >&2
+  fi
   if [ -n "$PREV" ] && [ -d "$PREV" ] && [ "$PREV" != "$(readlink "$CURRENT")" ]; then
     ln -sfn "$PREV" "$APP_ROOT/current.next"
     mv -T "$APP_ROOT/current.next" "$CURRENT"
     for app in "${APPS[@]}"; do reload_app "$app"; check_app "$app" || echo "  ! после отката $app не ответил" >&2; done
     pm2 save >/dev/null 2>&1 || true
     fail "Откат выполнен: снова запущена $(basename "$PREV")"
+  fi
+  # The same release was only restarted (REDEPLOY_ONLY): there is nothing older to go back to, but the processes are never stopped —
+  # with the old settings they start again; without a change of settings PM2 keeps restarting them.
+  if [ -n "$PREV" ] && [ -d "$PREV" ]; then
+    if [ "$env_restored" = 1 ]; then
+      for app in "${APPS[@]}"; do reload_app "$app"; check_app "$app" || echo "  ! с прежними настройками $app не ответил" >&2; done
+      pm2 save >/dev/null 2>&1 || true
+      fail "Новые настройки не запустили Блоккер — возвращены прежние, процессы перезапущены на них. Проверьте новые секреты в GitHub."
+    fi
+    fail "Перезапуск $(basename "$PREV") не прошёл проверку здоровья; процессы не остановлены — смотрите «Диагностику сервера»"
   fi
   for app in "${APPS[@]}"; do pm2 delete "$app" >/dev/null 2>&1 || true; done
   fail "Первый деплой не запустился, процессы Блоккера остановлены (BST не затронут)"
