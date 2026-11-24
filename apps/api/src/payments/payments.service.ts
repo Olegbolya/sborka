@@ -72,10 +72,13 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     @Optional() @Inject(ALERTS) private readonly alerts?: Alerts,
   ) {}
 
-  /** Abandoned payments are closed once an hour while the API runs (not under tests — they call `expireAbandoned` themselves). */
+  /** Once an hour while the API runs: abandoned payments are closed, asked refunds are looked at (not under tests — they call the methods themselves). */
   onModuleInit(): void {
     if (process.env.NODE_ENV !== 'production') return;
-    this.timer = setInterval(() => void this.expireAbandoned().catch(() => undefined), 3_600_000);
+    this.timer = setInterval(() => {
+      void this.expireAbandoned().catch(() => undefined);
+      void this.checkRefunds().catch(() => undefined);
+    }, 3_600_000);
     this.timer.unref();
   }
 
@@ -87,6 +90,41 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    * Review P11.7-1, К-1 · an order nobody paid for a day is canceled and its promo code use goes back: Robokassa does not report an
    * abandoned payment, so without this a code «на 100 человек» runs out on people who never paid. A payment link lives less than a day.
    */
+  private async refundRequested(orderId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: schema.auditLog.id })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.action, 'ORDER_REFUND_REQUESTED'), eq(schema.auditLog.targetType, 'ORDER'), eq(schema.auditLog.targetId, orderId)))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  /**
+   * Review P11.7-1, В-1 · paid orders whose refund was asked for through the provider are looked at once an hour: Robokassa never
+   * reports a refund, its state of the payment does (60 — returned). Returns how many orders were closed as refunded.
+   */
+  async checkRefunds(): Promise<number> {
+    const asked = await this.db
+      .select({ id: schema.orders.id, provider: schema.orders.provider, providerPaymentId: schema.orders.providerPaymentId })
+      .from(schema.orders)
+      .innerJoin(schema.auditLog, and(eq(schema.auditLog.targetId, schema.orders.id), eq(schema.auditLog.targetType, 'ORDER'), eq(schema.auditLog.action, 'ORDER_REFUND_REQUESTED')))
+      .where(eq(schema.orders.status, 'PAID'))
+      .limit(200);
+    let closed = 0;
+    for (const o of asked) {
+      const provider = this.providerNamed(o.provider);
+      if (!provider || !o.providerPaymentId) continue;
+      try {
+        await this.settle(provider, o.providerPaymentId, false);
+        const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, o.id));
+        if (after?.status === 'REFUNDED') closed++;
+      } catch {
+        // The provider is not reachable now: the next hour asks again.
+      }
+    }
+    return closed;
+  }
+
   async expireAbandoned(now = new Date()): Promise<number> {
     const stale = await this.db
       .update(schema.orders)
@@ -305,7 +343,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
 
     if (isRefund) return this.markRefunded(order.id);
     if (payment.status === 'succeeded') return this.markPaid(order.id);
-    if (payment.status === 'canceled') {
+    // Review P11.7-1, В-1 · Robokassa sends no notice about a refund: the state of the payment says it, and the order closes here.
+    if (payment.status === 'refunded' && order.status === 'PAID') return this.markRefunded(order.id);
+    if (payment.status === 'canceled' || payment.status === 'refunded') {
       const canceled = await this.db.update(schema.orders).set({ status: 'CANCELED' }).where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, 'PENDING'))).returning({ id: schema.orders.id });
       // The use of a promo code goes back when the payment is canceled.
       if (canceled.length > 0) await this.promos.release({ orderId: order.id });
@@ -450,6 +490,15 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
    */
   async recheck(orderId: string): Promise<{ status: string }> {
     const [order] = await this.db.select().from(schema.orders).where(eq(schema.orders.id, orderId));
+    // A paid order whose refund was asked for is checked too: whether the money went back (review P11.7-1, В-1).
+    if (order?.status === 'PAID' && order.providerPaymentId && (await this.refundRequested(order.id))) {
+      const provider = this.providerNamed(order.provider);
+      if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);
+      await this.settle(provider, order.providerPaymentId, false);
+      const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
+      if (after!.status !== 'REFUNDED') throw fail(409, 'REFUND_PENDING', 'Платёжный сервис ещё не подтвердил возврат — проверьте позже.');
+      return { status: after!.status };
+    }
     if (!order || order.status !== 'PENDING' || !order.providerPaymentId) throw fail(409, 'RECHECK_IMPOSSIBLE', 'Проверить у платёжного сервиса можно только заказ, который ждёт оплаты.');
     const provider = this.providerNamed(order.provider);
     if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);

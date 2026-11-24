@@ -8,6 +8,7 @@ import type { OtpSender } from '../src/auth/otp-sender.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import { RobokassaProvider } from '../src/payments/robokassa.provider.js';
 import { OPTS, fakeRobokassa, md5 } from './fake-payments.js';
+import { PaymentsService } from '../src/payments/payments.service.js';
 import { createTestDb, startTestApp, type TestApp, type TestDb } from './helpers.js';
 
 describe('P7.3 · Robokassa: запасной провайдер платежей', () => {
@@ -124,7 +125,9 @@ describe('P7.3 · Robokassa: запасной провайдер платеже�
     rk.ops.set('777', { code: 100, outSum: '10.50', order: 'ord-1' });
     expect(await provider.getPayment('777')).toEqual({ id: '777', status: 'succeeded', amountKop: 1050, orderId: 'ord-1' });
     rk.ops.set('778', { code: 60, outSum: '10.50', order: 'ord-1' });
-    expect((await provider.getPayment('778'))!.status).toBe('canceled');
+    expect((await provider.getPayment('778'))!.status).toBe('refunded');
+    rk.ops.set('776', { code: 10, outSum: '10.50', order: 'ord-1' });
+    expect((await provider.getPayment('776'))!.status).toBe('canceled');
     rk.ops.set('779', { code: 50, outSum: '10.50', order: 'ord-1' });
     expect((await provider.getPayment('779'))!.status).toBe('pending');
     expect(await provider.getPayment('123456')).toBeNull();
@@ -166,6 +169,34 @@ describe('P7.3 · Robokassa: запасной провайдер платеже�
     expect((await recheck(admin.cookie).expect(409)).body.error.code).toBe('RECHECK_IMPOSSIBLE');
     const audit = await db.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, o.id));
     expect(audit.some((a) => a.action === 'ORDER_RECHECKED')).toBe(true);
+  });
+
+  it('AD-05 · возврат через Робокассу: уведомления о возврате нет, заказ закрывается по состоянию платежа — по кнопке и раз в час (ревью P11.7-1, В-1)', async () => {
+    const admin = await login();
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.userId));
+    const paidOrder = async () => {
+      const { o, userId } = await buy();
+      rk.ops.set(o.providerPaymentId!, { code: 100, outSum: (o.amountKop / 100).toFixed(2), order: o.id });
+      await request(t.http()).post(`/${API_PREFIX}/admin/payments/orders/${o.id}/recheck`).set('Cookie', admin.cookie).set('X-Blokum-CSRF', '1').expect(200);
+      expect((await request(t.http()).post(`/${API_PREFIX}/admin/payments/orders/${o.id}/refund`).set('Cookie', admin.cookie).set('X-Blokum-CSRF', '1').send({ reason: 'Попросил вернуть деньги' }).expect(201)).body).toMatchObject({ status: 'processing' });
+      return { o, userId };
+    };
+    const statusOf = async (id: string) => (await db.db.select().from(schema.orders).where(eq(schema.orders.id, id)))[0]!.status;
+
+    // По кнопке «Проверить»: пока Робокасса не вернула — понятный ответ, вернула — заказ «Возвращён», подписка закрыта.
+    const a = await paidOrder();
+    const recheck = () => request(t.http()).post(`/${API_PREFIX}/admin/payments/orders/${a.o.id}/recheck`).set('Cookie', admin.cookie).set('X-Blokum-CSRF', '1');
+    expect((await recheck().expect(409)).body.error.code).toBe('REFUND_PENDING');
+    rk.ops.set(a.o.providerPaymentId!, { code: 60, outSum: (a.o.amountKop / 100).toFixed(2), order: a.o.id });
+    expect((await recheck().expect(200)).body).toEqual({ status: 'REFUNDED' });
+    const [sub] = await db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, a.userId));
+    expect(sub!.currentPeriodEnd.getTime()).toBeLessThanOrEqual(Date.now());
+
+    // Раз в час: заказы с запрошенным возвратом перечитываются сами.
+    const b = await paidOrder();
+    rk.ops.set(b.o.providerPaymentId!, { code: 60, outSum: (b.o.amountKop / 100).toFixed(2), order: b.o.id });
+    expect(await t.app.get(PaymentsService).checkRefunds()).toBeGreaterThanOrEqual(1);
+    expect(await statusOf(b.o.id)).toBe('REFUNDED');
   });
 
   it('AD-05 · Робокасса не делает возврат по запросу (ошибка 8401): деньги возвращены вручную — администратор отмечает заказ, тариф закрывается', async () => {

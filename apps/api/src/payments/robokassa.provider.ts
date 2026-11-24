@@ -133,8 +133,8 @@ export class RobokassaProvider implements PaymentProvider {
   async getPayment(providerPaymentId: string): Promise<ProviderPayment | null> {
     const s = await this.opState(providerPaymentId);
     if (!s || s.outSum === null) return null;
-    // 100 — платёж завершён; 5 и 50 — ещё в пути; 10 и 60 — деньги не получены или возвращены.
-    const status = s.stateCode === 100 ? 'succeeded' : s.stateCode === 10 || s.stateCode === 60 ? 'canceled' : s.stateCode === 5 || s.stateCode === 50 ? 'pending' : 'other';
+    // 100 — платёж завершён; 5 и 50 — ещё в пути; 10 — деньги не получены; 60 — деньги возвращены (ревью P11.7-1, В-1).
+    const status = s.stateCode === 100 ? 'succeeded' : s.stateCode === 60 ? 'refunded' : s.stateCode === 10 ? 'canceled' : s.stateCode === 5 || s.stateCode === 50 ? 'pending' : 'other';
     return { id: providerPaymentId, status, amountKop: kopecks(s.outSum), orderId: s.orderId };
   }
 

@@ -16,7 +16,8 @@ export interface CreatedPayment {
 /** Платёж так, как его видит провайдер (источник истины: вебхуку верить нельзя, платёж перечитывается). */
 export interface ProviderPayment {
   id: string;
-  status: 'pending' | 'succeeded' | 'canceled' | 'other';
+  /** `refunded` — the money went back (Robokassa reports it only in the state of the payment, never with a notice). */
+  status: 'pending' | 'succeeded' | 'canceled' | 'refunded' | 'other';
   amountKop: number;
   /** Номер нашего заказа, переданный при создании платежа. */
   orderId: string | null;

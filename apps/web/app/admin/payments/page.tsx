@@ -140,7 +140,13 @@ function OrderRow({ o, onDone }: { o: AdminOrder; onDone: (message: string) => v
             <div data-testid={`refund-pending-${o.id}`} style={{ marginTop: 8 }}>
               <Badge color="#d97706">Возврат запрошен {dateTime(o.refundRequestedAt)}</Badge>
               <p style={{ ...css.muted, margin: '4px 0 0' }}>Ждём подтверждения платёжного сервиса — обычно несколько минут.</p>
-              <button type="button" style={{ ...css.btnLight, marginTop: 6 }} onClick={() => setOpen(open === 'refund' ? '' : 'refund')}>Вернул вручную</button>
+              <div style={{ ...css.row, marginTop: 6 }}>
+                {/* Review P11.7-1, В-1: Robokassa sends no notice about a refund — its state of the payment is asked (also once an hour by itself). */}
+                <button type="button" style={css.btnLight} disabled={busy} onClick={() => void run(() => api(`/admin/payments/orders/${o.id}/recheck`, { method: 'POST' }), 'Платёжный сервис подтвердил возврат: заказ возвращён, тариф или пропуск по нему закрыт.')} data-testid={`refund-check-${o.id}`}>
+                  Проверить возврат
+                </button>
+                <button type="button" style={css.btnLight} onClick={() => setOpen(open === 'refund' ? '' : 'refund')}>Вернул вручную</button>
+              </div>
             </div>
           ) : null}
           {o.status === 'REFUNDED' && o.refundedAt ? (
