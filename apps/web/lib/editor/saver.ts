@@ -203,9 +203,33 @@ export class Saver {
     if (!this.dirty || !this.latest || this.view.status === 'conflict') return;
     const doc = this.latest;
     void this.deps.queue.put(this.projectId, { document: doc, baseRevision: this.view.revision }).catch(() => undefined);
-    if (this.deps.online() && JSON.stringify(doc).length < KEEPALIVE_LIMIT_BYTES) {
-      void this.deps.send(this.projectId, doc, this.overwrite ? '*' : String(this.view.revision), true).catch(() => undefined);
+    // Review P11.7-2, В-1 · the request that outlives the page is a save like any other: one at a time, its answer (the new revision) is
+    // taken, and the autosave timer does not send the same revision a second later (that was answered 409 — a false «changed elsewhere»).
+    if (this.inFlight) return; // the save on its way carries the changes; what is newer goes after it
+    if (!this.deps.online() || JSON.stringify(doc).length >= KEEPALIVE_LIMIT_BYTES) return;
+    if (this.timer !== null) {
+      this.deps.clearTimer(this.timer);
+      this.timer = null;
     }
+    const ifMatch = this.overwrite ? '*' : String(this.view.revision);
+    const sent = this.deps.send(this.projectId, doc, ifMatch, true).then(
+      async (revision) => {
+        this.overwrite = false;
+        if (this.latest === doc) {
+          this.dirty = false;
+          await this.deps.queue.remove(this.projectId).catch(() => undefined);
+          this.set('saved', STATUS_TEXT.saved, revision);
+        } else {
+          this.set('saving', STATUS_TEXT.saving, revision);
+          this.arm(AUTOSAVE_DELAY_MS);
+        }
+      },
+      (e: unknown) => this.failed(e, doc),
+    );
+    const tracked: Promise<void> = sent.finally(() => {
+      if (this.inFlight === tracked) this.inFlight = null;
+    });
+    this.inFlight = tracked;
   }
 
   /** E-18 «Перезаписать»: the next save replaces whatever the server has. */

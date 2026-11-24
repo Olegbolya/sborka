@@ -216,6 +216,41 @@ describe('E-17 · автосохранение', () => {
     expect(s.sent).toHaveLength(0);
   });
 
+  it('E-17 · E-18 · вкладку скрыли сразу после правки и вернулись: «Сохранено», ложного конфликта нет (ревью P11.7-2, В-1)', async () => {
+    // Сервер как настоящий: устаревшая версия — 409.
+    let server = 5;
+    const sent: string[] = [];
+    const timers: Array<{ fn: () => void; live: boolean }> = [];
+    const saver = new Saver(
+      'p1',
+      {
+        send: (_id, _d, ifMatch) => {
+          sent.push(ifMatch);
+          if (ifMatch !== '*' && Number(ifMatch) !== server) return Promise.reject(new SaveError({ kind: 'conflict', currentRevision: server }));
+          return Promise.resolve(++server);
+        },
+        queue: { put: () => Promise.resolve(), get: () => Promise.resolve(null), remove: () => Promise.resolve() },
+        online: () => true,
+        setTimer: (fn) => timers.push({ fn, live: true }) - 1,
+        clearTimer: (h) => void (timers[h as number]!.live = false),
+        onAuthLost: () => undefined,
+      },
+      5,
+    );
+    saver.changed(doc('Правка'));
+    saver.leaving();
+    // Таймер автосохранения не должен отправить ту же версию второй раз.
+    for (const t of timers.filter((x) => x.live)) t.fn();
+    await vi.waitFor(() => expect(saver.state.status).toBe('saved'));
+    expect(sent).toEqual(['5']);
+    expect(saver.state.revision).toBe(6);
+    // Следующая правка уходит на новой версии.
+    saver.changed(doc('Ещё правка'));
+    for (const t of timers.filter((x) => x.live)) t.fn();
+    await vi.waitFor(() => expect(sent).toEqual(['5', '6']));
+    await vi.waitFor(() => expect(saver.state.status).toBe('saved'));
+  });
+
   it('E-17 · dispose гасит таймер и подписки', () => {
     const seen = vi.fn();
     s.saver.subscribe(seen);
