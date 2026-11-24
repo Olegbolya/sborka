@@ -67,7 +67,8 @@ test.describe('A-03, A-04, A-05, D-10 · Аккаунт работает чер�
     await loginAndOnboard(page, freshUser('Нина'));
     // Новая редакция соглашения: сервер снова считает документы непринятыми.
     await page.route('**/api/v1/auth/onboarding', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { completed: false, pending: [] } }) : route.continue()));
-    await page.goto('/cabinet/projects');
+    // Шлюз уводит со страницы, пока она ещё грузится: навигация кабинета прерывается — это и есть ожидаемое.
+    await page.goto('/cabinet/projects', { waitUntil: 'commit' });
     await page.waitForURL(/\/onboarding/);
   });
 

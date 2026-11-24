@@ -65,6 +65,12 @@ export async function acceptDocuments(page: Page): Promise<void> {
   if (st.completed) return;
   const res = await page.request.post('/api/v1/auth/onboarding/consent', { data: { documentIds: st.pending.map((d) => d.id), ageConfirmed: true }, headers: { origin } });
   if (!res.ok()) throw new Error(`Документы не приняты: ${res.status()}`);
+  // The onboarding page, still open, sees «всё принято» and goes to the cabinet by itself: that navigation ends here, so the next
+  // page.goto of the test is not cut off by it.
+  if (page.url().includes('/onboarding')) {
+    await page.goto('/cabinet/projects');
+    await page.waitForURL(/\/cabinet\/projects/);
+  }
 }
 
 /** The numbers of the e2e administrators of this browser project: A, B and C (scripts/e2e-api.sh). */
