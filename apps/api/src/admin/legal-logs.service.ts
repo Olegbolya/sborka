@@ -304,6 +304,8 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
         .update(schema.projects)
         .set({ status: 'CLOSED', deletedAt: now })
         .where(and(eq(schema.projects.ownerId, userId), isNull(schema.projects.deletedAt), inArray(schema.projects.status, ['PUBLISHED', 'DRAFT'])));
+      // Review P11.7-1, В-3: the deletion asked for by a request ends every session of the account at once.
+      await tx.update(schema.sessions).set({ revokedAt: now }).where(and(eq(schema.sessions.userId, userId), isNull(schema.sessions.revokedAt)));
     });
     await this.audit.log({ actorId: actor.id, action: 'DATA_REQUEST_DELETE', targetType: 'DATA_REQUEST', targetId: id, ...(ip ? { ip } : {}), meta: { userId } });
   }

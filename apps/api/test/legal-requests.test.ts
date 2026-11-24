@@ -195,7 +195,10 @@ describe('P8.4, P8.5 · заявления правообладателей и �
     const heldReq = await make('+7 999 000-00-01');
     expect((await call(admin.cookie, 'post', `/admin/data-requests/${heldReq}/delete`, { userId: held!.id }).expect(409)).body.error.code).toBe('LEGAL_HOLD');
 
+    await db.db.insert(schema.sessions).values({ userId: user!.id, tokenHash: `t${Date.now()}`, expiresAt: new Date(Date.now() + 86_400_000) });
     await call(admin.cookie, 'post', `/admin/data-requests/${byMail}/delete`, { userId: user!.id }).expect(204);
+    // Ревью P11.7-1, В-3: удаление по заявлению завершает все сеансы человека.
+    expect((await db.db.select().from(schema.sessions).where(eq(schema.sessions.userId, user!.id))).every((x) => x.revokedAt !== null)).toBe(true);
     const [gone] = await db.db.select().from(schema.users).where(eq(schema.users.id, user!.id));
     expect(gone).toMatchObject({ status: 'DELETED' });
     expect(gone!.deletedAt).not.toBeNull();

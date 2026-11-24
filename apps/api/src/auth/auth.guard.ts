@@ -1,4 +1,4 @@
-import { type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, type CanActivate, type ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import type { RequestUser } from './session.service.js';
@@ -23,6 +23,12 @@ export class AuthGuard implements CanActivate {
 
     const session = await this.sessions.validate(token);
     if (!session) throw new UnauthorizedException('Сессия недействительна или истекла');
+
+    // Review P11.7-1, В-3 · a deleted account (30 days to change one's mind) only looks at itself, restores itself, downloads its data
+    // and signs out: everything under /auth. Making, publishing, paying and the admin are closed.
+    if (session.user.status === 'DELETED' && ![1, 2, 3].includes(req.path.split('/').indexOf('auth'))) {
+      throw new ForbiddenException({ error: { code: 'ACCOUNT_DELETED', message: 'Аккаунт удалён. Восстановите его в разделе «Аккаунт», чтобы продолжить работу.' } });
+    }
 
     req.user = session.user;
     req.sessionId = session.id;

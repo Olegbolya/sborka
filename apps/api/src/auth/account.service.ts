@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, or, notInArray } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { DB, EMAIL_SENDER } from '../tokens.js';
 import { type ApiConfig } from '../config.js';
@@ -327,7 +327,8 @@ export class AccountService {
       await tx
         .update(schema.projects)
         .set({ status: 'DRAFT', deletedAt: null })
-        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED')));
+        // Review P11.7-1, В-3: what the moderators took down stays taken down; only what the deletion closed comes back.
+        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED'), notInArray(schema.projects.moderationStatus, ['FLAGGED', 'BLOCKED'])));
     });
   }
 
