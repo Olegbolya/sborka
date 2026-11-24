@@ -190,6 +190,17 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(res.body.error?.message).toMatch(/[а-яё]/i);
   });
 
+  it('TH-04 · TS-26 · не больше 20 загрузок шрифтов в час на человека — перекодирование тяжёлое (ревью P11.7-2, В-2)', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    await grantPlan(db.db, 'AUTHOR');
+    const send = () => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').field('license', 'OFL').attach('file', BROKEN_TTF, { filename: 'broken.ttf', contentType: 'application/octet-stream' });
+    for (let i = 0; i < 20; i++) expect((await send()).status).toBe(400);
+    const limited = await send();
+    expect(limited.status).toBe(429);
+    expect(limited.body.error.code).toBe('TOO_MANY_FONTS');
+  });
+
   it('TH-04 · POST /fonts — принимает шрифт и возвращает hasCyrillic', async () => {
     if (skipNoFont()) return;
     const cookie = await loginViaOtp();

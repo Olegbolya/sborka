@@ -11,7 +11,11 @@ import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { checkStorageQuota, QuotaError } from '../media/entitlements.js';
 import { LocalStorageService } from '../media/storage.js';
-import { type FontLicense, processFont } from './font-processor.js';
+import { type FontLicense, type FontProcessResult } from './font-processor.js';
+import { processFontOffThread } from './font-thread.js';
+
+/** Review P11.7-2, В-2 · how many fonts one person may upload in an hour. */
+const FONT_UPLOADS_PER_HOUR = 20;
 
 export interface FontDto {
   id: string;
@@ -24,6 +28,9 @@ export interface FontDto {
 
 @Injectable()
 export class FontsService {
+  /** The times of the latest font uploads of each person (the hour limit). */
+  private readonly uploads = new Map<string, number[]>();
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly storage: LocalStorageService,
@@ -43,9 +50,15 @@ export class FontsService {
     // Fonts of the library are uploaded by the administrators: the tariffs are for creators.
     const [who] = await this.db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, ownerId));
     if (!plan.limits.ownFonts && who?.role !== 'ADMIN' && !(await this.entitlements.hasPass(ownerId))) throw fail(402, 'PLAN_LIMIT', `Свои шрифты недоступны на тарифе «${plan.title}».`);
-    let result: Awaited<ReturnType<typeof processFont>>;
+    // Review P11.7-2, В-2 · converting a font is heavy: a person uploads at most 20 fonts an hour.
+    const now = Date.now();
+    const recent = (this.uploads.get(ownerId) ?? []).filter((t) => now - t < 3_600_000);
+    if (recent.length >= FONT_UPLOADS_PER_HOUR) throw fail(429, 'TOO_MANY_FONTS', 'Слишком много загрузок шрифтов за час. Попробуйте позже.');
+    recent.push(now);
+    this.uploads.set(ownerId, recent);
+    let result: FontProcessResult;
     try {
-      result = await processFont(buffer, license);
+      result = await processFontOffThread(buffer, license);
     } catch (e: unknown) {
       const err = e as { status?: number; code?: string; message?: string };
       if (err.status === 400) {
