@@ -57,8 +57,12 @@ export interface Started {
 /** Pauses between attempts to start; the last one repeats. */
 const START_DELAYS = [1000, 2000, 4000, 8000, 15_000];
 
-/** A failure that passes by itself: no network, or the server is restarting (a deploy) or overloaded. */
-const transient = (e: unknown): boolean => !isApiError(e) || e.status >= 500 || e.status === 408 || e.status === 429;
+/**
+ * A failure that passes by itself: no network, or nginx answers for an API that is restarting (a deploy) — 502/503/504 without an
+ * answer of our API. A refusal our API gives on purpose (the monthly limit «Временно недоступно» is 503, too many starts is 429) carries
+ * its code and is shown at once.
+ */
+const transient = (e: unknown): boolean => !isApiError(e) || (e.code === 'UNKNOWN' && (e.status >= 500 || e.status === 408));
 
 export interface StartOptions {
   /** Waits before the next attempt; ends early when the network is back. Replaced in tests. */
