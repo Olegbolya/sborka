@@ -13,6 +13,7 @@ import { AGE_RATING_REQUIRED } from './projects.tokens.js';
 import { HttpException, Inject, Optional } from '@nestjs/common';
 import { SafetyService, type PublishVerdict } from '../admin/safety.service.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
+import { FileCopierService } from './file-copier.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { DB } from '../tokens.js';
 import { hashPassword } from '../play/secrets.js';
@@ -147,6 +148,7 @@ export class ProjectsService {
     @Optional() private readonly flags?: FeatureFlagsService,
     @Optional() private readonly safety?: SafetyService,
     @Optional() @Inject(AGE_RATING_REQUIRED) private readonly ageRatingRequired?: boolean,
+    @Optional() private readonly files?: FileCopierService,
   ) {}
 
   async createProject(userId: string, requestedTitle?: string, templateId?: string, source?: string): Promise<ProjectDetail> {
@@ -155,7 +157,13 @@ export class ProjectsService {
     const fromTemplate = templateId ? await this.anyTemplateDocument(userId, templateId) : null;
     const title = (requestedTitle ?? '').trim().slice(0, 120) || fromTemplate?.meta.title || 'Новая сборка';
     // TPL-04: a project from a template is a whole copy of its document, independent of the template from then on.
-    const doc = fromTemplate ? ProjectDocument.parse({ ...structuredClone(fromTemplate), meta: { ...fromTemplate.meta, title } }) : createDocument({ title });
+    let doc = fromTemplate ? ProjectDocument.parse({ ...structuredClone(fromTemplate), meta: { ...fromTemplate.meta, title } }) : createDocument({ title });
+    // ADR-164 · review P11.7-2, В-5: the pictures, sounds and videos of a system template belong to the administrator who published it;
+    // the new project gets its own copies, so the editor and the participants see them (others' files are never served).
+    if (fromTemplate && this.files) {
+      const owner = await this.templateFilesOwner(templateId!);
+      if (owner && owner !== userId) doc = await this.files.bring(owner, userId, doc);
+    }
     // TH-03: a project starts with the theme its owner made the default (a template brings its own theme).
     const [theme] = fromTemplate ? [] : await this.ownerDefaultTheme(userId);
     if (theme) {
@@ -300,6 +308,16 @@ export class ProjectsService {
   }
 
   /** TPL-03/04 · the document of any accessible template (system or own). */
+  /** Whose files a template refers to: the creator of an own template, or the owner of the project a system template was made from. */
+  private async templateFilesOwner(templateId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ ownerId: schema.templates.ownerId, sourceOwner: schema.projects.ownerId })
+      .from(schema.templates)
+      .leftJoin(schema.projects, eq(schema.projects.id, schema.templates.sourceProjectId))
+      .where(eq(schema.templates.id, templateId));
+    return row?.ownerId ?? row?.sourceOwner ?? null;
+  }
+
   private async anyTemplateDocument(userId: string, templateId: string): Promise<ProjectDocument> {
     const [row] = await this.db
       .select({ document: schema.templates.document, isSystem: schema.templates.isSystem, ownerId: schema.templates.ownerId })

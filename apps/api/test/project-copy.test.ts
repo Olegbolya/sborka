@@ -78,6 +78,26 @@ describe('ADR-120 · копирование сборки', () => {
     await db?.drop();
   });
 
+  it('TPL-04 · AD-11 · сборка из системного шаблона получает свои копии файлов администратора — картинка видна у нового владельца (ревью P11.7-2, В-5)', async () => {
+    const admin = await login();
+    await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.userId));
+    await subscribe(admin.userId, 'PRO');
+    const p = await published(admin.cookie);
+    const tpl = (await call(admin.cookie, 'post', '/admin/templates', { projectId: p.id, name: `Шаблон с картинкой ${Date.now()}` }).expect(201)).body as { id: string };
+    const creator = await login();
+    const made = (await call(creator.cookie, 'post', '/projects', { templateId: tpl.id }).expect(200)).body as { id: string; document: ProjectDocument };
+    const bg = made.document.screens[0]!.background?.[0];
+    const ref = bg && bg.kind === 'media' ? bg.media : null;
+    expect(ref?.source).toBe('media');
+    const newId = (ref as { id: string }).id;
+    expect(newId).not.toBe(p.mediaId);
+    const [copy] = await db.db.select().from(schema.media).where(eq(schema.media.id, newId));
+    expect(copy).toMatchObject({ ownerId: creator.userId });
+    // Файл копии отдаётся своему владельцу (чужой файл администратора — нет).
+    await call(creator.cookie, 'get', `/media/${p.mediaId}/file`).expect(404);
+    await call(creator.cookie, 'get', `/media/${newId}/file`).expect(200);
+  });
+
   it('ADR-120 · по умолчанию выключено; на «Старте» включить нельзя (402), с «Автора» — можно; кнопка в плеере — только когда включено', async () => {
     const author = await login();
     const p = await published(author.cookie);
