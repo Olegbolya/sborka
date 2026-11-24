@@ -13,8 +13,8 @@ import { apngToAnimatedWebp, heicToJpeg, isHeifConvertAvailable, processImage } 
 import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
 import { computePhash, phashDistance, PHASH_MAX_DISTANCE } from './phash.js';
-import { classifyNsfw, isNsfwModelAvailable } from './nsfw.js';
-import { DEFAULT_MAX_VIDEO_HEIGHT, isFfmpegAvailable, assertVideoLength, processAudio, processGif, processVideo, VideoTooLongError } from './video.js';
+import { classifyNsfw, isNsfwModelAvailable, type NsfwResult } from './nsfw.js';
+import { DEFAULT_MAX_VIDEO_HEIGHT, extractFrames, isFfmpegAvailable, assertVideoLength, processAudio, processGif, processVideo, VideoTooLongError } from './video.js';
 
 /** TS-20, TS-21 · ADR-133 · a tool the processing cannot go without is missing; the job is retried by the queue. */
 export class ScannerUnavailableError extends Error {
@@ -170,37 +170,31 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
       }
 
       // TS-23: check against stop-list of blocked hashes.
-      if (phash) {
-        const stopList = await db.select({ phash: schema.mediaBlockedHashes.phash }).from(schema.mediaBlockedHashes);
-        const hit = stopList.find((row) => phashDistance(phash!, row.phash) <= PHASH_MAX_DISTANCE);
-        if (hit) {
-          await db.update(schema.media)
-            .set({ status: 'BLOCKED', phash, moderation: { blockedByStopList: true, matchedHash: hit.phash } })
-            .where(eq(schema.media.id, mediaId));
-          logger.warn({ mediaId, matchedHash: hit.phash }, 'TS-23 · медиафайл заблокирован (стоп-лист pHash)');
-          return;
-        }
-      }
+      if (phash && (await blockIfStopListed(db, logger, mediaId, phash))) return;
 
       // TS-22: NSFW classification.
-      if (isNsfwModelAvailable()) {
-        const nsfw = await classifyNsfw(processedPath);
-        if (nsfw) {
-          moderation.nsfw = { score: nsfw.score, topClass: nsfw.topClass, verdict: nsfw.verdict, scores: nsfw.scores };
-          if (nsfw.verdict === 'block') {
-            await db.update(schema.media)
-              .set({ status: 'BLOCKED', phash: phash ?? undefined, moderation })
-              .where(eq(schema.media.id, mediaId));
-            logger.warn({ mediaId, nsfwScore: nsfw.score, topClass: nsfw.topClass }, 'TS-22 · медиафайл заблокирован (NSFW выше порога)');
-            return;
+      if (await applyNsfw([processedPath], { db, logger, mediaId, ownerId, phash, moderation, alerts: opts.alerts })) return;
+    }
+
+    // TS-22, TS-23 (review P11.7-2, В-3) · a video and a GIF are checked by their frames before they are encoded: one every 2 s, at most 30.
+    if ((kind === 'VIDEO' || kind === 'GIF') && (await isFfmpegAvailable())) {
+      if (kind === 'VIDEO' && data.maxVideoSeconds !== undefined) await assertVideoLength(filePath, data.maxVideoSeconds);
+      const framesDir = `${filePath}_kadry`;
+      try {
+        const frames = await extractFrames(filePath, framesDir);
+        // TS-23 · «pHash всех изображений»: a GIF is a picture — its first frame is hashed and checked against the stop-list.
+        if (kind === 'GIF' && frames[0]) {
+          try {
+            phash = await computePhash(frames[0]);
+          } catch (e) {
+            logger.warn({ mediaId, err: e }, 'TS-23 · pHash GIF вычислить не удалось');
           }
-          if (nsfw.verdict === 'flag') {
-            moderation.flaggedForReview = true;
-            logger.info({ mediaId, nsfwScore: nsfw.score }, 'TS-22 · медиафайл помечен для проверки (NSFW средний порог)');
-          }
+          if (phash && (await blockIfStopListed(db, logger, mediaId, phash))) return;
         }
-      } else {
-        logger.warn({ mediaId }, `NSFW-модель недоступна — классификация пропущена (TS-22); путь: ${process.env.NSFW_MODEL_PATH ?? '~/blokum/models/nsfw.onnx'}`);
+        if (await applyNsfw(frames, { db, logger, mediaId, ownerId, phash, moderation, alerts: opts.alerts })) return;
+      } finally {
+        const { rm } = await import('node:fs/promises');
+        await rm(framesDir, { recursive: true, force: true });
       }
     }
 
@@ -223,10 +217,7 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
     if (kind === 'VIDEO') {
       // TS-20: перекодирование видео в H.264 MP4 (720p; 1080p на «Про», ADR-035).
       if (await isFfmpegAvailable()) {
-        // Длину проверяем до перекодирования: слишком длинное видео не тратит время процессора.
-        if (data.maxVideoSeconds !== undefined) {
-          await assertVideoLength(filePath, data.maxVideoSeconds);
-        }
+        // Длину проверили выше, до кадров: слишком длинное видео не тратит время процессора.
         const result = await processVideo(filePath, mediaId, data.maxVideoHeight ?? DEFAULT_MAX_VIDEO_HEIGHT);
         width = result.width;
         height = result.height;
@@ -299,4 +290,79 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
       logger.error({ mediaId, err }, 'Ошибка обработки медиафайла → REJECTED');
     }
   }
+}
+
+interface NsfwContext {
+  db: Db;
+  logger: Logger;
+  mediaId: string;
+  ownerId: string;
+  phash: string | null;
+  moderation: Record<string, unknown>;
+  alerts: Alerts | undefined;
+}
+
+/** TS-23 · the hash is in the stop-list (moderators add the hashes of what they block): the file is blocked at once. */
+async function blockIfStopListed(db: Db, logger: Logger, mediaId: string, phash: string): Promise<boolean> {
+  const stopList = await db.select({ phash: schema.mediaBlockedHashes.phash }).from(schema.mediaBlockedHashes);
+  const hit = stopList.find((row) => phashDistance(phash, row.phash) <= PHASH_MAX_DISTANCE);
+  if (!hit) return false;
+  await db.update(schema.media).set({ status: 'BLOCKED', phash, moderation: { blockedByStopList: true, matchedHash: hit.phash } }).where(eq(schema.media.id, mediaId));
+  logger.warn({ mediaId, matchedHash: hit.phash }, 'TS-23 · медиафайл заблокирован (стоп-лист pHash)');
+  return true;
+}
+
+/** TS-22 · the worst of the frames decides: a block over a flag over a pass; the score is the highest one. */
+export function worstVerdict(results: Array<NsfwResult | null>): NsfwResult | null {
+  const rank = { pass: 0, flag: 1, block: 2 } as const;
+  let worst: NsfwResult | null = null;
+  for (const r of results) {
+    if (!r) continue;
+    if (!worst || rank[r.verdict] > rank[worst.verdict] || (rank[r.verdict] === rank[worst.verdict] && r.score > worst.score)) worst = r;
+  }
+  return worst;
+}
+
+/**
+ * TS-22 (review P11.7-2, В-3) · classifies the pictures (an image, or the frames of a video or GIF).
+ * - high score → the file is BLOCKED and a case of category B4 (P1) goes to the moderation queue;
+ * - middle score → the file is served, and a case B4 (P2) asks a moderator to look;
+ * - no model in production → the administrator is alerted (the files are still served: closing every upload of the site would be worse).
+ * Returns true when the file is blocked and the processing stops.
+ */
+async function applyNsfw(pictures: string[], c: NsfwContext): Promise<boolean> {
+  if (!isNsfwModelAvailable()) {
+    c.logger.warn({ mediaId: c.mediaId }, `NSFW-модель недоступна — классификация пропущена (TS-22); путь: ${process.env.NSFW_MODEL_PATH ?? '~/blokum/models/nsfw.onnx'}`);
+    if (scannersRequired()) {
+      await c.alerts?.raise('nsfw-model-missing', 'Нет модели проверки изображений', 'Файл модели NSFW не найден на сервере: картинки, GIF и видео публикуются без автоматической проверки. Запустите Actions → «NSFW-модель на сервер».', 'warning').catch(() => undefined);
+    }
+    return false;
+  }
+  const results: Array<NsfwResult | null> = [];
+  for (const picture of pictures) {
+    const r = await classifyNsfw(picture);
+    results.push(r);
+    if (r?.verdict === 'block') break;
+  }
+  const nsfw = worstVerdict(results);
+  if (!nsfw) return false;
+  c.moderation.nsfw = { score: nsfw.score, topClass: nsfw.topClass, verdict: nsfw.verdict, scores: nsfw.scores, frames: pictures.length };
+  if (nsfw.verdict === 'pass') return false;
+  const blocked = nsfw.verdict === 'block';
+  if (blocked) {
+    await c.db.update(schema.media).set({ status: 'BLOCKED', phash: c.phash ?? undefined, moderation: c.moderation }).where(eq(schema.media.id, c.mediaId));
+  } else {
+    c.moderation.flaggedForReview = true;
+  }
+  const priority = blocked ? 'P1' : 'P2';
+  await c.db.insert(schema.reports).values({
+    mediaId: c.mediaId,
+    category: 'B4',
+    text: `Автоматическая проверка: возможно откровенное содержимое (оценка ${nsfw.score.toFixed(2)}). ${blocked ? 'Файл заблокирован' : 'Файл доступен'} — нужна ручная проверка. Аккаунт, который его загрузил: ${c.ownerId}.`,
+    reporterIpHash: 'auto:nsfw',
+    priority,
+    slaDueAt: new Date(Date.now() + REPORT_SLA_HOURS[priority] * 3_600_000),
+  });
+  c.logger.warn({ mediaId: c.mediaId, nsfwScore: nsfw.score, verdict: nsfw.verdict }, blocked ? 'TS-22 · медиафайл заблокирован (NSFW выше порога)' : 'TS-22 · медиафайл помечен для проверки (NSFW средний порог)');
+  return blocked;
 }

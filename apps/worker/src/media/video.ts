@@ -27,6 +27,28 @@ export interface VideoResult {
   alpha?: boolean;
 }
 
+/** TS-22 · one frame every this many seconds is checked, and no more than this many frames. */
+export const FRAME_EVERY_SECONDS = 2;
+export const MAX_FRAMES = 30;
+
+/**
+ * TS-22 (review P11.7-2, В-3) · the frames of a video or a GIF for the classifier: one every 2 s, at most 30, 320 px wide JPEGs in
+ * `outDir`. A GIF shorter than 2 s gives its first frame. Returns the paths in order.
+ */
+export async function extractFrames(filePath: string, outDir: string): Promise<string[]> {
+  const { mkdir, readdir } = await import('node:fs/promises');
+  await mkdir(outDir, { recursive: true });
+  await exec('ffmpeg', [
+    '-v', 'error',
+    '-i', filePath,
+    '-vf', `fps=1/${FRAME_EVERY_SECONDS},scale=320:-2`,
+    '-frames:v', String(MAX_FRAMES),
+    '-q:v', '4',
+    '-y', path.join(outDir, 'kadr_%02d.jpg'),
+  ], { timeout: 120_000 });
+  return (await readdir(outDir)).filter((n) => n.startsWith('kadr_')).sort().map((n) => path.join(outDir, n));
+}
+
 async function probeVideo(filePath: string): Promise<{ width: number; height: number; durationMs: number }> {
   const { stdout } = await exec('ffprobe', [
     '-v', 'quiet', '-print_format', 'json', '-show_streams', filePath,
