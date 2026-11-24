@@ -94,6 +94,24 @@ export function useBlockAnimation(ref: RefObject<HTMLElement | null>, o: BlockAn
     };
   }, [ref]);
 
+  // S-14 · a rule changed the endless animation (review P11.7-2, В-4): the old one stops, the new one starts; the appearance is not replayed.
+  const loopKey = JSON.stringify(o.animation?.loop ?? null);
+  const firstLoop = useRef(true);
+  useEffect(() => {
+    if (firstLoop.current) {
+      firstLoop.current = false;
+      return;
+    }
+    const el = ref.current;
+    if (!el) return;
+    loop.current?.stop();
+    loop.current = null;
+    const { animation, tokens, reducedMotion } = opts.current;
+    if (!animation?.loop) return;
+    const plan = loopPlan(animation.loop, tokens, reducedMotion);
+    if (plan) loop.current = runPlan(el, plan);
+  }, [loopKey, ref]);
+
   useEffect(() => {
     const el = ref.current;
     if (!o.leaving || !el) return;

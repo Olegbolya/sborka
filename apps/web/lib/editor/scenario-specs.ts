@@ -469,6 +469,9 @@ export const PROPERTY_TITLES: Record<(typeof SETTABLE_PROPERTIES)[number], strin
   'style.layout': 'Раскладка',
   textLayer: 'Текст',
   'props.media': 'Картинка или видео',
+  animation: 'Анимации',
+  states: 'Состояния',
+  z: 'Порядок слоя',
 };
 
 export const specOf = (list: readonly PartSpec[], kind: string): PartSpec | undefined => list.find((s) => s.kind === kind);

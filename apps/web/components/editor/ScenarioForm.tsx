@@ -304,7 +304,7 @@ function PropertyValueField({ label, property, value, onChange }: { label: strin
   const doc = useEditor((s) => s.doc);
   const tokens = doc.theme.tokens;
   const [source, setSource] = useState('');
-  const initial = (p: string): unknown => (NUMERIC.has(p) ? 0 : p === 'frame.flipX' || p === 'frame.flipY' ? true : p === 'textLayer' ? textOf('') : p === 'props.media' ? { source: 'media', id: 'media_unset' } : p === 'style.fills' ? [{ kind: 'solid', color: { token: 'primary', alpha: 1 } }] : (BlockStyle.parse({}) as unknown as Value)[p.slice(6)]);
+  const initial = (p: string): unknown => (p === 'z' ? 100_000 : p === 'animation' || p === 'states' ? null : NUMERIC.has(p) ? 0 : p === 'frame.flipX' || p === 'frame.flipY' ? true : p === 'textLayer' ? textOf('') : p === 'props.media' ? { source: 'media', id: 'media_unset' } : p === 'style.fills' ? [{ kind: 'solid', color: { token: 'primary', alpha: 1 } }] : (BlockStyle.parse({}) as unknown as Value)[p.slice(6)]);
   return (
     <div className="ed-layer" role="group" aria-label={label}>
       <strong>{label}</strong>
@@ -321,6 +321,42 @@ function PropertyValueField({ label, property, value, onChange }: { label: strin
           tokens={tokens}
           onChange={(color) => onChange(property, [{ kind: 'solid', color }])}
         />
+      )}
+      {property === 'z' && (
+        <div className="ed-field">
+          <NumberInput control={`prop:${label}:v`} label={`${label}: порядок слоя`} value={Number(value ?? 0)} min={0} max={100_000} step={1} onChange={(n) => onChange(property, Math.round(n))} />
+          <div className="ed-row">
+            <button type="button" className="ed-btn small" onClick={() => onChange(property, 100_000)}>
+              Поверх всех
+            </button>
+            <button type="button" className="ed-btn small" onClick={() => onChange(property, 0)}>
+              Под всеми
+            </button>
+          </div>
+        </div>
+      )}
+      {(property === 'animation' || property === 'states') && (
+        <div className="ed-field">
+          <BlockPick label={`${label}: взять ${property === 'animation' ? 'анимации' : 'состояния'} у блока`} value={source || null} onChange={(id) => setSource(id)} />
+          <div className="ed-row">
+            <button
+              type="button"
+              className="ed-btn small"
+              disabled={!source}
+              onClick={() => {
+                const block = allBlocks(doc).find((b) => b.block.id === source)?.block as (Value & { animation?: unknown; states?: unknown }) | undefined;
+                const taken = block?.[property];
+                onChange(property, taken === undefined ? null : JSON.parse(JSON.stringify(taken)));
+              }}
+            >
+              Взять
+            </button>
+            <button type="button" className="ed-btn small" onClick={() => onChange(property, null)}>
+              {property === 'animation' ? 'Без анимаций' : 'Без состояний'}
+            </button>
+          </div>
+          <span className="ed-hint">{value === null || value === undefined ? (property === 'animation' ? 'Анимации будут сняты.' : 'Состояния будут сняты.') : `Значение «${PROPERTY_TITLES[property]}» задано.`}</span>
+        </div>
       )}
       {property.startsWith('style.') && property !== 'style.fills' && (
         <div className="ed-field">

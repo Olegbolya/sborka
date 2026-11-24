@@ -185,9 +185,30 @@ export function leftText(n: number): string {
 /** S-15: what changes smoothly when a block changes its state. */
 export const STATE_TRANSITION = ['opacity', 'filter', 'background-color', 'border-radius', 'box-shadow', 'color'].map((p) => `${p} 160ms ease`).join(', ');
 
-function BlockBody({ block, instanceId, state, option, inFlow, face, appear, leaving, onExited }: BlockViewProps & { instanceId: string; appear: boolean; leaving: boolean; onExited: () => void }): ReactNode {
+/**
+ * S-00, AC-02 (review P11.7-2, В-4) · a rule changed the animations, the states or the order of the layer of this block: the block is
+ * drawn with them. `null` takes the animations or the states away. The same object while nothing of these changed (SC-05).
+ */
+export function withRuntimeBlock(block: Block, overrides: Readonly<Record<string, unknown>> | undefined): Block {
+  if (!overrides || !('animation' in overrides || 'states' in overrides || 'z' in overrides)) return block;
+  const next = { ...block };
+  if ('animation' in overrides) {
+    if (overrides.animation === null) delete next.animation;
+    else next.animation = overrides.animation;
+  }
+  if ('states' in overrides) {
+    if (overrides.states === null) delete next.states;
+    else next.states = overrides.states;
+  }
+  if (typeof overrides.z === 'number') next.z = overrides.z;
+  return next;
+}
+
+function BlockBody({ block: documentBlock, instanceId, state, option, inFlow, face, appear, leaving, onExited }: BlockViewProps & { instanceId: string; appear: boolean; leaving: boolean; onExited: () => void }): ReactNode {
   const ctx = useRenderContext();
   const view = ctx.views?.get(instanceId);
+  const viewOverrides = view?.overrides;
+  const block = useMemo(() => withRuntimeBlock(documentBlock, viewOverrides), [documentBlock, viewOverrides]);
   const animLayer = useRef<HTMLDivElement>(null);
   const rootEl = useRef<HTMLDivElement>(null);
   // SC-05: when the runtime only moves the block, the store shifts this element directly, without React.

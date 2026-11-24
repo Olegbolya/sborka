@@ -397,6 +397,35 @@ const scenarios: Scenario[] = [
     (o) => expect(o.view('knopka')?.w).toBe(150),
   ),
   sc(
+    'AC-02, S-00: правило меняет анимации, состояния и порядок слоя (ревью P11.7-2, В-4)',
+    {
+      blocks: [K],
+      rules: [
+        rule(on.tap('knopka'), [
+          act.prop('knopka', 'animation', { loop: { kind: 'pulse' } }),
+          act.prop('knopka', 'states', { pressed: { fills: [{ kind: 'solid', color: { hex: '#00FF00' } }] } }),
+          act.prop('knopka', 'z', 100000),
+        ]),
+        rule(on.doubleTap('knopka'), [act.prop('knopka', 'animation', null), act.prop('knopka', 'states', null)]),
+      ],
+    },
+    [ev.tap('knopka'), (rt) => expect(rt.view('knopka')?.overrides).toMatchObject({ animation: { loop: { kind: 'pulse' } }, states: { pressed: { fills: [{ kind: 'solid' }] } }, z: 100000 }), ev.doubleTap('knopka')],
+    (o) => {
+      expect(o.view('knopka')?.overrides).toMatchObject({ animation: null, states: null, z: 100000 });
+      // Порядок слоя решает и то, какой блок сверху при сбросе в зону.
+      expect(o.view('knopka')!.z).toBeGreaterThanOrEqual(100000 * 100000);
+    },
+  ),
+  sc(
+    'AC-02: недопустимые анимации, состояния и порядок слоя не применяются',
+    { blocks: [K], rules: [rule(on.tap('knopka'), [act.prop('knopka', 'animation', { loop: { kind: 'tanec' } }), act.prop('knopka', 'states', { nazhat: {} }), act.prop('knopka', 'z', 2.5), act.prop('knopka', 'z', 100001)])] },
+    [ev.tap('knopka')],
+    (o) => {
+      expect(o.warnings).toEqual(['Недопустимое значение свойства animation', 'Недопустимое значение свойства states', 'Недопустимое значение свойства z', 'Недопустимое значение свойства z']);
+      expect(o.view('knopka')?.overrides).toEqual({});
+    },
+  ),
+  sc(
     'AC-02: недопустимое значение не применяется',
     { blocks: [K], rules: [rule(on.tap('knopka'), [act.prop('knopka', 'style.fills', 'красный'), act.prop('knopka', 'frame.w', -5)])] },
     [ev.tap('knopka')],

@@ -1022,6 +1022,8 @@ export class Runtime {
           } else {
             // New objects instead of changes in place: the renderer recomputes a style only when they change.
             inst.overrides = { ...inst.overrides, [a.property]: parsed.value };
+            // S-17 · the order of the layer also decides which block lies on top for a drop (BH-01): the place among equals stays.
+            if (a.property === 'z' && typeof parsed.value === 'number') inst.z = parsed.value * 100000 + (inst.z % 100000);
             const reset: Partial<Record<string, readonly Animatable[]>> = {
               'style.effects': ['opacity', 'blur', 'backdropBlur'],
               'style.filters': ['brightness', 'contrast', 'saturate', 'grayscale', 'hueRotate'],

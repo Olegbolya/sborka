@@ -141,3 +141,26 @@ describe('S-15: состояния в плеере', () => {
     );
   });
 });
+
+describe('S-00, AC-02: правило меняет состояния, анимации и порядок слоя (ревью P11.7-2, В-4)', () => {
+  it('S-15, S-17: состояния и порядок слоя из правила рисуются вместо документа; null снимает состояния', () => {
+    const changed = new Map([[styled.id, view({ interactive: false, overrides: { states: { disabled: fill('#ABCDEF') }, z: 100000 } })]]);
+    const host = render(<BlockView block={styled} />, { mode: 'player', views: changed });
+    const el = host.querySelector<HTMLElement>('.bk-block')!;
+    expect(fillOf(host)).toContain('#ABCDEF');
+    expect(el.getAttribute('style')).toContain('z-index:100000');
+    const removed = new Map([[styled.id, view({ interactive: false, overrides: { states: null } })]]);
+    const plain = render(<BlockView block={styled} />, { mode: 'player', views: removed });
+    expect(plain.querySelector('.bk-block')?.getAttribute('data-state')).toBeNull();
+    expect(fillOf(plain)).toContain('#111111');
+  });
+
+  it('S-14: анимация из правила включает слой анимации у блока, у которого её не было', () => {
+    const still = block('shape', { style: fill('#111111') });
+    const before = render(<BlockView block={still} />, { mode: 'player', views: new Map([[still.id, view({ id: still.id, protoId: still.id })]]) });
+    expect(before.querySelector('.bk-anim')).toBeNull();
+    const after = render(<BlockView block={still} />, { mode: 'player', views: new Map([[still.id, view({ id: still.id, protoId: still.id, overrides: { animation: { loop: { kind: 'pulse', speed: 1, amplitude: 1, pauseMs: 0 } } } })]]) });
+    expect(after.querySelector('.bk-anim')).not.toBeNull();
+  });
+});
+

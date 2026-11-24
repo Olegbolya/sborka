@@ -123,6 +123,10 @@ export const SETTABLE_PROPERTIES = [
   'style.layout',
   'textLayer',
   'props.media',
+  // S-00 (review P11.7-2, В-4): the animations (S-12…S-14), the states (S-15) and the order of the layer (S-17) of a block.
+  'animation',
+  'states',
+  'z',
 ] as const;
 
 const Destination = z.discriminatedUnion('kind', [
