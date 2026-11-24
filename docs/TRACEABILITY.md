@@ -651,6 +651,20 @@
 | TS-25 | P4.2 | `apps/worker/src/media/lottie.ts#cleanDotLottie`; `apps/worker/src/media/lottie.ts#reencodeEmbedded` | `apps/worker/test/lottie.test.ts` |
 | E-21 | P3.4 | `apps/api/src/editor/svg-import.service.ts#parseTransform` | `apps/api/test/svg-import.test.ts` |
 | D-13 | P11.5 | `apps/web/components/cabinet/BoardTab.tsx` | `e2e/board.spec.ts` |
+| D-13 | P8.11 | `apps/api/src/board/board.service.ts#boardConsent`; `packages/schema/src/blocks.ts`; `apps/web/lib/editor/props-specs.ts`; `apps/web/components/cabinet/BoardTab.tsx` | `apps/api/test/board.test.ts`; `e2e/board.spec.ts` |
+| D-15 | P8.11 | `apps/api/src/board/board.service.ts#standing`; `packages/schema/src/personal-data.ts#isPdConsent`; `packages/engine/src/flow/answers.ts#requiredProblem`; `packages/renderer/src/blocks/questions.tsx#ConsentContent` | `apps/api/test/board.test.ts`; `packages/engine/test/flow.units.test.ts`; `packages/renderer/test/blocks.test.tsx` |
+| A-02 | P2.4 | `apps/api/src/auth/consent.guard.ts#ConsentGuard`; `apps/web/components/auth/ConsentGate.tsx`; `apps/web/lib/api-browser.ts` | `apps/api/test/consent.test.ts`; `e2e/account.spec.ts` |
+| A-05 | P2.5 | `apps/api/src/auth/auth.guard.ts#AuthGuard`; `apps/api/src/auth/account.service.ts#restoreAccount`; `apps/api/src/admin/legal-logs.service.ts#dataRequestDelete` | `apps/api/test/account.test.ts`; `apps/api/test/legal-requests.test.ts` |
+| AD-01 | P2.6 | `apps/api/src/auth/account.service.ts#disableTotp`; `apps/api/src/auth/oauth.service.ts`; `apps/api/src/auth/otp.service.ts` | `apps/api/test/admin.test.ts` |
+| AD-05 | P7.5 | `apps/api/src/payments/promo.service.ts#reserve`; `apps/api/src/payments/payments.service.ts#expireAbandoned` | `apps/api/test/payments.test.ts` |
+| AD-05 | P7.7 | `apps/api/src/payments/payments.service.ts#checkRefunds`; `apps/api/src/payments/robokassa.provider.ts#getPayment`; `apps/web/app/admin/payments/page.tsx` | `apps/api/test/robokassa.test.ts`; `e2e/payments-admin.spec.ts` |
+| AD-04 | P8.5 | `apps/api/src/admin/legal-logs.service.ts#askConfirmation`; `apps/api/src/admin/admin.controller.ts#DataRequestConfirmController`; `apps/web/app/admin/legal/page.tsx`; `apps/web/app/account/page.tsx`; `packages/db/migrations/0039_glossy_penance.sql` | `apps/api/test/legal-requests.test.ts` |
+| PL-12 | P5.3 | `apps/web/lib/play/play-client.ts#flush` | `apps/web/test/play-client.test.ts`; `e2e/play-session.spec.ts` |
+| PL-11 | P5.3 | `apps/web/lib/play/client.ts#startSession` | `apps/web/test/play-start.test.ts` |
+| PL-24 | P5.3 | `apps/web/lib/play/passage-session.ts#finishOnServer` | `apps/web/test/passage-complete-refused.test.ts` |
+| PL-15 | P5.4 | `apps/api/src/play/play-sessions.service.ts#saveState` | `apps/api/test/play-session.test.ts` |
+| D-01 | P6.1 | `apps/api/src/projects/projects.service.ts#setProjectStatus` | `apps/api/test/play.test.ts` |
+| N-03 | P0.5 | `infra/deploy.sh#rollback` | `.github/workflows/ci.yml` |
 | D-15 | P11.5 | `apps/api/src/board/board.service.ts#standing` | `apps/api/test/board.test.ts` |
 | D-20 | P11.5 | `apps/api/src/board/board.service.ts#standing` | `apps/api/test/board.test.ts` |
 | PL-24 | P11.5 | `apps/api/src/play/play-sessions.service.ts#complete` | `apps/api/test/choice-limits.test.ts` |
