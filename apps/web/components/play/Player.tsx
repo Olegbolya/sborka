@@ -112,6 +112,7 @@ function makeBoot(view: PlayOpen, resume?: PassageResume): Boot {
       answer: (blockId, value, ms) => client.answer(blockId, value, ms),
       state: (s) => client.state(s),
       complete: () => client.complete(),
+      optionTaken: () => void places.refresh(),
       branch: (screenId) => client.branch(screenId),
       values: (v) => client.values(v),
       random: { drawWheel: draws.drawWheel, next: draws.next },

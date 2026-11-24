@@ -20,6 +20,7 @@ import {
   startFlow,
 } from '@blokum/engine';
 import { type FrameScheduler, RuntimeStore, mediaForAnswer } from '@blokum/renderer';
+import { isApiError } from '../api-browser';
 import { type MediaOverlay, type ProjectDocument, type Screen, type Transition, walkBlocks } from '@blokum/schema';
 
 export interface PassageView {
@@ -60,6 +61,8 @@ export interface PassageHooks {
   copyText?: (text: string) => void;
   /** Branches that read the key of answers are decided by the server (L-02, PL-15): the screen to go to, `null` — the end. */
   branch?: (screenId: string) => Promise<{ to: string | null }>;
+  /** B-24 · the end was refused because a place was taken: the counts of free places are asked again. */
+  optionTaken?: () => void;
 }
 
 /** Where a passage continues from after a reload (PL-11). */
@@ -323,9 +326,20 @@ export class PassageSession {
         } else this.ended = true;
         this.publish();
       },
-      () => {
+      (e: unknown) => {
         this.completing = false;
-        this.message = 'Не удалось получить результат. Проверьте сеть — попробуем ещё раз.';
+        // Review P11.7-3, В-2 · the server refused the end: the participant hears the real reason. A place that someone else took first
+        // (B-24) brings them back to that question with the end not yet done, so that another option can be chosen and the end repeated.
+        const taken = isApiError(e) && e.code === 'OPTION_TAKEN' ? this.blockOfOptions(e.takenOptionIds ?? []) : null;
+        if (taken) {
+          this.completedOnServer = false;
+          this.flow = { ...this.flow, finished: false, screenId: taken.screenId };
+          this.armTimer();
+          this.takeBack(taken.blockId, e instanceof Error ? e.message : 'Этот вариант только что заняли — выберите другой.');
+          this.hooks.optionTaken?.();
+          return;
+        }
+        this.message = isApiError(e) ? e.message : 'Не удалось получить результат. Проверьте сеть — попробуем ещё раз.';
         this.publish();
       },
     );
@@ -374,6 +388,16 @@ export class PassageSession {
     this.runtime.setAnswers(rest);
     this.message = message;
     this.publish();
+  }
+
+  /** The choice question that has one of these options, and its screen. */
+  private blockOfOptions(optionIds: string[]): { blockId: string; screenId: string } | null {
+    if (optionIds.length === 0) return null;
+    for (const screen of this.doc.screens)
+      for (const b of walkBlocks(screen.blocks)) {
+        if ((b.type === 'singleChoice' || b.type === 'multiChoice') && b.props.options.some((o) => optionIds.includes(o.id))) return { blockId: b.id, screenId: screen.id };
+      }
+    return null;
   }
 
   /** A word to the participant (the server did not accept an answer…). */
