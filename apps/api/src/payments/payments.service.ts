@@ -1,8 +1,9 @@
-import { HttpException, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { HttpException, Inject, Injectable, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
+import { type Alerts } from '@blokum/observability';
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import type { ApiConfig } from '../config.js';
-import { API_CONFIG, DB, PAYMENT_PROVIDER, PAYMENT_PROVIDERS } from '../tokens.js';
+import { ALERTS, API_CONFIG, DB, PAYMENT_PROVIDER, PAYMENT_PROVIDERS } from '../tokens.js';
 import { type PaymentProvider, PaymentProviderError } from './payment-provider.js';
 import { NpdIncomeService } from './npd-income.service.js';
 import { type OrderKindName, PromoService } from './promo.service.js';
@@ -54,8 +55,13 @@ export function addPeriod(from: Date, period: 'MONTH' | 'YEAR'): Date {
  * P7.3 · заказы и оплата. Деньги и права двигаются только здесь: заказ создаётся до оплаты, а права (подписка, пропуск)
  * выдаются, когда провайдер подтвердил оплату, ровно один раз — сколько бы раз ни пришло уведомление.
  */
+/** An unpaid order older than this is abandoned (review P11.7-1, К-1). */
+const ABANDONED_AFTER_MS = 24 * 3_600_000;
+
 @Injectable()
-export class PaymentsService {
+export class PaymentsService implements OnModuleInit, OnModuleDestroy {
+  private timer: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
@@ -63,7 +69,33 @@ export class PaymentsService {
     @Inject(PAYMENT_PROVIDERS) private readonly providers: PaymentProvider[],
     private readonly promos: PromoService,
     private readonly npd: NpdIncomeService,
+    @Optional() @Inject(ALERTS) private readonly alerts?: Alerts,
   ) {}
+
+  /** Abandoned payments are closed once an hour while the API runs (not under tests — they call `expireAbandoned` themselves). */
+  onModuleInit(): void {
+    if (process.env.NODE_ENV !== 'production') return;
+    this.timer = setInterval(() => void this.expireAbandoned().catch(() => undefined), 3_600_000);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  /**
+   * Review P11.7-1, К-1 · an order nobody paid for a day is canceled and its promo code use goes back: Robokassa does not report an
+   * abandoned payment, so without this a code «на 100 человек» runs out on people who never paid. A payment link lives less than a day.
+   */
+  async expireAbandoned(now = new Date()): Promise<number> {
+    const stale = await this.db
+      .update(schema.orders)
+      .set({ status: 'CANCELED' })
+      .where(and(eq(schema.orders.status, 'PENDING'), lt(schema.orders.createdAt, new Date(now.getTime() - ABANDONED_AFTER_MS))))
+      .returning({ id: schema.orders.id });
+    for (const o of stale) await this.promos.release({ orderId: o.id });
+    return stale.length;
+  }
 
   private requireProvider(): PaymentProvider {
     if (!this.provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', 'Оплата пока не подключена. Попробуйте позже.');
@@ -290,14 +322,28 @@ export class PaymentsService {
   }
 
   private async markPaidInTx(orderId: string): Promise<{ ok: true; duplicate?: boolean }> {
-    return this.db.transaction(async (tx) => {
+    let lateOrder: { id: string; amountKop: number } | null = null;
+    const result = await this.db.transaction(async (tx) => {
       const now = new Date();
       const [order] = await tx
         .update(schema.orders)
         .set({ status: 'PAID', paidAt: now })
         .where(and(eq(schema.orders.id, orderId), eq(schema.orders.status, 'PENDING')))
         .returning();
-      if (!order) return { ok: true as const, duplicate: true };
+      if (!order) {
+        // Money for an order that was canceled before it was paid (replaced by a newer order with the same code, or abandoned for a day):
+        // the payment is real, so the order becomes PAID, but no rights are given — the administrator returns the money by hand.
+        const [late] = await tx
+          .update(schema.orders)
+          .set({ status: 'PAID', paidAt: now, item: sql`${schema.orders.item} || '{"paidAfterCancel": true}'::jsonb` })
+          .where(and(eq(schema.orders.id, orderId), eq(schema.orders.status, 'CANCELED')))
+          .returning({ id: schema.orders.id, amountKop: schema.orders.amountKop });
+        if (late) {
+          lateOrder = late;
+          return { ok: true as const };
+        }
+        return { ok: true as const, duplicate: true };
+      }
       if (!order.userId) return { ok: true as const };
       const item = order.item as { kind?: string; planCode?: string; period?: 'MONTH' | 'YEAR'; projectId?: string };
       if (order.kind === 'SUBSCRIPTION' && item.planCode && item.period) {
@@ -320,6 +366,13 @@ export class PaymentsService {
       }
       return { ok: true as const };
     });
+    if (lateOrder) {
+      const o: { id: string; amountKop: number } = lateOrder;
+      await this.alerts
+        ?.raise(`order-paid-after-cancel:${o.id}`, 'Оплачен отменённый заказ — верните деньги', `Заказ ${o.id} на ${(o.amountKop / 100).toFixed(2)} ₽ был отменён до оплаты (заменён новым заказом с тем же промокодом или брошен больше суток). Права не выданы. Верните деньги в кабинете Робокассы и отметьте в админке: «Платежи и доход» → «Деньги уже вернул вручную».`, 'critical')
+        .catch(() => undefined);
+    }
+    return result;
   }
 
   /** P7.5 · what a paid extra purchase gives; the rights are rows of `entitlements` tied to the order, so a refund closes them. */

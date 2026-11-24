@@ -11,6 +11,7 @@ import { PaymentProviderError } from '../src/payments/payment-provider.js';
 import { addPeriod } from '../src/payments/payments.service.js';
 import { RenewalRemindersService } from '../src/payments/renewal-reminders.service.js';
 import { fakeYooKassa } from './fake-payments.js';
+import { PaymentsService } from '../src/payments/payments.service.js';
 import { createTestDb, startTestApp, type TestApp, type TestDb } from './helpers.js';
 
 describe('P7.3 · оплата: заказ, уведомления ЮKassa, права', () => {
@@ -324,6 +325,41 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     // Повторное уведомление не добавляет использований.
     await notify(t, succeeded(o!.providerPaymentId!)).expect(200);
     expect((await promoRow(promo.id)).activations).toBe(1);
+  });
+
+  it('AD-05 · P7.5 · промокод: второй заказ отменяет первый, оплата отменённого не выдаёт права; брошенный заказ через сутки возвращает активацию (ревью P11.7-1, К-1)', async () => {
+    const { cookie, userId } = await login(t, db);
+    const promo = await makePromo({ kind: 'PERCENT', value: 99, maxActivations: 1 });
+    const subsNow = async () => (await db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId))).length;
+    const before = await subsNow();
+    const first = (await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'YEAR', promo: promo.code }).expect(201)).body.orderId as string;
+    const second = (await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'YEAR', promo: promo.code }).expect(201)).body.orderId as string;
+    const statusOf = async (id: string) => (await db.db.select().from(schema.orders).where(eq(schema.orders.id, id)))[0]!;
+    expect((await statusOf(first)).status).toBe('CANCELED');
+    expect((await promoRow(promo.id)).activations).toBe(1);
+
+    await pay(second);
+    expect(await subsNow()).toBe(before + 1);
+    const alertsBefore = t.alerts.length;
+    // Деньги за отменённый заказ всё же пришли: заказ оплачен, но прав не даёт; администратору — тревога вернуть деньги.
+    await pay(first);
+    const late = await statusOf(first);
+    expect(late.status).toBe('PAID');
+    expect(late.item).toMatchObject({ paidAfterCancel: true });
+    expect(await subsNow()).toBe(before + 1);
+    expect(t.alerts.slice(alertsBefore).map((a) => a.title)).toContain('Оплачен отменённый заказ — верните деньги');
+    // Третий раз тот же код не принимается.
+    const again = await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'YEAR', promo: promo.code }).expect(400);
+    expect(again.body.error.code).toBe('PROMO_USED');
+
+    // Брошенная оплата: через сутки заказ отменяется, активация возвращается.
+    const other = await makePromo({ kind: 'PERCENT', value: 10, maxActivations: 1 });
+    const abandoned = (await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH', promo: other.code }).expect(201)).body.orderId as string;
+    expect((await promoRow(other.id)).activations).toBe(1);
+    await db.db.update(schema.orders).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(schema.orders.id, abandoned));
+    expect(await t.app.get(PaymentsService).expireAbandoned()).toBeGreaterThanOrEqual(1);
+    expect((await statusOf(abandoned)).status).toBe('CANCELED');
+    expect((await promoRow(other.id)).activations).toBe(0);
   });
 
   it('P7.5 · промокод «фиксированная скидка»: рубли вычитаются, но к оплате остаётся не меньше 1 ₽', async () => {

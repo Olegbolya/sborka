@@ -1,5 +1,5 @@
 import { HttpException, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { AuditLogService } from '../auth/audit-log.service.js';
 import { DB } from '../tokens.js';
@@ -98,11 +98,14 @@ export class PromoService {
   async reserve(userId: string, raw: unknown, kind: OrderKindName, listKop: number, now = new Date()): Promise<PromoQuote & { redemptionId: string }> {
     return this.db.transaction(async (tx) => {
       const promo = await this.check(tx, userId, raw, kind, now, true);
-      // An earlier unpaid use by this person is given back first, so the count stays right.
+      // An earlier unpaid use by this person is given back first, so the count stays right. Its order is canceled with it
+      // (review P11.7-1, К-1): otherwise the old discounted order stays payable, and one code buys the tariff any number of times.
       const released = await tx
         .delete(schema.promoRedemptions)
         .where(and(eq(schema.promoRedemptions.promoId, promo.id), eq(schema.promoRedemptions.userId, userId)))
-        .returning({ id: schema.promoRedemptions.id });
+        .returning({ id: schema.promoRedemptions.id, orderId: schema.promoRedemptions.orderId });
+      const staleOrders = released.map((r) => r.orderId).filter((id): id is string => id !== null);
+      if (staleOrders.length > 0) await tx.update(schema.orders).set({ status: 'CANCELED' }).where(and(inArray(schema.orders.id, staleOrders), eq(schema.orders.status, 'PENDING')));
       if (released.length > 0) await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} - 1` }).where(eq(schema.promoCodes.id, promo.id));
       if (promo.maxActivations !== null && promo.activations - released.length >= promo.maxActivations) throw fail(400, 'PROMO_EXHAUSTED', 'Промокод уже использован максимальное число раз.');
       const [redemption] = await tx.insert(schema.promoRedemptions).values({ promoId: promo.id, userId }).returning({ id: schema.promoRedemptions.id });

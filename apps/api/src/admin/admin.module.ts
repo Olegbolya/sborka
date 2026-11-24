@@ -54,7 +54,7 @@ export class AdminModule {
         LibraryAdminService,
         SupportService,
       ],
-      exports: [FeatureFlagsService, ModerationService, NotificationsService, AuditLogService, SafetyService, BlockedIdentitiesService],
+      exports: [ALERTS, FeatureFlagsService, ModerationService, NotificationsService, AuditLogService, SafetyService, BlockedIdentitiesService],
     };
   }
 }
