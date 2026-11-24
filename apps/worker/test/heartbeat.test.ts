@@ -60,8 +60,12 @@ describe('настройки воркера', () => {
       databaseUrl: 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_dev',
       mediaDir: '/tmp/blokum-media',
       quarantineDir: '/tmp/blokum-quarantine',
+      backupDir: null,
     });
     expect(loadWorkerConfig({ DATA_ROOT: '/srv/blokum' }).diskPaths).toEqual(['/srv/blokum', '/']);
+    // P0.6 · ADR-160: в рабочей среде папка ночных копий проверяется по умолчанию.
+    expect(loadWorkerConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgresql://x@h/db' }).backupDir).toBe('/srv/blokum/backups');
+    expect(loadWorkerConfig({ BACKUP_DIR: '/data/copies' }).backupDir).toBe('/data/copies');
   });
 
   it('отклоняет неверный адрес и слишком частый heartbeat', () => {
