@@ -54,7 +54,8 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     const cfg = { phoneLogin: true };
     t = await startTestApp({ db: db.db, otpSender: otp, captchaVerifier: captcha, paymentProvider: new YooKassaProvider('1524621', 'test_dummy_secret', yoo.impl, 'https://api.yookassa.test/v3') }, cfg);
     tOff = await startTestApp({ db: dbOff.db, otpSender: otp, captchaVerifier: captcha, paymentProvider: null }, cfg);
-  });
+    // Две базы со всеми миграциями: на медленной машине CI это дольше 10 секунд по умолчанию.
+  }, 60_000);
   afterAll(async () => {
     await t?.app.close();
     await tOff?.app.close();
