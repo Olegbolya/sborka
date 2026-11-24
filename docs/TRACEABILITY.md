@@ -673,3 +673,4 @@
 | PL-25 | P11.5 | `packages/renderer/src/components/BlockView.tsx` | `packages/renderer/test/components.test.tsx`; `e2e/choice-limits.spec.ts` |
 | A-01 | P11.5 | `apps/api/src/auth/otp.service.ts`; `apps/api/src/auth/otp.controller.ts` | `apps/api/test/otp.test.ts`; `apps/api/test/otp.units.test.ts`; `apps/api/test/admin.test.ts` |
 | AD-05 | P11.3 | `apps/api/src/payments/payments.service.ts#markRefundedByHand`; `apps/api/src/payments/payments-admin.service.ts#refundByHand`; `apps/web/app/admin/payments/page.tsx` | `apps/api/test/robokassa.test.ts`; `e2e/payments-admin.spec.ts` |
+| TS-13 | P5.2 | `apps/api/src/play/smart-captcha.ts`; `apps/api/src/play/play.service.ts#admitAddress`; `apps/web/lib/play/smart-captcha.ts`; `apps/web/lib/play/client.ts#startSession`; `apps/web/lib/security-headers.ts` | `apps/api/test/play-session.test.ts`; `apps/web/test/play-start.test.ts`; `apps/web/test/security-headers.test.ts` |

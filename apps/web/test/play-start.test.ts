@@ -42,4 +42,32 @@ describe('PL-11 · старт прохождения на плохой сети 
     expect(res.ok).toBe(false);
     expect(s.calls).toHaveLength(2);
   });
+
+  it('TS-13 · много запусков с адреса: плеер один раз просит невидимую капчу и начинает прохождение с её токеном (ревью P11.7-3, В-6)', async () => {
+    const bodies: unknown[] = [];
+    let first = true;
+    const call = <T>(_path: string, init: { body: unknown }): Promise<T> => {
+      bodies.push(init.body);
+      if (first) {
+        first = false;
+        return Promise.reject(new ApiError(429, 'CAPTCHA_REQUIRED', 'Подтвердите, что вы не робот.', undefined, undefined, undefined, 'klyuch'));
+      }
+      return Promise.resolve({ sessionId: 'sessiya1234567890', versionId: 'v1' } as T);
+    };
+    const asked: string[] = [];
+    const res = await startSession('proekt', { proof: {} }, { call, wait: () => Promise.resolve(), captcha: (key) => (asked.push(key), Promise.resolve('token-kapchi')) });
+    expect(res.ok).toBe(true);
+    expect(asked).toEqual(['klyuch']);
+    expect(bodies[1]).toMatchObject({ captchaToken: 'token-kapchi' });
+  });
+
+  it('TS-13 · капчу закрыли или она не загрузилась — понятный отказ, без бесконечных повторов; повторный отказ с токеном — тоже', async () => {
+    const refuse = <T>(): Promise<T> => Promise.reject(new ApiError(429, 'CAPTCHA_REQUIRED', 'Подтвердите, что вы не робот.', undefined, undefined, undefined, 'klyuch'));
+    const closed = await startSession('proekt', { proof: {} }, { call: refuse, wait: () => Promise.resolve(), captcha: () => Promise.resolve(null) });
+    expect(closed).toEqual({ ok: false, code: 'CAPTCHA_REQUIRED', message: 'Не удалось подтвердить, что вы не робот. Обновите страницу и попробуйте ещё раз.' });
+    let asked = 0;
+    const again = await startSession('proekt', { proof: {} }, { call: refuse, wait: () => Promise.resolve(), captcha: () => (asked++, Promise.resolve('plokhoy')) });
+    expect(again).toMatchObject({ ok: false, code: 'CAPTCHA_REQUIRED' });
+    expect(asked).toBe(1);
+  });
 });

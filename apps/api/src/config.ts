@@ -54,6 +54,8 @@ export interface ApiConfig {
   paymentProvider?: 'yookassa' | 'robokassa';
   /** TS-05 · key of Yandex Safe Browsing; without it links are checked only against the own rules and the stop-list of domains. */
   safeBrowsingKey?: string;
+  /** TS-13 · Yandex SmartCaptcha before a start over the hourly limit of an address; without both keys a start over it is refused. */
+  smartCaptcha?: { clientKey: string; serverKey: string };
   /** D-07 · ADR-129 · the webhook may go to http:// and local addresses: only off production (the developer's machine, tests). */
   webhookAllowPrivate?: boolean;
   /** P8.7: a project is not published without an age category. On in production; the test runs publish hundreds of projects and leave it off. */
@@ -136,6 +138,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...(env.NEW_ACCOUNT_HOURS !== undefined && Number.isFinite(Number(env.NEW_ACCOUNT_HOURS)) && Number(env.NEW_ACCOUNT_HOURS) >= 0 ? { newAccountHours: Number(env.NEW_ACCOUNT_HOURS) } : {}),
     requireAgeRating: env.REQUIRE_AGE_RATING !== undefined ? env.REQUIRE_AGE_RATING !== '0' : production,
     requireConsents: env.REQUIRE_CONSENTS !== undefined ? env.REQUIRE_CONSENTS !== '0' : production,
+    ...(env.SMARTCAPTCHA_CLIENT_KEY?.trim() && env.SMARTCAPTCHA_SERVER_KEY?.trim() ? { smartCaptcha: { clientKey: env.SMARTCAPTCHA_CLIENT_KEY.trim(), serverKey: env.SMARTCAPTCHA_SERVER_KEY.trim() } } : {}),
     ...(env.YANDEX_SAFEBROWSING_KEY?.trim() ? { safeBrowsingKey: env.YANDEX_SAFEBROWSING_KEY.trim() } : {}),
     webhookAllowPrivate: !production,
     mediaDir: env.MEDIA_DIR ?? (production ? '/srv/blokum/media' : `${env.DATA_ROOT ?? '/tmp'}/blokum-media`),

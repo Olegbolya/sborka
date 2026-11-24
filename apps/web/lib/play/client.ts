@@ -1,5 +1,6 @@
 import { api, isApiError } from '../api-browser';
 import { type PlayView } from './api';
+import { askCaptcha } from './smart-captcha';
 
 /** What the browser keeps for the tab: the proof of the password and the confirmation of age (PL-08, PL-09). */
 export interface Proof {
@@ -70,6 +71,8 @@ export interface StartOptions {
   /** The page is gone: stop trying. */
   stopped?: () => boolean;
   call?: <T>(path: string, init: { method: 'POST'; body: unknown }) => Promise<T>;
+  /** TS-13 · asks the invisible captcha with the key the API gave; `null` — not passed. Replaced in tests. */
+  captcha?: (siteKey: string) => Promise<string | null>;
 }
 
 /** Waits `ms`, or less if the browser reports that the network is back. */
@@ -94,12 +97,21 @@ export async function startSession(projectId: string, body: { source?: string | 
   const wait = opts.wait ?? waitOrOnline;
   const call = opts.call ?? (<T>(path: string, init: { method: 'POST'; body: unknown }) => api<T>(path, init));
   const token = deviceToken();
-  const payload = { ...(token ? { deviceToken: token } : {}), ...(body.source ? { source: body.source } : {}), ...(body.proof.unlock ? { unlock: body.proof.unlock } : {}), ...(body.proof.age18 ? { age18: true } : {}) };
+  const payload: Record<string, unknown> = { ...(token ? { deviceToken: token } : {}), ...(body.source ? { source: body.source } : {}), ...(body.proof.unlock ? { unlock: body.proof.unlock } : {}), ...(body.proof.age18 ? { age18: true } : {}) };
   for (let attempt = 0; ; attempt++) {
     try {
       const session = await call<Started>(`/play/${encodeURIComponent(projectId)}/sessions`, { method: 'POST', body: payload });
       return { ok: true, session };
     } catch (e) {
+      // TS-13 · too many starts from this address: the captcha is asked once, and the start is sent again with its token.
+      if (isApiError(e) && e.code === 'CAPTCHA_REQUIRED' && e.captchaKey && !payload.captchaToken) {
+        const solved = await (opts.captcha ?? askCaptcha)(e.captchaKey);
+        if (solved) {
+          payload.captchaToken = solved;
+          continue;
+        }
+        return { ok: false, code: e.code, message: 'Не удалось подтвердить, что вы не робот. Обновите страницу и попробуйте ещё раз.' };
+      }
       if (!transient(e) && isApiError(e)) return { ok: false, code: e.code, message: e.message };
       if (opts.stopped?.()) return { ok: false, code: 'STOPPED', message: '' };
       await wait(START_DELAYS[Math.min(attempt, START_DELAYS.length - 1)]!);

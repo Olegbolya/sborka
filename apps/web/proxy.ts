@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { REQUEST_ID_HEADER, newRequestId, normalizeRequestId } from '@blokum/observability';
 import { analyticsAllowed, metrikaId } from './lib/analytics';
 import { devPagesEnabled } from './lib/dev/dev-pages';
-import { newNonce, securityHeaders } from './lib/security-headers';
+import { captchaAllowed, newNonce, securityHeaders } from './lib/security-headers';
 
 /**
  * Every page request gets an id (or keeps a safe incoming one). The id is passed to server code
@@ -15,7 +15,7 @@ export function proxy(request: NextRequest): NextResponse {
   }
   const id = normalizeRequestId(request.headers.get(REQUEST_ID_HEADER)) ?? newRequestId();
   const nonce = newNonce();
-  const security = securityHeaders(request.nextUrl.pathname, { nonce, analytics: metrikaId(process.env.YANDEX_METRIKA_ID) !== null && analyticsAllowed(request.nextUrl.pathname), ...(process.env.MEDIA_ORIGIN ? { mediaOrigin: process.env.MEDIA_ORIGIN } : {}), development: process.env.NODE_ENV !== 'production' });
+  const security = securityHeaders(request.nextUrl.pathname, { nonce, analytics: metrikaId(process.env.YANDEX_METRIKA_ID) !== null && analyticsAllowed(request.nextUrl.pathname), ...(process.env.MEDIA_ORIGIN ? { mediaOrigin: process.env.MEDIA_ORIGIN } : {}), development: process.env.NODE_ENV !== 'production', captcha: captchaAllowed(request.nextUrl.pathname) });
   const headers = new Headers(request.headers);
   headers.set(REQUEST_ID_HEADER, id);
   // Next.js reads the policy of the request to put the nonce on its own scripts.

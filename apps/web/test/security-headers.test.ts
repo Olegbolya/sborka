@@ -41,4 +41,16 @@ describe('N-04 · заголовки безопасности', () => {
     expect(hosts).toEqual(['https://media.blokker.ru', 'https://media.blokker.ru', 'https://media.blokker.ru', 'https://media.blokker.ru']);
     expect(contentSecurityPolicy({ nonce: 'a' })).not.toMatch(/https?:\/\//);
   });
+
+  it('TS-13: хост SmartCaptcha пускается только на страницы прохождения — скрипт, рамка задания, картинки', async () => {
+    const { captchaAllowed, CAPTCHA_HOST } = await import('../lib/security-headers');
+    expect(captchaAllowed('/s/moya-sborka')).toBe(true);
+    expect(captchaAllowed('/q/kod')).toBe(true);
+    for (const page of ['/', '/cabinet/projects', '/admin', '/b/tablo', '/app/projects/x']) expect(captchaAllowed(page)).toBe(false);
+    const player = contentSecurityPolicy({ nonce: 'a', captcha: true });
+    expect(player).toContain(`frame-src 'self' ${CAPTCHA_HOST}`);
+    expect(player).toMatch(new RegExp(`script-src [^;]*${CAPTCHA_HOST}`));
+    expect(contentSecurityPolicy({ nonce: 'a' })).not.toContain(CAPTCHA_HOST);
+  });
 });
+

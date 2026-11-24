@@ -63,6 +63,8 @@ export interface AppDeps {
   /** Needed only when phone login is on (`config.phoneLogin`). */
   otpSender?: OtpSender;
   captchaVerifier?: CaptchaVerifier;
+  /** TS-13 · the requests to SmartCaptcha (replaced in tests). */
+  captchaFetch?: typeof fetch;
   /** null — no mail service connected (A-03 answers «почта не подключена»). */
   emailSender?: EmailSender | null;
   /** P4.1: override the BullMQ queue (no-op stub in tests). */
@@ -89,7 +91,7 @@ export class AppModule {
     const emailSender: EmailSender | null = deps.emailSender !== undefined ? deps.emailSender : production ? null : new DevEmailSender();
     return {
       module: AppModule,
-      imports: [DatabaseModule.forRoot(deps.db), AdminModule.register({ alerts: deps.alerts, emailSender, config, probes: deps.probes, linkReputation: deps.linkReputation !== undefined ? deps.linkReputation : config.safeBrowsingKey ? new YandexSafeBrowsing(config.safeBrowsingKey) : null }), AuthModule, MailModule, MediaModule.register(config, deps.mediaQueue), ProjectsModule.register(config.webUrl, config.requireAgeRating === true, config.mediaDir, config.exportsDir), ThemesModule.register(config), PlayModule.register(config), ReportsModule.register(config), FontsModule.register(config), PaymentsModule.register(config, deps.paymentProvider), LibraryModule.register(config), EditorModule, VkModule.register(config, deps.vkFetch), WebhooksModule.register(config, deps.webhookSender), BoardModule],
+      imports: [DatabaseModule.forRoot(deps.db), AdminModule.register({ alerts: deps.alerts, emailSender, config, probes: deps.probes, linkReputation: deps.linkReputation !== undefined ? deps.linkReputation : config.safeBrowsingKey ? new YandexSafeBrowsing(config.safeBrowsingKey) : null }), AuthModule, MailModule, MediaModule.register(config, deps.mediaQueue), ProjectsModule.register(config.webUrl, config.requireAgeRating === true, config.mediaDir, config.exportsDir), ThemesModule.register(config), PlayModule.register(config, deps.captchaFetch), ReportsModule.register(config), FontsModule.register(config), PaymentsModule.register(config, deps.paymentProvider), LibraryModule.register(config), EditorModule, VkModule.register(config, deps.vkFetch), WebhooksModule.register(config, deps.webhookSender), BoardModule],
       controllers: [
         HealthController,
         ...(config.phoneLogin ? [OtpController] : []),

@@ -13,22 +13,32 @@ export interface HeaderOptions {
   analytics?: boolean;
   /** In development React needs `eval` to rebuild stacks; the production build never gets it. */
   development?: boolean;
+  /** TS-13 · the page of the player may ask Yandex SmartCaptcha (its script, its frame); no other page lets its host in. */
+  captcha?: boolean;
 }
 
-export function contentSecurityPolicy({ nonce, mediaOrigin, analytics = false, development = false }: HeaderOptions): string {
+/** TS-13 · the host of Yandex SmartCaptcha: the script, the frame of the task and its pictures. */
+export const CAPTCHA_HOST = 'https://smartcaptcha.yandexcloud.net';
+
+/** The pages where a participant starts a passage (`/s/…`, `/q/…`). */
+export const captchaAllowed = (pathname: string): boolean => /^\/(s|q)\//.test(pathname);
+
+export function contentSecurityPolicy({ nonce, mediaOrigin, analytics = false, development = false, captcha = false }: HeaderOptions): string {
   const counter = analytics ? ` ${METRIKA_HOST}` : '';
+  const check = captcha ? ` ${CAPTCHA_HOST}` : '';
   const media = mediaOrigin ? ` ${mediaOrigin}` : '';
   const directives: Array<[string, string]> = [
     ['default-src', "'self'"],
     // `strict-dynamic`: scripts that a trusted script loads are trusted too; 'wasm-unsafe-eval' is for the animation player (WebAssembly).
-    ['script-src', `'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${development ? " 'unsafe-eval'" : ''}`],
-    ['style-src-elem', `'self' 'nonce-${nonce}'`],
+    ['script-src', `'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'${development ? " 'unsafe-eval'" : ''}${check}`],
+    ['style-src-elem', `'self' 'nonce-${nonce}'${check}`],
     // The inline `style` of a block is how the renderer places it; it cannot carry a nonce.
     ['style-src-attr', "'unsafe-inline'"],
-    ['img-src', `'self' data: blob:${media}${counter}`],
+    ['img-src', `'self' data: blob:${media}${counter}${check}`],
     ['media-src', `'self' blob:${media}`],
     ['font-src', `'self' data:${media}`],
-    ['connect-src', `'self'${media}${counter}${development ? ' ws:' : ''}`],
+    ['connect-src', `'self'${media}${counter}${check}${development ? ' ws:' : ''}`],
+    ['frame-src', `'self'${check}`],
     ['worker-src', "'self' blob:"],
     ['object-src', "'none'"],
     ['base-uri', "'self'"],

@@ -42,7 +42,7 @@ export class PlayController {
   /** PL-11 · the start of a passage (docs/02-ARCHITECTURE.md §6: `POST /play/:projectId/sessions`). */
   @Post(':projectId/sessions')
   @HttpCode(201)
-  start(@Param('projectId') projectId: string, @Body() body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown }, @Headers('user-agent') ua: string | undefined, @Ip() ip: string) {
+  start(@Param('projectId') projectId: string, @Body() body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown; captchaToken?: unknown }, @Headers('user-agent') ua: string | undefined, @Ip() ip: string) {
     return this.play.start(projectId, body ?? {}, ua, ip);
   }
 

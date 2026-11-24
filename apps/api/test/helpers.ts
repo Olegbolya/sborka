@@ -80,8 +80,21 @@ export async function createTestDb(): Promise<TestDb> {
       await handle.close();
       const c = new pg.Client({ connectionString: TEST_BASE_URL });
       await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-      await c.end();
+      try {
+        // An autovacuum worker of PostgreSQL runs as the superuser: FORCE may not stop it ("permission denied to terminate process").
+        // It finishes in a moment, so the drop is tried again a few times; any other error is thrown at once.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+            break;
+          } catch (e) {
+            if (attempt >= 20 || !/permission denied to terminate process/.test((e as Error).message)) throw e;
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        }
+      } finally {
+        await c.end();
+      }
     },
   };
 }

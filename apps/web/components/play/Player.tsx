@@ -12,7 +12,7 @@ import { PlayClient, type PlayTransport } from '../../lib/play/play-client';
 import { AdBanner, PlayFooter, boardHref, buildSimilarHref, copyHref } from './PlayFooter';
 import './player.css';
 
-const REFUSALS: Record<string, string> = { ALREADY_PLAYED: 'Вы уже проходили', TEMPORARILY_UNAVAILABLE: 'Временно недоступно', CLOSED: 'Сборка закрыта', NOT_OPEN: 'Пока закрыто', TOO_MANY_REQUESTS: 'Слишком часто' };
+const REFUSALS: Record<string, string> = { ALREADY_PLAYED: 'Вы уже проходили', TEMPORARILY_UNAVAILABLE: 'Временно недоступно', CLOSED: 'Сборка закрыта', NOT_OPEN: 'Пока закрыто', TOO_MANY_REQUESTS: 'Слишком часто', CAPTCHA_REQUIRED: 'Проверка не пройдена' };
 
 const sessionKey = (projectId: string) => `bk:session:${projectId}`;
 const outboxKey = (sessionId: string) => `bk:outbox:${sessionId}`;

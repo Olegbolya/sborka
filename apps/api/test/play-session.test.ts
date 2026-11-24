@@ -310,6 +310,40 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     }
   });
 
+  it('TS-13 · сверх лимита адреса — невидимая SmartCaptcha вместо отказа: решённая капча пускает, нерешённая и подделанная — нет, сверх десяти лимитов — отказ (ревью P11.7-3, В-6)', async () => {
+    const z = await quiz();
+    const checked: Array<{ token: string; ip: string; secret: string }> = [];
+    const captchaFetch = vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+      const form = new URLSearchParams(typeof init?.body === 'string' ? init.body : '');
+      checked.push({ token: form.get('token') ?? '', ip: form.get('ip') ?? '', secret: form.get('secret') ?? '' });
+      return Promise.resolve(new Response(JSON.stringify({ status: form.get('token') === 'chelovek' ? 'ok' : 'failed' }), { status: 200 }));
+    }) as unknown as typeof fetch;
+    const limited = await startTestApp({ db: db.db, captchaFetch }, { playLimits: { startsPerHourPerIp: 2, answersPerMinutePerSession: 240 }, smartCaptcha: { clientKey: 'klyuch-klienta', serverKey: 'klyuch-servera' } });
+    try {
+      const startWith = (body: object) => request(limited.http()).post(`/${API_PREFIX}/play/${z.id}/sessions`).set('X-Blokum-CSRF', '1').set('X-Forwarded-For', '203.0.113.21').send(body);
+      await startWith({}).expect(201);
+      await startWith({}).expect(201);
+      // Третий запуск с того же адреса: не отказ, а просьба пройти капчу; ключ клиента — в ответе, ключа сервера там нет.
+      const asked = await startWith({}).expect(429);
+      expect(asked.body.error).toMatchObject({ code: 'CAPTCHA_REQUIRED', message: 'Подтвердите, что вы не робот.', captchaKey: 'klyuch-klienta' });
+      expect(JSON.stringify(asked.body)).not.toContain('klyuch-servera');
+      expect((await startWith({ captchaToken: 'robot' }).expect(429)).body.error.code).toBe('CAPTCHA_REQUIRED');
+      await startWith({ captchaToken: 'chelovek' }).expect(201);
+      // Яндекс получил ключ сервера и настоящий адрес участника.
+      expect(checked.at(-1)).toEqual({ token: 'chelovek', ip: '203.0.113.21', secret: 'klyuch-servera' });
+      // Сервис капчи не отвечает — участника пускаем (так советует Яндекс), потолок всё равно держит.
+      vi.mocked(captchaFetch).mockImplementationOnce(() => Promise.reject(new Error('нет сети')));
+      await startWith({ captchaToken: 'lyuboy' }).expect(201);
+      // Потолок: десять лимитов в час (здесь 20 запусков) — дальше отказ даже с решённой капчей.
+      const ip = (await db.db.select({ h: schema.participantSessions.ipHash }).from(schema.participantSessions).where(eq(schema.participantSessions.projectId, z.id)))[0]!.h;
+      const [one] = await db.db.select().from(schema.participantSessions).where(eq(schema.participantSessions.projectId, z.id));
+      await db.db.insert(schema.participantSessions).values(Array.from({ length: 16 }, () => ({ projectId: z.id, versionId: one!.versionId, ipHash: ip })));
+      expect((await startWith({ captchaToken: 'chelovek' }).expect(429)).body.error.code).toBe('TOO_MANY_REQUESTS');
+    } finally {
+      await limited.app.close();
+    }
+  });
+
   it('L-02, PL-15 · ветка по баллам решается на сервере: «баллы за вопрос ≥ 7» ведёт на нужный экран, иначе — дальше', async () => {
     const created = (await call(t, cookie, 'post', '/projects', { title: 'Ветка' }).expect(200)).body as { id: string; document: ProjectDocument; draftVersionNumber: number };
     const doc = created.document;

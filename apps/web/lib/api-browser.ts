@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly issues?: Array<{ code: string; message: string; path: Array<string | number> }>,
     /** OPTION_TAKEN (B-24): the options someone else took first, to bring the participant back to the question. */
     readonly takenOptionIds?: string[],
+    /** CAPTCHA_REQUIRED (TS-13): the public key of the SmartCaptcha widget. */
+    readonly captchaKey?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -25,11 +27,13 @@ async function toApiError(res: Response): Promise<ApiError> {
   let revision: number | undefined;
   let issues: ApiError['issues'];
   let taken: string[] | undefined;
+  let captchaKey: string | undefined;
   try {
-    const body = (await res.json()) as { error?: { code?: string; message?: string; currentRevision?: number; issues?: ApiError['issues']; takenOptionIds?: unknown }; message?: unknown };
+    const body = (await res.json()) as { error?: { code?: string; message?: string; currentRevision?: number; issues?: ApiError['issues']; takenOptionIds?: unknown; captchaKey?: unknown }; message?: unknown };
     revision = body.error?.currentRevision;
     issues = body.error?.issues;
     if (Array.isArray(body.error?.takenOptionIds)) taken = body.error.takenOptionIds.filter((x): x is string => typeof x === 'string');
+    if (typeof body.error?.captchaKey === 'string') captchaKey = body.error.captchaKey;
     if (body.error?.code) code = body.error.code;
     if (body.error?.message) message = body.error.message;
     else if (typeof body.message === 'string' && /[а-яё]/i.test(body.message)) message = body.message;
@@ -41,7 +45,7 @@ async function toApiError(res: Response): Promise<ApiError> {
   if (res.status === 403 && code === 'CONSENT_REQUIRED' && typeof window !== 'undefined' && !window.location.pathname.startsWith('/onboarding')) {
     window.location.assign('/onboarding');
   }
-  return new ApiError(res.status, code, message, revision, issues, taken);
+  return new ApiError(res.status, code, message, revision, issues, taken, captchaKey);
 }
 
 /**

@@ -93,6 +93,12 @@ done
 for k in ROBOKASSA_PASSWORD1 ROBOKASSA_PASSWORD2 ROBOKASSA_PASSWORD3; do
   inject_secret "$k" "${!k:-}"
 done
+# TS-13 (ADR-167): ключи Yandex SmartCaptcha — капча перед стартом прохождения, когда с адреса слишком много запусков.
+for k in SMARTCAPTCHA_CLIENT_KEY SMARTCAPTCHA_SERVER_KEY; do
+  inject_secret "$k" "${!k:-}"
+done
+# P10.7: номер счётчика Яндекс Метрики — счётчик и cookie-баннер на лендинге и в кабинете (не в плеере и не в админке).
+inject_secret YANDEX_METRIKA_ID "${YANDEX_METRIKA_ID:-}"
 
 # Режим «до запуска» в .env.prod следует за infra/server.env: когда владелец снимает пароль с сайта, служебные галереи /dev
 # закрываются тем же деплоем, а не остаются открытыми всем.

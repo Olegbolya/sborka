@@ -14,6 +14,10 @@ import { LocalStorageService, servedKey } from '../media/storage.js';
 import { type ProjectSettings } from '../projects/projects.service.js';
 import { checkUnlockToken, deviceHash, unlockToken, verifyPassword } from './secrets.js';
 import { type CreatorLimitNotice, creatorLimitNotice } from './creator-limits.js';
+import { PLAY_CAPTCHA, type PlayCaptcha } from './smart-captcha.js';
+
+/** With the captcha, an address may start up to this many hourly limits; past that even a solved captcha is refused (a farm of solvers). */
+const CAPTCHA_CEILING = 10;
 
 /** The first state a participant meets (docs/01-PRODUCT-SPEC.md §10.3). */
 export type PlayView = PlayOpen | PlayBlocked;
@@ -162,7 +166,21 @@ export class PlayService {
     @Optional() private readonly flags?: FeatureFlagsService,
     @Optional() private readonly notifications?: NotificationsService,
     @Optional() private readonly board?: BoardService,
+    @Optional() @Inject(PLAY_CAPTCHA) private readonly captcha?: PlayCaptcha | null,
   ) {}
+
+  /**
+   * TS-13 · over the hourly limit of an address a start needs the captcha (review P11.7-3, В-6): many people behind one address are
+   * let in one by one, a script is not. Without the keys of SmartCaptcha, and over ten limits an hour in any case, the start is refused.
+   */
+  private async admitAddress(recent: number, token: unknown, ip: string): Promise<void> {
+    const limit = this.config.playLimits?.startsPerHourPerIp ?? 120;
+    if (recent < limit) return;
+    const refused = fail(429, 'TOO_MANY_REQUESTS', 'Слишком много запусков с вашего адреса. Попробуйте позже.');
+    if (!this.captcha || recent >= limit * CAPTCHA_CEILING) throw refused;
+    if (typeof token === 'string' && token && (await this.captcha.verify(token, ip))) return;
+    throw new HttpException({ error: { code: 'CAPTCHA_REQUIRED', message: 'Подтвердите, что вы не робот.', captchaKey: this.captcha.clientKey } }, 429);
+  }
 
   private async published(by: { slug: string } | { projectId: string }) {
     // AD-07: with the player off every project answers «Недоступно».
@@ -577,12 +595,12 @@ export class PlayService {
    * PL-06…PL-11 · the start of a passage: the checks of §10.3 in their order, then the admission under a lock so that a
    * flood of starts never goes over a limit (the project's own limits and the monthly limit of the tariff).
    */
-  async start(projectId: string, body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown }, userAgent: string | undefined, ip: string, now = new Date()): Promise<{ sessionId: string; versionId: string }> {
+  async start(projectId: string, body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown; captchaToken?: unknown }, userAgent: string | undefined, ip: string, now = new Date()): Promise<{ sessionId: string; versionId: string }> {
     const p = await this.published({ projectId });
     // TS-13: starts are limited by the hash of the address (rotating every day; the address itself is not kept).
     const ipHash = hashIp(ip, now, 64);
     const [recent] = await this.db.select({ n: count() }).from(schema.participantSessions).where(and(eq(schema.participantSessions.ipHash, ipHash), gte(schema.participantSessions.startedAt, new Date(now.getTime() - 3_600_000))));
-    if ((recent?.n ?? 0) >= (this.config.playLimits?.startsPerHourPerIp ?? 120)) throw fail(429, 'TOO_MANY_REQUESTS', 'Слишком много запусков с вашего адреса. Попробуйте позже.');
+    await this.admitAddress(recent?.n ?? 0, body.captchaToken, ip);
     const closed = await this.closedReason(p, now);
     if (closed) throw fail(403, closed.state === 'not_open' ? 'NOT_OPEN' : 'CLOSED', closed.text);
     if (!this.unlocked(p, typeof body.unlock === 'string' ? body.unlock : undefined)) throw fail(403, 'PASSWORD_REQUIRED', 'Нужен пароль.');
