@@ -220,13 +220,33 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
   /** PL-11 · the place of the passage and the variables of scenarios, to continue after a reload. */
   async saveState(sessionId: string, state: unknown): Promise<{ saved: true }> {
     this.throttle(sessionId);
-    const { session } = await this.load(sessionId);
+    const { session, doc } = await this.load(sessionId);
     if (session.status !== 'IN_PROGRESS') throw fail(409, 'SESSION_FINISHED', 'Прохождение уже завершено.');
     if (typeof state !== 'object' || state === null || Array.isArray(state)) throw fail(400, 'INVALID_INPUT', 'Неверное состояние');
     if (Buffer.byteLength(JSON.stringify(state)) > MAX_STATE_BYTES) throw fail(413, 'STATE_TOO_LARGE', 'Состояние слишком большое.');
     // Only what resuming needs; the result and the totals are the server's and are never taken from here.
     const { screenId, history, variables } = state as Record<string, unknown>;
-    const kept = { ...(typeof screenId === 'string' ? { screenId } : {}), ...(Array.isArray(history) ? { history: history.filter((h): h is string => typeof h === 'string').slice(-200) } : {}), ...(variables && typeof variables === 'object' ? { variables } : {}) };
+    // Review P11.7-3, В-1 · the result, the branches and the message to the creator read these variables: only declared ones are kept,
+    // each checked by its type and range the same way as `values` (a value that does not fit refuses the whole state).
+    const declared = new Map(doc.variables.map((v) => [v.id, v]));
+    const checkedVars: Record<string, unknown> = {};
+    if (variables && typeof variables === 'object' && !Array.isArray(variables)) {
+      for (const [id, value] of Object.entries(variables as Record<string, unknown>)) {
+        const def = declared.get(id);
+        if (!def) continue;
+        const v = this.plausible(def.type, value, def.name);
+        // The speed of change since the last saved place (or the start): a number cannot grow faster than a person plays.
+        if (def.type === 'number' && typeof v === 'number') {
+          const before = ((session.runtimeState ?? {}) as { variables?: Record<string, unknown> }).variables?.[id];
+          const was = typeof before === 'number' ? before : typeof def.initial === 'number' ? def.initial : 0;
+          const since = typeof before === 'number' ? session.lastActivityAt : session.startedAt;
+          const seconds = Math.max(0, (Date.now() - since.getTime()) / 1000);
+          if (Math.abs(v - was) > MAX_CHANGE_BASE + MAX_CHANGE_PER_SECOND * seconds) throw fail(422, 'CHANGE_TOO_FAST', `Значение «${def.name}» изменилось слишком быстро`);
+        }
+        checkedVars[id] = v;
+      }
+    }
+    const kept = { ...(typeof screenId === 'string' && doc.screens.some((x) => x.id === screenId) ? { screenId } : {}), ...(Array.isArray(history) ? { history: history.filter((h): h is string => typeof h === 'string' && doc.screens.some((x) => x.id === h)).slice(-200) } : {}), ...(variables && typeof variables === 'object' ? { variables: checkedVars } : {}) };
     await this.db
       .update(schema.participantSessions)
       .set({ runtimeState: { ...(session.runtimeState ?? {}), ...kept }, lastActivityAt: new Date() })

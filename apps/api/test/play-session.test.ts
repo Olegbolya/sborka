@@ -250,14 +250,15 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     const z = await quiz('none');
     const sid = await startSession(z.id);
     await answer(sid, z.q1.id, { kind: 'choice', optionIds: [z.q1.optionIds[0]!] }).expect(200);
-    await open(t, 'put', `/play/sessions/${sid}/state`, { screenId: 'ekran', history: ['a', 'b'], variables: { ochki: 3 }, score: 999, result: 'подмена' }).expect(200);
+    await open(t, 'put', `/play/sessions/${sid}/state`, { screenId: z.resultScreen, history: [z.resultScreen, 'netakogo_ekrana'], variables: { ochki: 3 }, score: 999, result: 'подмена' }).expect(200);
     // Новая публикация с другим названием.
     const project = (await call(t, cookie, 'get', `/projects/${z.id}`).expect(200)).body as { document: ProjectDocument; draftVersionNumber: number };
     project.document.meta.title = 'Новое название';
     await call(t, cookie, 'put', `/projects/${z.id}/draft`, { document: project.document }).set('If-Match', String(project.draftVersionNumber)).expect(200);
     await call(t, cookie, 'post', `/projects/${z.id}/publish`).expect(200);
     const resumed = (await open(t, 'get', `/play/sessions/${sid}`).expect(200)).body;
-    expect(resumed).toMatchObject({ status: 'IN_PROGRESS', runtimeState: { screenId: 'ekran', history: ['a', 'b'], variables: { ochki: 3 } }, view: { state: 'ok', title: 'Викторина' } });
+    // Ревью P11.7-3, В-1: необъявленная переменная и несуществующий экран не сохраняются.
+    expect(resumed).toMatchObject({ status: 'IN_PROGRESS', runtimeState: { screenId: z.resultScreen, history: [z.resultScreen], variables: {} }, view: { state: 'ok', title: 'Викторина' } });
     expect(resumed.runtimeState.score).toBeUndefined();
     expect(resumed.runtimeState.result).toBeUndefined();
     expect(resumed.answers[z.q1.id]).toEqual({ kind: 'choice', optionIds: [z.q1.optionIds[0]] });
@@ -400,6 +401,18 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     // В кабинете видно, что значение посчитано на устройстве.
     const detail = (await call(t, cookie, 'get', `/projects/${g.id}/responses/${sid}`).expect(200)).body as { answers: Array<{ variableId: string | null; deviceReported: boolean }> };
     expect(detail.answers.find((a) => a.variableId === 'ochki_var')!.deviceReported).toBe(true);
+  });
+
+  it('PL-15 · VR-04 · переменные в сохранённом месте проверяются как значения с устройства: тип, диапазон, скорость роста (ревью P11.7-3, В-1)', async () => {
+    const g = await game([1, 1, 1]);
+    const sid = await startSession(g.id);
+    const put = (variables: object) => open(t, 'put', `/play/sessions/${sid}/state`, { variables });
+    await put({ ochki_var: 'много' }).expect(422);
+    await put({ ochki_var: 5_000_000_000 }).expect(422);
+    // Сразу после старта не может набраться полмиллиарда очков.
+    expect((await put({ ochki_var: 500_000_000 }).expect(422)).body.error.code).toBe('CHANGE_TOO_FAST');
+    await put({ ochki_var: 7, imya_var: 'Аня', lishnyaya: 99 }).expect(200);
+    expect((await open(t, 'get', `/play/sessions/${sid}`).expect(200)).body.runtimeState.variables).toEqual({ ochki_var: 7, imya_var: 'Аня' });
   });
 
   it('RN-02 · значение вне допустимого отклоняется целиком: не тот тип, вне диапазона, слишком быстрый рост, номер карты, лишние названия', async () => {
