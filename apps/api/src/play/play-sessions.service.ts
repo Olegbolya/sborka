@@ -45,6 +45,8 @@ interface Loaded {
   session: typeof schema.participantSessions.$inferSelect;
   doc: ProjectDocument;
   ownerId: string;
+  /** PL-06 · the creator's own limit of completions, re-checked at the end. */
+  settings: { maxCompletions?: number | null; closedText?: string | null };
 }
 
 /** The answers of a session as the engine reads them. */
@@ -78,13 +80,13 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     if (this.flags && !(await this.flags.isEnabled('PLAYER_ENABLED'))) throw gone();
     if (!SESSION_ID.test(sessionId)) throw gone();
     const [row] = await this.db
-      .select({ session: schema.participantSessions, document: schema.projectVersions.document, ownerId: schema.projects.ownerId, status: schema.projects.status, moderation: schema.projects.moderationStatus, deletedAt: schema.projects.deletedAt })
+      .select({ session: schema.participantSessions, document: schema.projectVersions.document, ownerId: schema.projects.ownerId, settings: schema.projects.settings, status: schema.projects.status, moderation: schema.projects.moderationStatus, deletedAt: schema.projects.deletedAt })
       .from(schema.participantSessions)
       .innerJoin(schema.projectVersions, eq(schema.projectVersions.id, schema.participantSessions.versionId))
       .innerJoin(schema.projects, eq(schema.projects.id, schema.participantSessions.projectId))
       .where(eq(schema.participantSessions.id, sessionId));
     if (!row || row.deletedAt || row.status !== 'PUBLISHED' || row.moderation === 'BLOCKED') throw gone();
-    return { session: row.session, doc: row.document as unknown as ProjectDocument, ownerId: row.ownerId };
+    return { session: row.session, doc: row.document as unknown as ProjectDocument, ownerId: row.ownerId, settings: row.settings ?? {} };
   }
 
   private throttle(sessionId: string, now = Date.now()): void {
@@ -260,7 +262,7 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
    */
   async complete(sessionId: string): Promise<{ score: number; max: number; correct: number; keyed: number; result: { key: string; screenId: string | null } | null; feedback: Array<{ blockId: string; correct: boolean | null; correctOptionIds: string[]; score: number }>; board: { place: number | null; total: number } | null }> {
     this.throttle(sessionId);
-    const { session, doc, ownerId } = await this.load(sessionId);
+    const { session, doc, ownerId, settings } = await this.load(sessionId);
     // 05-LEGAL §2.4, ADR-131: personal data left without the consent checkbox ticked is not kept — whatever the browser did.
     if (session.status === 'IN_PROGRESS') await this.dropUnconsentedPd(sessionId, doc);
     const answers = await this.answersOf(sessionId);
@@ -291,6 +293,15 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     let completions: number | null = null;
     if (session.status === 'IN_PROGRESS') {
       await this.db.transaction(async (tx) => {
+        // PL-06 · review P11.7-3, М-5: a passage holds a place in the creator's limit of completions only while it is active (24 h,
+        // see the start); one that comes back later may find every place taken by others. The count is read under the lock of the
+        // project — the same one the start takes — so two ends never both take the last place. The project lock comes before the
+        // locks of the options: the answers take only those, the start only account → project, so no two orders cross.
+        if (settings.maxCompletions) {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'project:' + session.projectId}))`);
+          const [counter] = await tx.select({ value: schema.limitCounters.value }).from(schema.limitCounters).where(and(eq(schema.limitCounters.projectId, session.projectId), eq(schema.limitCounters.kind, 'COMPLETIONS')));
+          if (Number(counter?.value ?? 0) >= settings.maxCompletions) throw fail(403, 'CLOSED', settings.closedText?.trim() || 'Сборка закрыта: все места уже заняты.');
+        }
         if (mine.length > 0) {
           await lockOptions(tx, session.projectId, mine.map((o) => o.optionId));
           const full = await fullOptionsFor(tx, session.projectId, doc, held, sessionId);

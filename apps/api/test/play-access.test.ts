@@ -140,6 +140,27 @@ describe('PL-06…PL-10 · проверки доступа и лимиты', () 
     await start(p.id).expect(201);
   }, 60_000);
 
+  it('PL-06 · ревью P11.7-3, М-5: вернувшееся через сутки прохождение не завершается сверх лимита завершённых; за последнее место — ровно одно', async () => {
+    const p = await published({ maxCompletions: 3, closedText: 'Места закончились' });
+    const ids = async () => (await Promise.all([start(p.id), start(p.id), start(p.id)])).map((r) => (r.body as { sessionId: string }).sessionId);
+    const stale = await ids();
+    // Три прохождения ушли больше чем на сутки — их места освободились, и пришли трое новых.
+    await db.db.update(schema.participantSessions).set({ lastActivityAt: new Date(Date.now() - 2 * 86_400_000) }).where(eq(schema.participantSessions.projectId, p.id));
+    const fresh = await ids();
+    for (const id of fresh.slice(0, 2)) await open(t, 'post', `/play/sessions/${id}/complete`).expect(200);
+    // Осталось одно место; за него одновременно завершаются третье новое и два вернувшихся — завершится ровно одно, лимит не превышен.
+    const race = await Promise.all([fresh[2]!, ...stale.slice(0, 2)].map((id) => open(t, 'post', `/play/sessions/${id}/complete`)));
+    expect(race.filter((r) => r.status === 200)).toHaveLength(1);
+    const refused = race.filter((r) => r.status === 403);
+    expect(refused).toHaveLength(2);
+    expect(refused[0]!.body.error).toMatchObject({ code: 'CLOSED', message: 'Места закончились' });
+    await open(t, 'post', `/play/sessions/${stale[2]!}/complete`).expect(403);
+    const done = (await rows(p.id)).filter((r) => r.status === 'COMPLETED');
+    expect(done).toHaveLength(3);
+    const [counter] = await db.db.select().from(schema.limitCounters).where(and(eq(schema.limitCounters.projectId, p.id), eq(schema.limitCounters.kind, 'COMPLETIONS')));
+    expect(counter!.value).toBe(3);
+  }, 60_000);
+
   it('PL-07 · месячный лимит тарифа: новые прохождения не начинаются («Временно недоступно»), прошлый месяц не считается', async () => {
     const p = await published();
     const old = new Date(Date.now() - 40 * 86_400_000);
