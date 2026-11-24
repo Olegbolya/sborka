@@ -188,6 +188,8 @@ export class OtpService {
       // AD-01: promote to ADMIN if this is the configured admin phone and role is still USER.
       if (this.config.adminPhone && u.phoneE164 === this.config.adminPhone && u.role === 'USER') {
         await this.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, u.id));
+        // Review P11.7-1, В-7: sessions opened before the promotion would become administrator sessions without the second step.
+        await this.db.update(schema.sessions).set({ revokedAt: new Date() }).where(and(eq(schema.sessions.userId, u.id), isNull(schema.sessions.revokedAt)));
         await this.auditLog.log({ actorId: u.id, action: 'ADMIN_ROLE_GRANTED', targetType: 'user', targetId: u.id });
         return { id: u.id, role: 'ADMIN', status: u.status, displayName: u.displayName, phoneE164: u.phoneE164, totpSecretEnc: u.totpSecretEnc };
       }

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, HttpException, Inject, Injectable, Optional } from '@nestjs/common';
 import { BlockedIdentitiesService } from '../admin/blocked-identities.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import type { ApiConfig } from '../config.js';
 import { API_CONFIG, DB, OAUTH_STATE_STORE } from '../tokens.js';
@@ -333,6 +333,8 @@ export class OAuthService {
       const u = existing[0].users;
       if (listed && u.role === 'USER') {
         await this.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, u.id));
+        // Review P11.7-1, В-7: sessions opened before the promotion would become administrator sessions without the second step.
+        await this.db.update(schema.sessions).set({ revokedAt: new Date() }).where(and(eq(schema.sessions.userId, u.id), isNull(schema.sessions.revokedAt)));
         await this.audit.log({ actorId: u.id, action: 'ROLE_ADMIN_BY_ACCOUNT', targetType: 'user', targetId: u.id });
         return { id: u.id, role: 'ADMIN', status: u.status, displayName: u.displayName, phoneE164: u.phoneE164 };
       }

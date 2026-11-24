@@ -343,7 +343,7 @@ describe('AD-01, AD-08 · Роли и админ', () => {
     await request(t.http()).post(`/${API_PREFIX}/auth/otp/totp-verify`).set('Cookie', pending).set('X-Blokum-CSRF', '1').send({ code: right }).expect(429);
   });
 
-  it('AD-01 · DELETE /auth/account/totp → отключает TOTP', async () => {
+  it('AD-01 · DELETE /auth/account/totp: без кода и с неверным кодом — отказ, с кодом из приложения — выключает (ревью P11.7-1, В-4)', async () => {
     if (skip()) return;
     const phone = '+79991250009';
     const cookie = await loginViaOtp(phone);
@@ -369,17 +369,52 @@ describe('AD-01, AD-08 · Роли и админ', () => {
       .send({ code: setupCode })
       .expect(200);
 
-    await request(t.http())
-      .delete(`/${API_PREFIX}/auth/account/totp`)
-      .set('Cookie', cookie)
-      .set('X-Blokum-CSRF', '1')
-      .expect(200);
+    const del = (body: object) => request(t.http()).delete(`/${API_PREFIX}/auth/account/totp`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send(body);
+    await del({}).expect(400);
+    await del({ code: String((Number(computeTotp(plainSecret)) + 1) % 1_000_000).padStart(6, '0') }).expect(400);
+    expect((await db.db.select({ s: schema.users.totpSecretEnc }).from(schema.users).where(eq(schema.users.phoneE164, phone)))[0]?.s).not.toBeNull();
+    await del({ code: computeTotp(plainSecret) }).expect(200);
 
     const after = await db.db
       .select({ totpSecretEnc: schema.users.totpSecretEnc })
       .from(schema.users)
       .where(eq(schema.users.phoneE164, phone));
     expect(after[0]?.totpSecretEnc).toBeNull();
+  });
+
+  it('AD-01 · администратор не может выключить второй шаг даже с кодом (ревью P11.7-1, В-4)', async () => {
+    if (skip()) return;
+    const phone = '+79991250019';
+    const cookie = await loginViaOtp(phone);
+    await request(t.http()).post(`/${API_PREFIX}/auth/account/totp/setup`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
+    const [row] = await db.db.select({ id: schema.users.id, s: schema.users.totpSecretEnc }).from(schema.users).where(eq(schema.users.phoneE164, phone));
+    const secret = decryptTotpSecret(row!.s!, testConfig.totpSecretKey);
+    await request(t.http()).post(`/${API_PREFIX}/auth/account/totp/confirm`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ code: computeTotp(secret) }).expect(200);
+    await db.db.update(schema.users).set({ role: 'MODERATOR' }).where(eq(schema.users.id, row!.id));
+    const res = await request(t.http()).delete(`/${API_PREFIX}/auth/account/totp`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ code: computeTotp(secret) });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('TOTP_REQUIRED_FOR_STAFF');
+    expect((await db.db.select({ s: schema.users.totpSecretEnc }).from(schema.users).where(eq(schema.users.id, row!.id)))[0]?.s).not.toBeNull();
+  });
+
+  it('AD-01 · повышение до администратора при входе завершает прежние сеансы аккаунта (ревью P11.7-1, В-7)', async () => {
+    if (skip()) return;
+    const phone = testConfig.adminPhone!;
+    await loginViaOtp('+79991250029');
+    // Аккаунт с телефоном администратора уже есть, но пока обычный пользователь, и у него открыт сеанс на другом устройстве.
+    let [u] = await db.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.phoneE164, phone));
+    if (!u) [u] = await db.db.insert(schema.users).values({ displayName: 'Будущий администратор', phoneE164: phone, role: 'USER', status: 'ACTIVE' }).returning({ id: schema.users.id });
+    await db.db.update(schema.users).set({ role: 'USER' }).where(eq(schema.users.id, u!.id));
+    const { SessionService } = await import('../src/auth/session.service.js');
+    const old = await t.app.get(SessionService).create(u!.id);
+    await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', `session=${old}`).expect(200);
+    // Вход по телефону администратора повышает роль — старый сеанс администратором не становится.
+    await request(t.http()).post(`/${API_PREFIX}/auth/otp/request`).set('X-Blokum-CSRF', '1').send({ phone, captchaToken: 'ok' }).expect(200);
+    const { code } = sentCodes[sentCodes.length - 1]!;
+    sentCodes.length = 0;
+    await request(t.http()).post(`/${API_PREFIX}/auth/otp/verify`).set('X-Blokum-CSRF', '1').send({ phone, code });
+    expect((await db.db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, u!.id)))[0]?.role).toBe('ADMIN');
+    await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', `session=${old}`).expect(401);
   });
 
   // ── Audit log append-only (AD-08) ─────────────────────────────────────────

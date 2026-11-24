@@ -365,10 +365,21 @@ export class AccountService {
   }
 
   /** AD-01: disable TOTP for the user (removes secret and backup codes). */
-  async disableTotp(userId: string, ip?: string): Promise<void> {
-    const rows = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+  async disableTotp(userId: string, rawCode: unknown, ip?: string): Promise<void> {
+    const rows = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc, role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
     if (!rows[0]?.totpSecretEnc) {
       throw new BadRequestException({ error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP не настроен' } });
+    }
+    // Review P11.7-1, В-4: a stolen session must not switch the second step off. For the staff it is required at all: a new
+    // authenticator is set up only through another administrator.
+    if (rows[0].role === 'ADMIN' || rows[0].role === 'MODERATOR') {
+      throw new ForbiddenException({ error: { code: 'TOTP_REQUIRED_FOR_STAFF', message: 'Для администраторов и модераторов второй шаг входа обязателен. Чтобы заменить приложение, обратитесь к другому администратору.' } });
+    }
+    const code = typeof rawCode === 'string' ? rawCode.replace(/\s/g, '') : '';
+    const ok = code !== '' && (this.totpSvc.verifyTotpCode(rows[0].totpSecretEnc, code) || (await this.totpSvc.verifyAndConsumeBackupCode(userId, code)));
+    if (!ok) {
+      await this.auditLog.log({ actorId: userId, action: 'TOTP_FAILED', targetType: 'user', targetId: userId, ip });
+      throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Чтобы выключить второй шаг, введите код из приложения или резервный код.' } });
     }
     await this.totpSvc.revokeTotp(userId);
     await this.auditLog.log({ actorId: userId, action: 'TOTP_DISABLED', targetType: 'user', targetId: userId, ip });

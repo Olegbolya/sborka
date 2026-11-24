@@ -198,9 +198,9 @@ export class AccountController {
   /** AD-01: disable TOTP (removes secret and backup codes). */
   @Delete('totp')
   @HttpCode(200)
-  async disableTotp(@CurrentUser() user: RequestUser, @Req() req: Request): Promise<{ ok: true }> {
+  async disableTotp(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() body: { code?: unknown } | undefined): Promise<{ ok: true }> {
     const ip = clientIp(req);
-    await this.account.disableTotp(user.id, ip);
+    await this.account.disableTotp(user.id, body?.code, ip);
     return { ok: true };
   }
 }
