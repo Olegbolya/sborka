@@ -185,6 +185,21 @@ describe('P8.4, P8.5 · заявления правообладателей и �
     expect(((await call(admin.cookie, 'get', `/admin/data-requests/${byPhone}/matches`).expect(200)).body as Array<{ id: string }>).map((m) => m.id)).toEqual([user!.id]);
     expect((await call(admin.cookie, 'get', `/admin/data-requests/${await make('nikto@example.ru')}/matches`).expect(200)).body).toEqual([]);
 
+    // Ревью P11.7-1, В-5: совпадение контакта ничего не доказывает — без подтверждения из самого аккаунта данные не выдаются и не удаляются.
+    expect((await call(admin.cookie, 'post', `/admin/data-requests/${byMail}/export`, { userId: user!.id }).expect(409)).body.error.code).toBe('NOT_CONFIRMED');
+    expect((await call(admin.cookie, 'post', `/admin/data-requests/${byMail}/delete`, { userId: user!.id }).expect(409)).body.error.code).toBe('NOT_CONFIRMED');
+    const moderator = await staff('MODERATOR');
+    await call(moderator.cookie, 'get', '/admin/data-requests').expect(403);
+    await call(moderator.cookie, 'post', `/admin/data-requests/${byMail}/ask-confirm`, { userId: user!.id }).expect(403);
+    await call(admin.cookie, 'post', `/admin/data-requests/${byMail}/ask-confirm`, { userId: user!.id }).expect(204);
+    const [note] = await db.db.select().from(schema.notifications).where(eq(schema.notifications.userId, user!.id));
+    expect(note!.title).toBe('Подтвердите запрос о ваших данных');
+    expect(note!.body).toContain(`/account?confirmRequest=${byMail}`);
+    const { SessionService } = await import('../src/auth/session.service.js');
+    const userCookie = `session=${await t.app.get(SessionService).create(user!.id)}`;
+    // Чужой человек подтвердить чужой запрос не может.
+    await call(admin.cookie, 'post', `/auth/account/data-requests/${byMail}/confirm`).expect(404);
+    await call(userCookie, 'post', `/auth/account/data-requests/${byMail}/confirm`).expect(204);
     const dump = (await call(admin.cookie, 'post', `/admin/data-requests/${byMail}/export`, { userId: user!.id }).expect(200)).body as { profile: { email: string; phoneE164: string }; projects: unknown[]; orders: unknown[] };
     expect(dump.profile).toMatchObject({ email: 'Ivan.Test@Example.ru', phoneE164: '79991234567' });
     expect(dump.projects).toEqual([]);

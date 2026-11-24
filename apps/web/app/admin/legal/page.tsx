@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { api } from '../../../lib/api-browser';
 import { Badge, Field, Notice, css, useAction, useLoad } from '../../../components/admin/ui';
+import { useMe } from '../../../components/admin/AdminShell';
 import { CASE_STATUS, CLAIM_STATUS, dateTime, remainingText } from '../../../lib/admin/format';
 
 interface Claim {
@@ -93,6 +94,9 @@ interface DataRequest {
   resolution: string | null;
   extendedAt: string | null;
   extensionReason: string | null;
+  confirmUserId: string | null;
+  confirmRequestedAt: string | null;
+  confirmedAt: string | null;
 }
 
 const DATA_KIND: Record<string, string> = { ACCESS: 'Узнать о своих данных', DELETE: 'Удалить данные', WITHDRAW: 'Отозвать согласие' };
@@ -108,10 +112,12 @@ interface Match {
 }
 
 /** P8.5 · кто найден по контакту из запроса: выгрузить его данные файлом или удалить (удаление — в два нажатия). */
-function MatchList({ requestId }: { requestId: string }) {
+function MatchList({ requestId, confirmation, onDone }: { requestId: string; confirmation: { userId: string | null; askedAt: string | null; confirmedAt: string | null }; onDone: () => void }) {
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [confirm, setConfirm] = useState('');
-  const { busy, error, ok, run } = useAction();
+  const { busy, error, ok, run } = useAction(onDone);
+  // Review P11.7-1, В-5: the account confirms the request itself before its data is exported or deleted.
+  const ask = (userId: string) => run(() => api(`/admin/data-requests/${requestId}/ask-confirm`, { method: 'POST', body: { userId } }), 'Человеку отправлена просьба подтвердить запрос в его кабинете');
   const find = () => run(async () => setMatches(await api<Match[]>(`/admin/data-requests/${requestId}/matches`)), 'Поиск выполнен');
   const download = (userId: string) =>
     run(async () => {
@@ -140,8 +146,18 @@ function MatchList({ requestId }: { requestId: string }) {
             <strong>{m.displayName}</strong> · {m.email ?? 'почты нет'} · с {dateTime(m.createdAt)}
             {m.deletedAt ? ' · уже удалён' : ''}{m.legalHold ? ' · юридический холд' : ''}
           </span>
-          <button type="button" style={css.btnLight} disabled={busy} onClick={() => void download(m.id)}>Выгрузить данные</button>
-          {!m.deletedAt && !m.legalHold ? (
+          {confirmation.userId === m.id && confirmation.confirmedAt ? (
+            <Badge color="#16a34a">Подтверждено человеком {dateTime(confirmation.confirmedAt)}</Badge>
+          ) : (
+            <>
+              {confirmation.userId === m.id && confirmation.askedAt ? <span style={css.muted}>Ждём подтверждения с {dateTime(confirmation.askedAt)}</span> : null}
+              <button type="button" style={css.btnLight} disabled={busy} onClick={() => void ask(m.id)} data-testid="data-ask-confirm">
+                {confirmation.userId === m.id ? 'Попросить ещё раз' : 'Попросить подтверждение'}
+              </button>
+            </>
+          )}
+          {confirmation.userId === m.id && confirmation.confirmedAt ? <button type="button" style={css.btnLight} disabled={busy} onClick={() => void download(m.id)}>Выгрузить данные</button> : null}
+          {confirmation.userId === m.id && confirmation.confirmedAt && !m.deletedAt && !m.legalHold ? (
             confirm === m.id ? (
               <button type="button" style={css.btnDanger} disabled={busy} onClick={() => void remove(m.id)}>Да, удалить данные</button>
             ) : (
@@ -219,7 +235,7 @@ function DataRequestCard({ r, onDone }: { r: DataRequest; onDone: () => void }) 
       </p>
       {r.extendedAt ? <p style={css.muted}>Срок продлён {dateTime(r.extendedAt)}: {r.extensionReason}</p> : null}
       {r.resolution ? <p style={css.muted}>Ответ: {r.resolution}</p> : null}
-      {open ? <MatchList requestId={r.id} /> : null}
+      {open ? <MatchList requestId={r.id} confirmation={{ userId: r.confirmUserId, askedAt: r.confirmRequestedAt, confirmedAt: r.confirmedAt }} onDone={onDone} /> : null}
       {open ? <ParticipantList requestId={r.id} /> : null}
       {open ? (
         <>
@@ -271,7 +287,9 @@ function AuthorityCard({ r, onDone }: { r: Authority; onDone: () => void }) {
 export default function LegalPage() {
   const claims = useLoad(() => api<Claim[]>('/admin/copyright-claims'));
   const authority = useLoad(() => api<Authority[]>('/admin/authority-requests'));
-  const dataRequests = useLoad(() => api<DataRequest[]>('/admin/data-requests'));
+  // Review P11.7-1, В-5: requests about personal data are handled by administrators only, not by moderators of content.
+  const me = useMe();
+  const dataRequests = useLoad(() => (me.role === 'ADMIN' ? api<DataRequest[]>('/admin/data-requests') : Promise.resolve(null)), [me.role]);
   const [claim, setClaim] = useState({ claimant: '', objectDescription: '', urls: '', statement: '', projectId: '' });
   const [req, setReq] = useState({ source: '', number: '', subject: '', receivedAt: toLocalInput(new Date()), dueAt: toLocalInput(new Date(Date.now() + 24 * 3_600_000)) });
   const addClaim = useAction(claims.reload);
@@ -328,11 +346,15 @@ export default function LegalPage() {
         </div>
         <p><button type="submit" style={css.btn} disabled={addReq.busy}>Записать</button></p>
       </form>
-      <h1 style={{ ...css.h1, marginTop: 36 }}>Запросы людей о персональных данных</h1>
-      <p style={css.muted}>Приходят с формы «Запрос о персональных данных». Срок ответа — 10 рабочих дней, один раз его можно продлить на 5 с объяснением причины.</p>
-      {dataRequests.error ? <p role="alert" style={css.error}>{dataRequests.error}</p> : null}
-      {dataRequests.data?.length === 0 ? <p style={css.muted}>Запросов нет.</p> : null}
-      {dataRequests.data?.map((r) => <DataRequestCard key={r.id} r={r} onDone={dataRequests.reload} />)}
+      {me.role === 'ADMIN' ? (
+        <>
+          <h1 style={{ ...css.h1, marginTop: 36 }}>Запросы людей о персональных данных</h1>
+          <p style={css.muted}>Приходят с формы «Запрос о персональных данных». Срок ответа — 10 рабочих дней, один раз его можно продлить на 5 с объяснением причины.</p>
+          {dataRequests.error ? <p role="alert" style={css.error}>{dataRequests.error}</p> : null}
+          {dataRequests.data?.length === 0 ? <p style={css.muted}>Запросов нет.</p> : null}
+          {dataRequests.data?.map((r) => <DataRequestCard key={r.id} r={r} onDone={dataRequests.reload} />)}
+        </>
+      ) : null}
     </main>
   );
 }

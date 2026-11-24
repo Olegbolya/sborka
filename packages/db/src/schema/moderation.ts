@@ -113,6 +113,13 @@ export const dataSubjectRequests = pgTable(
     extendedAt: ts('extended_at'),
     extensionReason: text('extension_reason'),
     ipHash: text('ip_hash'),
+    /**
+     * Review P11.7-1, В-5 · the public form proves nothing about who writes: before the data of an account is exported or deleted, the
+     * account itself confirms the request (a message in its cabinet). Which account was asked, when, and when it confirmed.
+     */
+    confirmUserId: text('confirm_user_id'),
+    confirmRequestedAt: ts('confirm_requested_at'),
+    confirmedAt: ts('confirmed_at'),
   },
   (t) => [index('data_subject_requests_due_idx').on(t.status, t.dueAt)],
 );

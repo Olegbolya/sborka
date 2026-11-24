@@ -9,7 +9,7 @@ import { type LinkReputation } from './safe-browsing.js';
 import { BlockedIdentitiesService } from './blocked-identities.service.js';
 import { SafetyAdminController } from './safety-admin.controller.js';
 import { SafetyService } from './safety.service.js';
-import { AdminController } from './admin.controller.js';
+import { AdminController, DataRequestConfirmController } from './admin.controller.js';
 import { AdminUsersService } from './admin-users.service.js';
 import { CreatorModerationController } from './creator-moderation.controller.js';
 import { FeatureFlagsService } from './feature-flags.service.js';
@@ -33,7 +33,7 @@ export class AdminModule {
   static register(deps: { alerts: Alerts; emailSender: EmailSender | null; config: ApiConfig; probes: HealthProbes; linkReputation?: LinkReputation | null }): DynamicModule {
     return {
       module: AdminModule,
-      controllers: [AdminController, CreatorModerationController, SafetyAdminController, SupportController, SupportAdminController],
+      controllers: [AdminController, DataRequestConfirmController, CreatorModerationController, SafetyAdminController, SupportController, SupportAdminController],
       providers: [
         { provide: ALERTS, useValue: deps.alerts },
         { provide: EMAIL_SENDER, useValue: deps.emailSender },

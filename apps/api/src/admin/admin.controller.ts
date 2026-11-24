@@ -156,22 +156,34 @@ export class AdminController {
     await this.legal.closeAuthority(user, id, ip);
   }
 
+  @Roles('ADMIN')
   @Get('data-requests')
   dataRequests() {
     return this.legal.dataRequests();
   }
 
+  @Roles('ADMIN')
   @Get('data-requests/:id/matches')
   dataRequestMatches(@Param('id') id: string) {
     return this.legal.dataRequestMatches(id);
   }
 
+  /** Review P11.7-1, В-5 · the account found by the contact is asked to confirm the request in its cabinet. */
+  @Roles('ADMIN')
+  @Post('data-requests/:id/ask-confirm')
+  @HttpCode(204)
+  async askConfirm(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
+    await this.legal.askConfirmation(user, id, typeof body?.userId === 'string' ? body.userId : '', ip);
+  }
+
+  @Roles('ADMIN')
   @Post('data-requests/:id/export')
   @HttpCode(200)
   dataRequestExport(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
     return this.legal.dataRequestExport(user, id, typeof body?.userId === 'string' ? body.userId : '', ip);
   }
 
+  @Roles('ADMIN')
   @Post('data-requests/:id/delete')
   @HttpCode(204)
   async dataRequestDelete(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
@@ -179,29 +191,34 @@ export class AdminController {
   }
 
   /** 05-LEGAL §4 п. 5 · ADR-131 · the participant of a project: where their answers are, the request to the creator, deletion. */
+  @Roles('ADMIN')
   @Get('data-requests/:id/participants')
   dataRequestParticipants(@Param('id') id: string) {
     return this.legal.dataRequestParticipants(id);
   }
 
+  @Roles('ADMIN')
   @Post('data-requests/:id/forward')
   @HttpCode(204)
   async dataRequestForward(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
     await this.legal.dataRequestForward(user, id, body?.projectId, ip);
   }
 
+  @Roles('ADMIN')
   @Post('data-requests/:id/delete-participant')
   @HttpCode(200)
   async dataRequestDeleteParticipant(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
     return { deleted: await this.legal.dataRequestDeleteParticipant(user, id, body?.projectId, ip) };
   }
 
+  @Roles('ADMIN')
   @Post('data-requests/:id/extend')
   @HttpCode(204)
   async extendDataRequest(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
     await this.legal.extendDataRequest(user, id, body?.reason, ip);
   }
 
+  @Roles('ADMIN')
   @Post('data-requests/:id/close')
   @HttpCode(204)
   async closeDataRequest(@Param('id') id: string, @Body() body: Body, @CurrentUser() user: RequestUser, @Ip() ip: string) {
@@ -367,5 +384,20 @@ export class AdminController {
   @Get('library/licenses')
   libraryLicenseManifest() {
     return this.libAdmin.licenseManifest();
+  }
+}
+
+/**
+ * Review P11.7-1, В-5 · the account confirms a request about its data that came through the public form. Under `auth/` so that a
+ * deleted account (it may have asked to be deleted) and an account without accepted documents can still answer.
+ */
+@Controller('auth/account/data-requests')
+export class DataRequestConfirmController {
+  constructor(private readonly legal: LegalLogsService) {}
+
+  @Post(':id/confirm')
+  @HttpCode(204)
+  async confirm(@Param('id') id: string, @CurrentUser() user: RequestUser, @Ip() ip: string) {
+    await this.legal.confirmByAccount(user.id, id, ip);
   }
 }

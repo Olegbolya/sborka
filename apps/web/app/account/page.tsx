@@ -100,9 +100,15 @@ export default function AccountPage() {
     }
   }, []);
 
+  // Review P11.7-1, В-5 · a request about this account's data came through the public form: the account confirms it here.
+  const [confirmRequest, setConfirmRequest] = useState<string | null>(null);
+
   useEffect(() => {
     void load();
-    if (new URLSearchParams(window.location.search).get('emailVerified') === '1') setNotice('Почта подтверждена.');
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('emailVerified') === '1') setNotice('Почта подтверждена.');
+    const asked = q.get('confirmRequest');
+    if (asked && /^[A-Za-z0-9_-]{6,64}$/.test(asked)) setConfirmRequest(asked);
   }, [load]);
 
   /** Runs one action, shows its result or error, and reloads the data. */
@@ -161,6 +167,24 @@ export default function AccountPage() {
       <h1 style={s.heading}>Мой аккаунт</h1>
       {error && <p role="alert" style={s.error}>{error}</p>}
       {notice && <p role="status" style={s.ok}>{notice}</p>}
+      {confirmRequest && (
+        <section style={s.section} data-testid="confirm-request">
+          <p style={s.sectionTitle}>Запрос о ваших данных</p>
+          <p style={s.notice}>В Блоккер пришёл запрос о ваших персональных данных. Подтвердите его, только если отправляли его вы. Если не вы — просто закройте страницу: с данными ничего не произойдёт.</p>
+          <button
+            type="button"
+            style={s.btn}
+            onClick={() =>
+              void act('Запрос подтверждён. Ответ придёт в срок, указанный на странице запроса.', async () => {
+                await api(`/auth/account/data-requests/${encodeURIComponent(confirmRequest)}/confirm`, { method: 'POST' });
+                setConfirmRequest(null);
+              })
+            }
+          >
+            Да, это мой запрос
+          </button>
+        </section>
+      )}
       {!deleted && <PlanStatus key={planKey} titleStyle={s.sectionTitle} textStyle={s.notice} />}
       {!deleted && <ThemeSetting titleStyle={s.sectionTitle} textStyle={s.notice} />}
       {!deleted && (

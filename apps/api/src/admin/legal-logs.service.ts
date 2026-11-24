@@ -36,9 +36,11 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
     @Inject(API_CONFIG) config: ApiConfig,
   ) {
     this.files = new LocalStorageService(config.mediaDir);
+    this.webUrl = config.webUrl;
   }
 
   private readonly files: LocalStorageService;
+  private readonly webUrl: string;
 
   /** Файл, приложенный к заявлению (доверенность): только из списка вложений этого заявления. */
   async claimFile(id: string, name: string): Promise<{ buffer: Buffer; mime: string }> {
@@ -267,7 +269,7 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
 
   /** P8.5, 152-ФЗ ст. 14: выгрузка данных человека — профиль, способы входа, согласия, сборки, платежи и вопросы в поддержку. Действие пишется в журнал. */
   async dataRequestExport(actor: RequestUser, id: string, userId: string, ip?: string, now = new Date()) {
-    await this.matchedUser(id, userId);
+    await this.confirmedFor(id, userId);
     const [profile] = await this.db
       .select({ id: schema.users.id, displayName: schema.users.displayName, email: schema.users.email, emailVerifiedAt: schema.users.emailVerifiedAt, phoneE164: schema.users.phoneE164, status: schema.users.status, createdAt: schema.users.createdAt, deletedAt: schema.users.deletedAt })
       .from(schema.users)
@@ -297,6 +299,7 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
   async dataRequestDelete(actor: RequestUser, id: string, userId: string, ip?: string, now = new Date()): Promise<void> {
     const user = await this.matchedUser(id, userId);
     if (user.legalHold) throw fail(409, 'LEGAL_HOLD', 'На данные наложен юридический холд — удалять нельзя, пока он не снят.');
+    await this.confirmedFor(id, userId);
     if (user.deletedAt) throw fail(409, 'ALREADY', 'Аккаунт уже удалён.');
     await this.db.transaction(async (tx) => {
       await tx.update(schema.users).set({ status: 'DELETED', deletedAt: now }).where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)));
@@ -388,6 +391,44 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
     const found = (await this.dataRequestMatches(id)).find((u) => u.id === userId);
     if (!found) throw fail(404, 'NOT_FOUND', 'Этот пользователь не найден по контакту из запроса.');
     return found;
+  }
+
+  /** Review P11.7-1, В-5 · the export and the deletion of an account's data need the account's own confirmation of this request. */
+  private async confirmedFor(id: string, userId: string) {
+    const found = await this.matchedUser(id, userId);
+    const r = await this.dataRequestOrFail(id);
+    if (r.confirmUserId !== userId || !r.confirmedAt) {
+      throw fail(409, 'NOT_CONFIRMED', 'Человек ещё не подтвердил запрос из своего аккаунта. Нажмите «Попросить подтверждение» и дождитесь ответа.');
+    }
+    return found;
+  }
+
+  /**
+   * Review P11.7-1, В-5 · the form is public, and a contact proves nothing: the account found by it gets a message in its cabinet and
+   * confirms the request itself. Until then its data is neither exported nor deleted.
+   */
+  async askConfirmation(actor: RequestUser, id: string, userId: string, ip?: string, now = new Date()): Promise<void> {
+    await this.matchedUser(id, userId);
+    const r = await this.dataRequestOrFail(id);
+    if (r.status === 'CLOSED') throw fail(409, 'CLOSED', 'Запрос уже закрыт.');
+    await this.db.update(schema.dataSubjectRequests).set({ confirmUserId: userId, confirmRequestedAt: now, confirmedAt: null }).where(eq(schema.dataSubjectRequests.id, id));
+    const what = r.kind === 'DELETE' ? 'удалить ваши данные' : r.kind === 'ACCESS' ? 'выдать ваши данные' : 'отозвать ваше согласие на обработку данных';
+    await this.notices.notify({
+      userId,
+      kind: `DATA_REQUEST_CONFIRM:${id}`,
+      title: 'Подтвердите запрос о ваших данных',
+      body: `В Блоккер пришёл запрос ${what} (от ${r.receivedAt.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}). Если его отправили вы, подтвердите: ${this.webUrl}/account?confirmRequest=${id}. Если не вы — ничего не делайте, с вашими данными ничего не произойдёт.`,
+    });
+    await this.audit.log({ actorId: actor.id, action: 'DATA_REQUEST_CONFIRM_ASKED', targetType: 'DATA_REQUEST', targetId: id, ...(ip ? { ip } : {}), meta: { userId } });
+  }
+
+  /** The account confirms the request it was asked about (from «Аккаунт»). Works for a deleted account too: it may have asked to be deleted. */
+  async confirmByAccount(userId: string, id: string, ip?: string, now = new Date()): Promise<void> {
+    const [r] = await this.db.select().from(schema.dataSubjectRequests).where(eq(schema.dataSubjectRequests.id, id));
+    if (!r || r.confirmUserId !== userId) throw fail(404, 'NOT_FOUND', 'Запрос не найден.');
+    if (r.status === 'CLOSED') throw fail(409, 'CLOSED', 'Запрос уже закрыт.');
+    await this.db.update(schema.dataSubjectRequests).set({ confirmedAt: now }).where(eq(schema.dataSubjectRequests.id, id));
+    await this.audit.log({ actorId: userId, action: 'DATA_REQUEST_CONFIRMED', targetType: 'DATA_REQUEST', targetId: id, ...(ip ? { ip } : {}) });
   }
 
   // ── Alerts before a term runs out (05-LEGAL.md §7) ─────────────────────────
