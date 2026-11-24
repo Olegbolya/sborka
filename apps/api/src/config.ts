@@ -58,6 +58,8 @@ export interface ApiConfig {
   webhookAllowPrivate?: boolean;
   /** P8.7: a project is not published without an age category. On in production; the test runs publish hundreds of projects and leave it off. */
   requireAgeRating?: boolean;
+  /** A-02 · review P11.7-1, В-2: the API is closed to a person who has not accepted the required documents. On in production; the test runs make thousands of accounts directly and leave it off. */
+  requireConsents?: boolean;
   /** TS-06: how long an account counts as new; 24 by default. 0 turns the whole TS-06 check off; only the e2e run sets it (one phone-less test account publishes many projects with links). */
   newAccountHours?: number;
   mediaDir: string;
@@ -131,6 +133,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...paymentProviderChoice(env),
     ...(env.NEW_ACCOUNT_HOURS !== undefined && Number.isFinite(Number(env.NEW_ACCOUNT_HOURS)) && Number(env.NEW_ACCOUNT_HOURS) >= 0 ? { newAccountHours: Number(env.NEW_ACCOUNT_HOURS) } : {}),
     requireAgeRating: env.REQUIRE_AGE_RATING !== undefined ? env.REQUIRE_AGE_RATING !== '0' : production,
+    requireConsents: env.REQUIRE_CONSENTS !== undefined ? env.REQUIRE_CONSENTS !== '0' : production,
     ...(env.YANDEX_SAFEBROWSING_KEY?.trim() ? { safeBrowsingKey: env.YANDEX_SAFEBROWSING_KEY.trim() } : {}),
     webhookAllowPrivate: !production,
     mediaDir: env.MEDIA_DIR ?? (production ? '/srv/blokum/media' : `${env.DATA_ROOT ?? '/tmp'}/blokum-media`),

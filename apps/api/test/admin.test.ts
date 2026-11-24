@@ -399,7 +399,7 @@ describe('AD-01, AD-08 · Роли и админ', () => {
 
   it('AD-01 · повышение до администратора при входе завершает прежние сеансы аккаунта (ревью P11.7-1, В-7)', async () => {
     if (skip()) return;
-    const phone = testConfig.adminPhone!;
+    const phone = testConfig.adminPhone;
     await loginViaOtp('+79991250029');
     // Аккаунт с телефоном администратора уже есть, но пока обычный пользователь, и у него открыт сеанс на другом устройстве.
     let [u] = await db.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.phoneE164, phone));

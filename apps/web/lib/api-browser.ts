@@ -33,6 +33,10 @@ async function toApiError(res: Response): Promise<ApiError> {
     // The body is not JSON; keep the general text.
   }
   if (res.status === 401 && code !== 'INVALID_CREDENTIALS') message = 'Войдите, чтобы продолжить.';
+  // A-02 · the server asks to accept the documents first (review P11.7-1, В-2): the person goes to the page where they are accepted.
+  if (res.status === 403 && code === 'CONSENT_REQUIRED' && typeof window !== 'undefined' && !window.location.pathname.startsWith('/onboarding')) {
+    window.location.assign('/onboarding');
+  }
   return new ApiError(res.status, code, message, revision, issues);
 }
 

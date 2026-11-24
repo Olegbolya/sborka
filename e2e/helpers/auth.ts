@@ -55,6 +55,16 @@ export async function adminLogin(page: Page, user: { id: string; name: string })
   await expect(page.getByTestId('backup-codes')).toContainText('Резервные коды');
   await page.getByRole('button', { name: 'Я сохранил(а) коды' }).click();
   await page.waitForURL(/\/(onboarding|cabinet\/projects)/);
+  await acceptDocuments(page);
+}
+
+/** A-02 · ADR-154 · the documents are accepted the way the onboarding page does it: administrators accept them too. */
+export async function acceptDocuments(page: Page): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  const st = (await (await page.request.get('/api/v1/auth/onboarding')).json()) as { completed: boolean; pending: Array<{ id: string }> };
+  if (st.completed) return;
+  const res = await page.request.post('/api/v1/auth/onboarding/consent', { data: { documentIds: st.pending.map((d) => d.id), ageConfirmed: true }, headers: { origin } });
+  if (!res.ok()) throw new Error(`Документы не приняты: ${res.status()}`);
 }
 
 /** The numbers of the e2e administrators of this browser project: A, B and C (scripts/e2e-api.sh). */

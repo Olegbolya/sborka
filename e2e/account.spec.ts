@@ -63,6 +63,14 @@ test.describe('A-03, A-04, A-05, D-10 · Аккаунт работает чер�
     await expect(page.getByLabel('Email для уведомлений')).toHaveCount(0);
   });
 
+  test('A-02 · сервер требует принять документы: кабинет отправляет на страницу принятия (ревью P11.7-1, В-2)', async ({ page }) => {
+    await loginAndOnboard(page, freshUser('Нина'));
+    // Новая редакция соглашения: сервер снова считает документы непринятыми.
+    await page.route('**/api/v1/auth/onboarding', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { completed: false, pending: [] } }) : route.continue()));
+    await page.goto('/cabinet/projects');
+    await page.waitForURL(/\/onboarding/);
+  });
+
   test('A-03 · неверный адрес почты отклоняется', async ({ page }) => {
     await loginAndOnboard(page, freshUser('Ева'));
     await page.goto('/account');

@@ -11,6 +11,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { CsrfGuard } from './auth/csrf.guard.js';
 import { RolesGuard } from './auth/roles.guard.js';
+import { ConsentGuard } from './auth/consent.guard.js';
 import { SessionService } from './auth/session.service.js';
 import { OtpService } from './auth/otp.service.js';
 import { OtpController } from './auth/otp.controller.js';
@@ -120,10 +121,11 @@ export class AppModule {
         { provide: EMAIL_SENDER, useValue: emailSender },
         { provide: OAUTH_STATE_STORE, useValue: new InMemoryOAuthStateStore() },
         { provide: APP_FILTER, useClass: AllExceptionsFilter },
-        // Global guards: CSRF → Auth → Roles (order matters).
+        // Global guards: CSRF → Auth → Roles → Consent (order matters).
         { provide: APP_GUARD, useFactory: (cfg: ApiConfig, reflector: Reflector) => new CsrfGuard(cfg, reflector), inject: [API_CONFIG, Reflector] },
         { provide: APP_GUARD, useFactory: (svc: SessionService, ref: Reflector) => new AuthGuard(svc, ref), inject: [SessionService, Reflector] },
         { provide: APP_GUARD, useFactory: (ref: Reflector) => new RolesGuard(ref), inject: [Reflector] },
+        ...(config.requireConsents ? [{ provide: APP_GUARD, useFactory: (c: ConsentService) => new ConsentGuard(c), inject: [ConsentService] }] : []),
         ...(deps.extraProviders ?? []),
       ],
     };

@@ -128,6 +128,33 @@ describe('A-02, D1/D4/D9 · Онбординг и согласия', () => {
     expect(types).toContain('PD_CONSENT_USER');
   });
 
+  it('A-02 · без принятых документов кабинет недоступен: 403 CONSENT_REQUIRED; после принятия — открыт (ревью P11.7-1, В-2)', async () => {
+    if (skip()) return;
+    const strict = await startTestApp({ db: db.db, otpSender, captchaVerifier }, { requireConsents: true });
+    try {
+      await request(strict.http()).post(`/${API_PREFIX}/auth/otp/request`).set('X-Blokum-CSRF', '1').send({ phone: '+79991230091', captchaToken: 'ok' }).expect(200);
+      const { code } = sentCodes[sentCodes.length - 1]!;
+      const login = await request(strict.http()).post(`/${API_PREFIX}/auth/otp/verify`).set('X-Blokum-CSRF', '1').send({ phone: '+79991230091', code }).expect(200);
+      const cookie = ((login.headers['set-cookie'] ?? []) as string[]).find((c) => c.startsWith('session='))!.split(';')[0]!;
+      const call = (method: 'get' | 'post', url: string, body?: object) => request(strict.http())[method](`/${API_PREFIX}${url}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send(body);
+      const refused = await call('post', '/projects', { title: 'Без договора' });
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.code).toBe('CONSENT_REQUIRED');
+      await call('get', '/projects').expect(403);
+      // Сотрудники оператора соглашение не принимают (ADR-154).
+      await db.db.update(schema.users).set({ role: 'MODERATOR' }).where(eq(schema.users.phoneE164, '+79991230091'));
+      await call('get', '/projects').expect(200);
+      await db.db.update(schema.users).set({ role: 'USER' }).where(eq(schema.users.phoneE164, '+79991230091'));
+      await call('get', '/projects').expect(403);
+      // Аккаунт и документы открыты: без них не принять соглашение.
+      const pending = (await call('get', '/auth/onboarding').expect(200)).body as { pending: Array<{ id: string }> };
+      await call('post', '/auth/onboarding/consent', { documentIds: pending.pending.map((d) => d.id), ageConfirmed: true }).expect(200);
+      await call('post', '/projects', { title: 'С договором' }).expect(200);
+    } finally {
+      await strict.app.close();
+    }
+  });
+
   it('A-02 · GET /auth/onboarding → 401 без авторизации', async () => {
     if (skip()) return;
     await request(t.http())
