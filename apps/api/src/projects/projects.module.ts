@@ -18,13 +18,13 @@ import { ChoiceLimitsController } from './choice-limits.controller.js';
 import { ProjectCopyService } from './project-copy.service.js';
 import { FileCopierService } from './file-copier.service.js';
 import { LocalStorageService } from '../media/storage.js';
-import { AGE_RATING_REQUIRED, WEB_URL } from './projects.tokens.js';
+import { AGE_RATING_REQUIRED, EXPORTS_DIR, WEB_URL } from './projects.tokens.js';
 
 export { WEB_URL };
 
 @Module({})
 export class ProjectsModule {
-  static register(webUrl: string, ageRatingRequired = false, mediaDir = '/tmp/blokum-media'): DynamicModule {
+  static register(webUrl: string, ageRatingRequired = false, mediaDir = '/tmp/blokum-media', exportsDir = '/tmp/blokum-exports'): DynamicModule {
     return {
       module: ProjectsModule,
       providers: [
@@ -41,6 +41,7 @@ export class ProjectsModule {
         { provide: WEB_URL, useValue: webUrl },
         { provide: LocalStorageService, useValue: new LocalStorageService(mediaDir) },
         { provide: AGE_RATING_REQUIRED, useValue: ageRatingRequired },
+        { provide: EXPORTS_DIR, useValue: exportsDir },
       ],
       controllers: [ProjectsController, TemplatesController, ElementsController, DraftsController, ResponsesController, AnalyticsController, AccessPointsController, ChoiceLimitsController],
       exports: [ProjectsService, SystemTemplatesService],

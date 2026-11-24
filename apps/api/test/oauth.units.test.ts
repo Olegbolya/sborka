@@ -25,6 +25,7 @@ const baseConfig: ApiConfig = {
   adminPhone: '',
   totpSecretKey: 'a'.repeat(64),
   mediaDir: '/tmp',
+  exportsDir: '/tmp/blokum-exports',
   mediaBaseUrl: 'http://127.0.0.1:3100/api/v1/media',
 };
 

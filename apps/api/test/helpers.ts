@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 import { type Server } from 'node:http';
 import os from 'node:os';
+import path from 'node:path';
 import { beforeEach as _beforeEach } from 'vitest';
 import { type INestApplication } from '@nestjs/common';
 import { type Alert, Alerts, createLogger } from '@blokum/observability';
@@ -45,6 +46,7 @@ export const testConfig: ApiConfig = {
   totpSecretKey: 'a'.repeat(64),
   playLimits: { startsPerHourPerIp: 1_000_000, answersPerMinutePerSession: 1_000_000 },
   mediaDir: os.tmpdir(),
+  exportsDir: path.join(os.tmpdir(), 'blokum-test-exports'),
   mediaBaseUrl: 'http://127.0.0.1:0/api/v1/media',
 };
 

@@ -1,9 +1,9 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { type SQL, and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { plainText, walkBlocks } from '@blokum/schema';
 import { Inject } from '@nestjs/common';
 import { DB } from '../tokens.js';
+import { type AnswerColumn, type DocumentNames, addDocumentNames, buildColumns, columnKey, emptyNames, showValue } from './response-columns.js';
 
 export interface ResponseRow {
   id: string;
@@ -17,6 +17,12 @@ export interface ResponseRow {
   resultKey: string | null;
   accessPointId: string | null;
   viewedAt: Date | null;
+}
+
+/** D-04 · a row of the table: the answers and saved variables by columns, and where the participant came from. */
+export interface TableRow extends ResponseRow {
+  sourceLabel: string;
+  cells: Record<string, string>;
 }
 
 export interface ResponseDetail extends ResponseRow {
@@ -41,54 +47,158 @@ export interface ResponseDetail extends ResponseRow {
 }
 
 export interface ResponsesPage {
-  items: ResponseRow[];
+  items: TableRow[];
   nextCursor: string | null;
+  /** D-04 · the columns of answers and saved variables of the whole project, the same for every page. */
+  columns: AnswerColumn[];
+  /** D-04 · the places participants came from, for the filter «Источник». */
+  sources: Array<{ id: string; label: string; kind: 'LINK' | 'QR' }>;
 }
+
+export interface TableQuery {
+  cursor?: string;
+  limit?: number;
+  status?: string;
+  /** An access point id, or `link` for the main link of the project. */
+  source?: string;
+  /** Search by the text of answers (the typed text, the text of a chosen option) and by the result. */
+  q?: string;
+}
+
+const STATUSES = ['IN_PROGRESS', 'COMPLETED', 'ABANDONED', 'REJECTED'] as const;
+/** A passage opened by the address of the project itself, without the code of an access point. */
+const MAIN_LINK = 'Прямая ссылка';
 
 @Injectable()
 export class ResponsesService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async listResponses(
-    userId: string,
-    projectId: string,
-    opts: { cursor?: string; limit?: number; status?: string } = {},
-  ): Promise<ResponsesPage> {
+  /** D-04 · a page of the table of passages with the columns of answers; filters by status and source, search by text. */
+  async listResponses(userId: string, projectId: string, opts: TableQuery = {}): Promise<ResponsesPage> {
     await this.assertProjectOwner(userId, projectId);
-    const limit = Math.min(opts.limit ?? 50, 200);
+    const names = await this.namesOfProject(projectId);
+    const [columns, sources] = await Promise.all([this.columnsOfProject(projectId, names), this.sourcesOf(projectId)]);
+    const limit = Math.max(1, Math.min(Number.isFinite(opts.limit) ? Number(opts.limit) : 50, 200));
+    const { items, nextCursor } = await this.rowsPage(projectId, opts, limit, names, sources);
+    return { items, nextCursor, columns, sources };
+  }
 
+  /**
+   * The rows after `cursor`, newest first, with their cells. The cursor is the id of the last row: rows started in the same
+   * millisecond are told apart by id, so a page never loses or repeats one.
+   */
+  async rowsPage(projectId: string, opts: TableQuery, limit: number, names: DocumentNames, sources: ResponsesPage['sources']): Promise<{ items: TableRow[]; nextCursor: string | null }> {
+    const ps = schema.participantSessions;
+    const status = STATUSES.find((x) => x === opts.status);
     const rows = await this.db
       .select({
-        id: schema.participantSessions.id,
-        projectId: schema.participantSessions.projectId,
-        status: schema.participantSessions.status,
-        startedAt: schema.participantSessions.startedAt,
-        completedAt: schema.participantSessions.completedAt,
-        durationMs: schema.participantSessions.durationMs,
-        deviceType: schema.participantSessions.deviceType,
-        score: schema.participantSessions.score,
-        resultKey: schema.participantSessions.resultKey,
-        accessPointId: schema.participantSessions.accessPointId,
-        viewedAt: schema.participantSessions.viewedAt,
+        id: ps.id,
+        projectId: ps.projectId,
+        status: ps.status,
+        startedAt: ps.startedAt,
+        completedAt: ps.completedAt,
+        durationMs: ps.durationMs,
+        deviceType: ps.deviceType,
+        score: ps.score,
+        resultKey: ps.resultKey,
+        accessPointId: ps.accessPointId,
+        viewedAt: ps.viewedAt,
       })
-      .from(schema.participantSessions)
+      .from(ps)
       .where(
         and(
-          eq(schema.participantSessions.projectId, projectId),
-          eq(schema.participantSessions.isPreview, false),
-          opts.status ? eq(schema.participantSessions.status, opts.status as 'IN_PROGRESS' | 'COMPLETED' | 'ABANDONED' | 'REJECTED') : undefined,
-          opts.cursor ? sql`${schema.participantSessions.startedAt} < (SELECT started_at FROM participant_sessions WHERE id = ${opts.cursor})` : undefined,
+          eq(ps.projectId, projectId),
+          eq(ps.isPreview, false),
+          status ? eq(ps.status, status) : undefined,
+          opts.source === 'link' ? isNull(ps.accessPointId) : opts.source ? eq(ps.accessPointId, opts.source) : undefined,
+          opts.q?.trim() ? this.searchCondition(projectId, opts.q.trim(), names) : undefined,
+          opts.cursor ? sql`(${ps.startedAt}, ${ps.id}) < (SELECT started_at, id FROM participant_sessions WHERE id = ${opts.cursor})` : undefined,
         ),
       )
-      .orderBy(desc(schema.participantSessions.startedAt))
+      .orderBy(desc(ps.startedAt), desc(ps.id))
       .limit(limit + 1);
-
     const hasMore = rows.length > limit;
-    const items = hasMore ? rows.slice(0, limit) : rows;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const cells = new Map<string, Record<string, string>>(page.map((r) => [r.id, {}]));
+    if (page.length > 0) {
+      const answers = await this.db
+        .select({ sessionId: schema.answers.sessionId, blockId: schema.answers.blockId, variableId: schema.answers.variableId, source: schema.answers.source, value: schema.answers.value })
+        .from(schema.answers)
+        .where(inArray(schema.answers.sessionId, page.map((r) => r.id)));
+      for (const a of answers) cells.get(a.sessionId)![columnKey(a)] = showValue(a.value, names.options);
+    }
+    const labelOf = new Map(sources.map((x) => [x.id, x.label]));
     return {
-      items,
-      nextCursor: hasMore ? items[items.length - 1]!.id : null,
+      items: page.map((r) => ({ ...r, sourceLabel: r.accessPointId ? (labelOf.get(r.accessPointId) ?? MAIN_LINK) : MAIN_LINK, cells: cells.get(r.id)! })),
+      nextCursor: hasMore ? page[page.length - 1]!.id : null,
     };
+  }
+
+  /** How many passages the table (and the export) holds. */
+  async countRows(projectId: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<string>`count(*)` })
+      .from(schema.participantSessions)
+      .where(and(eq(schema.participantSessions.projectId, projectId), eq(schema.participantSessions.isPreview, false)));
+    return Number(row?.n ?? 0);
+  }
+
+  /**
+   * D-04 · search by text: a typed answer, a value of a game, contacts, the result, or the text of a chosen option (the option ids
+   * whose text matches are looked up in the documents first — the answers keep ids, not texts).
+   */
+  private searchCondition(projectId: string, q: string, names: DocumentNames): SQL {
+    const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const needle = q.toLocaleLowerCase('ru');
+    const optionIds = [...names.options].filter(([, text]) => text.toLocaleLowerCase('ru').includes(needle)).map(([id]) => id);
+    const a = schema.answers;
+    const byOption = optionIds.length
+      ? sql` OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${a.value}->'optionIds') = 'array' THEN ${a.value}->'optionIds' WHEN jsonb_typeof(${a.value}->'order') = 'array' THEN ${a.value}->'order' ELSE '[]'::jsonb END) AS o(id) WHERE o.id = ANY(string_to_array(${optionIds.join(',')}, ',')))`
+      : sql``;
+    // One pass over the answers of this project (a hash join), not a lookup per passage: 10 000 passages are searched in well under a second.
+    return sql`(${schema.participantSessions.resultKey} ILIKE ${pattern} OR ${schema.participantSessions.id} IN (
+      SELECT ${a.sessionId} FROM ${a} JOIN participant_sessions AS sp ON sp.id = ${a.sessionId}
+      WHERE sp.project_id = ${projectId} AND sp.is_preview = false AND (
+        coalesce(${a.value}->>'value', CASE WHEN jsonb_typeof(${a.value}) <> 'object' THEN ${a.value} #>> '{}' END, '') ILIKE ${pattern}
+        OR coalesce((${a.value}->'values')::text, '') ILIKE ${pattern}${byOption})))`;
+  }
+
+  /** The names of every version participants passed, newest first: a question renamed later keeps its newest text. */
+  async namesOfProject(projectId: string): Promise<DocumentNames> {
+    const versions = await this.db
+      .select({ document: schema.projectVersions.document })
+      .from(schema.projectVersions)
+      .where(
+        and(
+          eq(schema.projectVersions.projectId, projectId),
+          sql`${schema.projectVersions.id} IN (SELECT DISTINCT version_id FROM participant_sessions WHERE project_id = ${projectId} AND is_preview = false)`,
+        ),
+      )
+      .orderBy(desc(schema.projectVersions.number));
+    const names = emptyNames();
+    for (const v of versions) addDocumentNames(names, v.document);
+    return names;
+  }
+
+  /** The columns of the whole project: every question, saved variable and labeled value somebody answered. */
+  async columnsOfProject(projectId: string, names: DocumentNames): Promise<AnswerColumn[]> {
+    const keys = await this.db.execute<{ block_id: string | null; variable_id: string | null; label: string | null }>(sql`
+      SELECT DISTINCT a.block_id, a.variable_id, CASE WHEN a.block_id IS NULL AND a.variable_id IS NULL THEN a.value->>'label' END AS label
+      FROM answers a JOIN participant_sessions s ON s.id = a.session_id
+      WHERE s.project_id = ${projectId} AND s.is_preview = false`);
+    return buildColumns(
+      keys.rows.map((k) => columnKey({ blockId: k.block_id, variableId: k.variable_id, source: '', value: { label: k.label ?? undefined } })),
+      names,
+    );
+  }
+
+  async sourcesOf(projectId: string): Promise<ResponsesPage['sources']> {
+    const points = await this.db
+      .select({ id: schema.accessPoints.id, kind: schema.accessPoints.kind, label: schema.accessPoints.label })
+      .from(schema.accessPoints)
+      .where(eq(schema.accessPoints.projectId, projectId))
+      .orderBy(schema.accessPoints.createdAt);
+    return points.map((p) => ({ id: p.id, kind: p.kind, label: p.label || (p.kind === 'QR' ? 'QR-код' : 'Ссылка') }));
   }
 
   async getResponse(userId: string, sessionId: string): Promise<ResponseDetail> {
@@ -146,29 +256,17 @@ export class ResponsesService {
       source,
       answers: answers.map((a) => ({
         ...a,
-        label: (a.blockId && names.blocks.get(a.blockId)) || (a.variableId && names.variables.get(a.variableId)) || 'Ответ',
+        label: (a.blockId && names.blocks.get(a.blockId)) || (a.variableId && names.variables.get(a.variableId)) || (a.source === 'ACTION' ? columnKey(a).slice(2) : 'Ответ'),
         shown: showValue(a.value, names.options),
       })),
     };
   }
 
   /** The names in the document as it was published for this passage: screens, blocks, variables and the texts of options. */
-  private async namesOf(versionId: string) {
-    const names = { screens: new Map<string, string>(), blocks: new Map<string, string>(), variables: new Map<string, string>(), options: new Map<string, string>() };
+  private async namesOf(versionId: string): Promise<DocumentNames> {
     const [v] = await this.db.select({ document: schema.projectVersions.document }).from(schema.projectVersions).where(eq(schema.projectVersions.id, versionId));
-    const doc = v?.document as unknown as { screens?: Array<{ id: string; name: string; blocks: Parameters<typeof walkBlocks>[0] }>; variables?: Array<{ id: string; name: string }> } | undefined;
-    for (const variable of doc?.variables ?? []) names.variables.set(variable.id, variable.name);
-    for (const screen of doc?.screens ?? []) {
-      names.screens.set(screen.id, screen.name);
-      for (const block of walkBlocks(screen.blocks)) {
-        names.blocks.set(block.id, block.textLayer && plainText(block.textLayer).trim() ? plainText(block.textLayer).trim() : block.name);
-        const options = (block.props as { options?: Array<{ id: string; blockId?: string }> }).options;
-        for (const option of options ?? []) {
-          const child = block.children.find((c) => c.id === option.blockId);
-          names.options.set(option.id, (child?.textLayer ? plainText(child.textLayer).trim() : '') || child?.name || 'Вариант');
-        }
-      }
-    }
+    const names = emptyNames();
+    addDocumentNames(names, v?.document);
     return names;
   }
 
@@ -197,7 +295,7 @@ export class ResponsesService {
       .where(eq(schema.participantSessions.id, sessionId));
   }
 
-  private async assertProjectOwner(userId: string, projectId: string): Promise<void> {
+  async assertProjectOwner(userId: string, projectId: string): Promise<void> {
     const rows = await this.db
       .select({ ownerId: schema.projects.ownerId })
       .from(schema.projects)
@@ -206,18 +304,4 @@ export class ResponsesService {
     if (!project) throw new NotFoundException();
     if (project.ownerId !== userId) throw new ForbiddenException();
   }
-}
-
-/** An answer the way the creator reads it: the chosen options by their texts, a text as typed, a number as a number. */
-function showValue(value: unknown, options: Map<string, string>): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value !== 'object') return typeof value === 'string' ? value : JSON.stringify(value);
-  const v = value as { kind?: string; value?: unknown; optionIds?: string[]; order?: string[]; values?: Record<string, string> };
-  if (v.kind === 'choice') return (v.optionIds ?? []).map((id) => options.get(id) ?? 'Вариант').join(', ');
-  if (v.kind === 'ranking') return (v.order ?? []).map((id) => options.get(id) ?? 'Вариант').join(' → ');
-  if (v.kind === 'contacts') return Object.entries(v.values ?? {}).map(([k, x]) => `${k}: ${x}`).join('; ');
-  if (v.kind === 'swipe') return v.value === 'right' ? 'вправо' : 'влево';
-  if (v.kind === 'consent') return v.value ? 'согласен' : 'не согласен';
-  if (typeof v.value === 'string' || typeof v.value === 'number' || typeof v.value === 'boolean') return String(v.value);
-  return JSON.stringify(value);
 }

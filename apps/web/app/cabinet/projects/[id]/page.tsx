@@ -1,6 +1,6 @@
 'use client';
 import { QrDesigner } from '../../../../components/cabinet/QrDesigner';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ModerationNotice } from '../../../../components/admin/ModerationNotice';
@@ -54,9 +54,34 @@ interface ResponseSummary {
   viewedAt: string | null;
 }
 
+/** D-04 · a row of the table: answers and saved variables by columns, and where the participant came from. */
+interface ResponseRow extends ResponseSummary {
+  sourceLabel: string;
+  cells: Record<string, string>;
+}
+
+interface AnswerColumn {
+  key: string;
+  title: string;
+  /** RN-02 · the values were worked out on the participant's device. */
+  deviceReported: boolean;
+}
+
 interface ResponsesPage {
-  items: ResponseSummary[];
+  items: ResponseRow[];
   nextCursor: string | null;
+  columns: AnswerColumn[];
+  sources: Array<{ id: string; label: string; kind: 'LINK' | 'QR' }>;
+}
+
+interface ExportJob {
+  id: string;
+  format: 'csv' | 'xlsx';
+  status: 'PENDING' | 'RUNNING' | 'READY' | 'FAILED';
+  rows: number;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 interface Answer {
@@ -145,8 +170,16 @@ function formatDate(iso: string): string {
 
 const STATUS_RESPONSE: Record<string, string> = {
   IN_PROGRESS: 'В процессе',
-  COMPLETED: 'Завершён',
-  ABANDONED: 'Прерван',
+  COMPLETED: 'Завершено',
+  ABANDONED: 'Прервано',
+  REJECTED: 'Отклонено',
+};
+
+const DEVICE: Record<string, string> = {
+  PHONE: 'Телефон',
+  TABLET: 'Планшет',
+  DESKTOP: 'Компьютер',
+  UNKNOWN: 'Не определено',
 };
 
 const STATUS_PROJECT: Record<string, string> = {
@@ -197,7 +230,7 @@ function ResponseCard({ detail }: { detail: ResponseDetail }) {
         <span>Начало: {formatDate(detail.startedAt)}</span>
         <span>Завершение: {detail.completedAt ? formatDate(detail.completedAt) : '—'}</span>
         <span>Длительность: {formatDuration(detail.durationMs)}</span>
-        <span>Устройство: {detail.deviceType === 'desktop' ? 'ПК' : detail.deviceType === 'mobile' ? 'Телефон' : detail.deviceType}</span>
+        <span>Устройство: {DEVICE[detail.deviceType] ?? detail.deviceType}</span>
         {detail.source && <span data-testid="response-source">Источник: {detail.source.kind === 'QR' ? `QR-код · ${detail.source.label}` : detail.source.label}</span>}
         {detail.path && detail.path.length > 0 && <span data-testid="response-path">Пройденные экраны: {detail.path.join(' → ')}</span>}
       </div>
@@ -228,38 +261,56 @@ function ResponseCard({ detail }: { detail: ResponseDetail }) {
 }
 
 function ResponsesTab({ projectId, setError }: { projectId: string; setError: (e: string) => void }) {
-  const [responses, setResponses] = useState<ResponseSummary[]>([]);
+  const [responses, setResponses] = useState<ResponseRow[]>([]);
+  const [columns, setColumns] = useState<AnswerColumn[]>([]);
+  const [sources, setSources] = useState<ResponsesPage['sources']>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [version, setVersion] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [details, setDetails] = useState<Map<string, ResponseDetail>>(new Map());
 
+  // D-04 · the search starts a moment after typing stops, not on every letter.
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const paramsFor = useCallback((cursor?: string) => {
+    const params = new URLSearchParams({ limit: '50' });
+    if (cursor) params.set('cursor', cursor);
+    if (statusFilter) params.set('status', statusFilter);
+    if (sourceFilter) params.set('source', sourceFilter);
+    if (query) params.set('q', query);
+    return params;
+  }, [statusFilter, sourceFilter, query]);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
-    const params = new URLSearchParams({ limit: '50' });
-    if (statusFilter) params.set('status', statusFilter);
-    apiFetch<ResponsesPage>(`/projects/${projectId}/responses?${params}`)
+    apiFetch<ResponsesPage>(`/projects/${projectId}/responses?${paramsFor()}`)
       .then((data) => {
         if (!active) return;
         setResponses(data.items);
+        setColumns(data.columns);
+        setSources(data.sources);
         setNextCursor(data.nextCursor);
       })
       .catch((e: Error) => { if (active) setError(e.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [projectId, statusFilter, version, setError]);
+  }, [projectId, paramsFor, version, setError]);
 
   async function loadMore() {
     if (!nextCursor) return;
     setLoadingMore(true);
     try {
-      const params = new URLSearchParams({ limit: '50', cursor: nextCursor });
-      if (statusFilter) params.set('status', statusFilter);
-      const data = await apiFetch<ResponsesPage>(`/projects/${projectId}/responses?${params}`);
+      const data = await apiFetch<ResponsesPage>(`/projects/${projectId}/responses?${paramsFor(nextCursor)}`);
       setResponses((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor);
     } catch (e) { setError((e as Error).message); }
@@ -291,49 +342,73 @@ function ResponsesTab({ projectId, setError }: { projectId: string; setError: (e
     } catch (e) { setError((e as Error).message); }
   }
 
+  const filtered = Boolean(statusFilter || sourceFilter || query);
+  const select = { padding: '7px 12px', fontSize: 13, borderRadius: 7, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit', maxWidth: '100%' };
+  const span = 9 + columns.length;
+
   return (
     <div>
-      <div style={{ display: 'flex', gap: 10, marginBottom: 16, alignItems: 'center' }}>
-        <select
-          style={{ padding: '7px 12px', fontSize: 13, borderRadius: 7, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit' }}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Фильтр по статусу"
-        >
+      <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 10, marginBottom: 16, alignItems: 'center' }}>
+        <input
+          type="search"
+          style={{ ...select, flex: '1 1 220px', minWidth: 0 }}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Поиск по ответам и результату"
+          aria-label="Поиск по ответам"
+          maxLength={200}
+        />
+        <select style={select} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Фильтр по статусу">
           <option value="">Все прохождения</option>
           <option value="COMPLETED">Завершённые</option>
           <option value="IN_PROGRESS">В процессе</option>
           <option value="ABANDONED">Прерванные</option>
+          <option value="REJECTED">Отклонённые</option>
+        </select>
+        <select style={select} value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} aria-label="Фильтр по источнику">
+          <option value="">Все источники</option>
+          <option value="link">Прямая ссылка</option>
+          {sources.map((x) => <option key={x.id} value={x.id}>{x.kind === 'QR' ? `QR-код · ${x.label}` : x.label}</option>)}
         </select>
       </div>
 
       {loading && <p style={s.empty}>Загрузка...</p>}
-      {!loading && responses.length === 0 && <p style={s.empty}>Ответов пока нет</p>}
+      {!loading && responses.length === 0 && <p style={s.empty}>{filtered ? 'Ничего не нашлось' : 'Ответов пока нет'}</p>}
       {!loading && responses.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
-          <table style={s.table}>
+          <table style={s.table} data-testid="responses-table">
             <thead>
               <tr>
                 <th style={s.th}>Статус</th>
                 <th style={s.th}>Начало</th>
                 <th style={s.th}>Длительность</th>
+                <th style={s.th}>Источник</th>
                 <th style={s.th}>Устройство</th>
                 <th style={s.th}>Баллы</th>
                 <th style={s.th}>Результат</th>
+                {columns.map((c) => (
+                  <th key={c.key} style={{ ...s.th, minWidth: 120 }} title={c.deviceReported ? 'Посчитано на устройстве участника' : undefined}>
+                    {c.title}{c.deviceReported ? <span style={{ textTransform: 'none' as const, fontWeight: 400 }}> · на устройстве</span> : null}
+                  </th>
+                ))}
                 <th style={s.th}>Просмотрен</th>
                 <th style={s.th}></th>
               </tr>
             </thead>
             <tbody>
               {responses.map((r) => (
-                <>
-                  <tr key={r.id} style={{ cursor: 'pointer' }}>
+                <Fragment key={r.id}>
+                  <tr>
                     <td style={s.td}>{STATUS_RESPONSE[r.status] ?? r.status}</td>
-                    <td style={s.td}>{formatDate(r.startedAt)}</td>
-                    <td style={s.td}>{formatDuration(r.durationMs)}</td>
-                    <td style={s.td}>{r.deviceType === 'desktop' ? 'ПК' : r.deviceType === 'mobile' ? 'Телефон' : r.deviceType}</td>
+                    <td style={{ ...s.td, whiteSpace: 'nowrap' as const }}>{formatDate(r.startedAt)}</td>
+                    <td style={{ ...s.td, whiteSpace: 'nowrap' as const }}>{formatDuration(r.durationMs)}</td>
+                    <td style={s.td}>{r.sourceLabel}</td>
+                    <td style={s.td}>{DEVICE[r.deviceType] ?? r.deviceType}</td>
                     <td style={s.td}>{r.score !== null ? r.score : '—'}</td>
                     <td style={s.td}>{r.resultKey ?? '—'}</td>
+                    {columns.map((c) => (
+                      <td key={c.key} style={{ ...s.td, maxWidth: 240, wordBreak: 'break-word' as const }}>{r.cells[c.key] || '—'}</td>
+                    ))}
                     <td style={s.td}>{r.viewedAt ? '✓' : '—'}</td>
                     <td style={{ ...s.td, whiteSpace: 'nowrap' as const }}>
                       <button style={{ ...s.btnSecondary, marginRight: 4 }} onClick={() => void toggleCard(r.id)}>
@@ -350,8 +425,8 @@ function ResponsesTab({ projectId, setError }: { projectId: string; setError: (e
                     </td>
                   </tr>
                   {expandedId === r.id && (
-                    <tr key={`${r.id}-detail`}>
-                      <td colSpan={8} style={{ ...s.td, background: 'var(--bg)', padding: '12px 16px' }}>
+                    <tr>
+                      <td colSpan={span} style={{ ...s.td, background: 'var(--bg)', padding: '12px 16px' }}>
                         {!details.has(r.id) ? (
                           <span style={{ fontSize: 13, color: 'var(--muted)' }}>Загрузка...</span>
                         ) : (
@@ -360,7 +435,7 @@ function ResponsesTab({ projectId, setError }: { projectId: string; setError: (e
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -1140,28 +1215,84 @@ function OperatorTab({ projectId, setError }: { projectId: string; setError: (e:
   );
 }
 
-function ExportTab({ projectId }: { projectId: string }) {
+const EXPORT_STATUS: Record<ExportJob['status'], string> = {
+  PENDING: 'В очереди',
+  RUNNING: 'Готовим файл',
+  READY: 'Готово',
+  FAILED: 'Не получилось',
+};
+
+/**
+ * D-06 · export of answers: only the formats of the plan are offered (review P11.7-3, М-6). A small file downloads at once; a big one is
+ * built in the background — the tab shows its progress and keeps the file for a day.
+ */
+function ExportTab({ projectId, setError }: { projectId: string; setError: (e: string) => void }) {
+  const [formats, setFormats] = useState<Array<'csv' | 'xlsx'> | null>(null);
+  const [jobs, setJobs] = useState<ExportJob[]>([]);
+  const [busy, setBusy] = useState(false);
+  const fileUrl = (job: ExportJob) => `/api/v1/projects/${projectId}/responses/exports/${job.id}/file`;
+
+  const load = useCallback(() => apiFetch<{ formats: Array<'csv' | 'xlsx'>; jobs: ExportJob[] }>(`/projects/${projectId}/responses/exports`).then((data) => {
+    setFormats(data.formats);
+    setJobs(data.jobs);
+    return data.jobs;
+  }), [projectId]);
+
+  useEffect(() => { load().catch((e: Error) => setError(e.message)); }, [load, setError]);
+
+  // While a file is being built, the tab asks every two seconds.
+  const going = jobs.some((j) => j.status === 'PENDING' || j.status === 'RUNNING');
+  useEffect(() => {
+    if (!going) return;
+    const timer = setInterval(() => { load().catch(() => undefined); }, 2000);
+    return () => clearInterval(timer);
+  }, [going, load]);
+
+  async function start(format: 'csv' | 'xlsx') {
+    setBusy(true);
+    try {
+      const job = await apiFetch<ExportJob>(`/projects/${projectId}/responses/exports`, { method: 'POST', headers: CSRF, body: JSON.stringify({ format }) });
+      await load();
+      if (job.status === 'READY') window.location.assign(fileUrl(job));
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const label = { csv: 'CSV (UTF-8, с BOM)', xlsx: 'XLSX' } as const;
+  const hint = { csv: 'Excel, МойОфис, LibreOffice', xlsx: 'Microsoft Excel, МойОфис' } as const;
+
   return (
     <div style={s.exportBox}>
       <p style={{ margin: '0 0 16px', fontSize: 14, color: 'var(--muted)' }}>
-        Скачайте все ответы на сборку в удобном формате. Файл включает дату, длительность, баллы, результат и ответы на каждый вопрос отдельными колонками.
+        Скачайте все ответы на сборку. В файле — статус, время, источник, баллы, результат и ответ на каждый вопрос отдельной колонкой, словами, как их видел участник. Если прохождений больше 2 000, файл готовится в фоне — его можно скачать здесь в течение суток.
       </p>
-      <a
-        href={`/api/v1/projects/${projectId}/responses/export.csv`}
-        download={`responses-${projectId}.csv`}
-        style={s.exportBtn}
-      >
-        <span>CSV (UTF-8, с BOM)</span>
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>Excel, Google Таблицы</span>
-      </a>
-      <a
-        href={`/api/v1/projects/${projectId}/responses/export.xlsx`}
-        download={`responses-${projectId}.xlsx`}
-        style={s.exportBtn}
-      >
-        <span>XLSX</span>
-        <span style={{ fontSize: 12, color: 'var(--muted)' }}>Microsoft Excel</span>
-      </a>
+      {formats === null && <p style={s.empty}>Загрузка...</p>}
+      {formats !== null && formats.length === 0 && (
+        <p style={{ margin: 0, fontSize: 14 }}>Выгрузка ответов доступна на платных тарифах. <Link href="/tariffs">Тарифы</Link></p>
+      )}
+      {formats?.map((f) => (
+        <button key={f} type="button" style={{ ...s.exportBtn, background: 'transparent', cursor: busy || going ? 'default' : 'pointer', textAlign: 'left' as const }} disabled={busy || going} onClick={() => void start(f)}>
+          <span>{label[f]}</span>
+          <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>{hint[f]}</span>
+        </button>
+      ))}
+      {formats !== null && !formats.includes('xlsx') && formats.length > 0 && (
+        <p style={s.hint}>XLSX — на тарифе «Про».</p>
+      )}
+      {jobs.length > 0 && (
+        <div style={{ marginTop: 8 }} data-testid="export-jobs">
+          <p style={{ ...s.label, marginBottom: 8 }}>Последние выгрузки</p>
+          {jobs.map((j) => (
+            <div key={j.id} style={{ ...s.apCard, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' as const, fontSize: 13 }}>
+              <span style={{ fontWeight: 600 }}>{j.format.toUpperCase()}</span>
+              <span style={{ color: 'var(--muted)' }}>{formatDate(j.createdAt)}</span>
+              <span role="status">{EXPORT_STATUS[j.status]}{j.status === 'READY' ? ` · прохождений: ${j.rows}` : ''}</span>
+              {j.status === 'FAILED' && j.error ? <span style={{ color: '#dc2626' }}>{j.error}</span> : null}
+              {j.status === 'READY' ? <a href={fileUrl(j)} style={{ marginLeft: 'auto' }}>Скачать</a> : null}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1246,7 +1377,7 @@ export default function ProjectDetailPage() {
       {tab === 'access' && <AccessTab projectId={projectId} setError={setError} />}
       {tab === 'settings' && <SettingsTab projectId={projectId} settings={project.settings} setError={setError} />}
       {tab === 'operator' && <OperatorTab projectId={projectId} setError={setError} />}
-      {tab === 'export' && <ExportTab projectId={projectId} />}
+      {tab === 'export' && <ExportTab projectId={projectId} setError={setError} />}
     </main>
     </>
   );

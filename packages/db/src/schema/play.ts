@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { bigint, bigserial, boolean, date, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './columns.js';
 import { accessPoints, projectVersions, projects } from './projects.js';
+import { users } from './users.js';
 import { answerSource, deviceType, limitKind, playEventType, sessionStatus } from './enums.js';
 
 export const participantSessions = pgTable(
@@ -183,4 +184,30 @@ export const boardHidden = pgTable(
     hiddenAt: ts('hidden_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.projectId, t.rowKey] })],
+);
+
+/**
+ * D-06 · a background export of the answers of a project (review P11.7-3, В-9): a big file is built off the request and kept for a day
+ * on the server (outside the public media folder); the creator downloads it from the «Экспорт» tab.
+ */
+export const responseExports = pgTable(
+  'response_exports',
+  {
+    id: id(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'csv' | 'xlsx' */
+    format: text('format').notNull(),
+    /** 'PENDING' | 'RUNNING' | 'READY' | 'FAILED' */
+    status: text('status').notNull().default('PENDING'),
+    rows: integer('rows').notNull().default(0),
+    error: text('error'),
+    createdAt: createdAt(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('response_exports_project_idx').on(t.projectId, t.createdAt)],
 );

@@ -58,6 +58,8 @@ const BY_ID = new Set([
   'GET /projects/:id/operator-info', 'PATCH /projects/:id/operator-info', 'POST /projects/:id/dpa-accept', 'POST /projects/:id/operator-ack',
   'PUT /projects/:id/draft', 'GET /projects/:id/versions', 'GET /projects/:id/versions/:versionId', 'POST /projects/:id/restore/:versionId',
   'GET /projects/:projectId/responses', 'GET /projects/:projectId/responses/export.csv', 'GET /projects/:projectId/responses/export.xlsx',
+  // D-06 · фоновая выгрузка: только владелец сборки (чужой — 403/404, apps/api/test/responses-table.test.ts).
+  'GET /projects/:projectId/responses/exports', 'POST /projects/:projectId/responses/exports', 'GET /projects/:projectId/responses/exports/:exportId', 'GET /projects/:projectId/responses/exports/:exportId/file',
   'GET /projects/:projectId/responses/:id', 'DELETE /projects/:projectId/responses/:id', 'POST /projects/:projectId/responses/:id/viewed',
   'GET /projects/:projectId/analytics',
   'GET /projects/:projectId/access-points/:id/qr.pdf', 'GET /projects/:projectId/access-points/:id/qr-style', 'PUT /projects/:projectId/access-points/:id/qr-style',

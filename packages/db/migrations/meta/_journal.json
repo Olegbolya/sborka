@@ -281,6 +281,13 @@
       "when": 1795503357287,
       "tag": "0039_glossy_penance",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795514537371,
+      "tag": "0040_burly_rick_jones",
+      "breakpoints": true
     }
   ]
 }

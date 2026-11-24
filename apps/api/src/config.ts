@@ -63,6 +63,8 @@ export interface ApiConfig {
   /** TS-06: how long an account counts as new; 24 by default. 0 turns the whole TS-06 check off; only the e2e run sets it (one phone-less test account publishes many projects with links). */
   newAccountHours?: number;
   mediaDir: string;
+  /** D-06: export files of answers, kept a day; not served by nginx. */
+  exportsDir: string;
   /** P4.3: base URL for serving media files (media.blokker.ru in production, /api/v1/media in dev). */
   mediaBaseUrl: string;
 }
@@ -137,6 +139,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...(env.YANDEX_SAFEBROWSING_KEY?.trim() ? { safeBrowsingKey: env.YANDEX_SAFEBROWSING_KEY.trim() } : {}),
     webhookAllowPrivate: !production,
     mediaDir: env.MEDIA_DIR ?? (production ? '/srv/blokum/media' : `${env.DATA_ROOT ?? '/tmp'}/blokum-media`),
+    exportsDir: env.EXPORTS_DIR ?? (production ? `${env.DATA_ROOT ?? '/srv/blokum'}/exports` : `${env.DATA_ROOT ?? '/tmp'}/blokum-exports`),
     mediaBaseUrl: env.MEDIA_BASE_URL ?? `http://${env.API_HOST ?? '127.0.0.1'}:${parsed}/api/v1/media`,
   };
 }

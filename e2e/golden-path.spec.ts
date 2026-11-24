@@ -40,11 +40,22 @@ test('PL-03, PL-11, PL-12, D-04, D-06 · войти → собрать → оп�
   await page.goto(`/cabinet/projects/${id}`);
   await expect(page.getByRole('button', { name: /Ответы \(/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Карточка' })).toBeVisible({ timeout: 15_000 });
+  // D-04 · ответ виден прямо в таблице, своей колонкой (ревью P11.7-3, В-8); поиск находит его по тексту.
+  await expect(page.getByTestId('responses-table').getByRole('cell', { name: 'Анна Петрова' })).toBeVisible();
+  await page.getByLabel('Поиск по ответам').fill('петров');
+  await expect(page.getByTestId('responses-table').getByRole('cell', { name: 'Анна Петрова' })).toBeVisible();
+  await page.getByLabel('Поиск по ответам').fill('нет такого ответа');
+  await expect(page.getByText('Ничего не нашлось')).toBeVisible();
+  await page.getByLabel('Поиск по ответам').fill('');
   await page.getByRole('button', { name: 'Карточка' }).click();
-  await expect(page.getByText('Анна Петрова')).toBeVisible();
+  await expect(page.getByTestId('response-path')).toBeVisible();
 
   // Выгрузка: файл с ответом.
   await page.getByRole('button', { name: 'Экспорт' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^XLSX/ }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.xlsx$/);
+  await expect(page.getByTestId('export-jobs')).toContainText('Готово');
   const csv = await page.request.get(`/api/v1/projects/${id}/responses/export.csv`);
   expect(csv.status()).toBe(200);
   expect(await csv.text()).toContain('Анна Петрова');
