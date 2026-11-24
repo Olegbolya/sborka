@@ -360,7 +360,20 @@ export const PROP_SPECS: Record<BlockType, PropsSpec> = {
       { t: 'bool', key: 'required', label: 'Обязательно' },
     ],
   },
-  consent: { fields: [{ t: 'text', key: 'linkText', label: 'Текст согласия', max: 200 }] },
+  consent: {
+    fields: [
+      {
+        t: 'select',
+        key: 'purpose',
+        label: 'Для чего',
+        options: [
+          ['pd', 'Обработка персональных данных'],
+          ['board', 'Показ имени на табло'],
+        ],
+      },
+      { t: 'text', key: 'linkText', label: 'Текст согласия', max: 200 },
+    ],
+  },
 };
 
 /** Keys a table of fields sets, as the schema names them (paths with «.»); what the structure keeps itself is added by the caller. */

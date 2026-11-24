@@ -542,6 +542,9 @@ export const SR_ONLY: CSSProperties = { position: 'absolute', width: 1, height: 
  * B-20 Согласие на обработку ПД: an unticked checkbox and a link to the consent text made from the creator's
  * details (PL-23). The text and the logic are fixed; the look follows the block's style.
  */
+const PD_CONSENT_DEFAULT = 'Согласен на обработку персональных данных';
+const BOARD_CONSENT_DEFAULT = 'Показывать моё имя на табло итогов этой сборки (его увидят все, кто смотрит табло)';
+
 export function ConsentContent({ block, css }: { block: Of<'consent'>; css: BlockCss }): ReactNode {
   const ctx = useRenderContext();
   const [answer, send, live] = useAnswer(block.id);
@@ -557,7 +560,10 @@ export function ConsentContent({ block, css }: { block: Of<'consent'>; css: Bloc
         style={{ width: u(22), height: u(22), flex: 'none', margin: 0, accentColor: ctx.tokens.colors.primary }}
       />
       <span>
-        {ctx.consentUrl ? (
+        {block.props.purpose === 'board' ? (
+          // D-15 · the separate consent to show the name on the board: its own words, no link to the text of the consent to processing.
+          block.props.linkText === PD_CONSENT_DEFAULT ? BOARD_CONSENT_DEFAULT : block.props.linkText
+        ) : ctx.consentUrl ? (
           <a href={ctx.consentUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>
             {block.props.linkText}
           </a>

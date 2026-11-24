@@ -585,6 +585,16 @@ describe('B-13…B-17, B-19, B-20: вопросы', () => {
     v.unmount();
     expect(render(<BlockView block={cs} />).querySelector('a')).toBeNull();
   });
+
+  it('D-15 · ADR-158: отдельная галочка «Показ имени на табло» — свой текст, без ссылки на согласие на обработку ПД', () => {
+    const cs = make('consent');
+    if (cs.type !== 'consent') throw new Error('тип');
+    cs.props.purpose = 'board';
+    const v = live([cs], { consentUrl: '/soglasie/abc' });
+    expect(v.host.querySelector('a')).toBeNull();
+    expect(v.host.textContent).toContain('Показывать моё имя на табло');
+    v.unmount();
+  });
 });
 
 describe('B-08, B-09, B-18, B-21…B-23 и PL-21', () => {

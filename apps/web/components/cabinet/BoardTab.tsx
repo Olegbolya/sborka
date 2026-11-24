@@ -153,6 +153,11 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
           <>
             <Select id="board-nick" text="Поле «Имя для табло»" value={form.nickBlockId ?? NONE} onChange={(v) => set({ nickBlockId: v || null })} options={c.texts} empty="Не выбрано — все будут «Участник N»" />
             <Select id="board-consent" text="Согласие «Показывать моё имя на табло»" value={form.consentBlockId ?? NONE} onChange={(v) => set({ consentBlockId: v || null })} options={c.consents} empty="Не выбрано — имена не показываются" />
+            {c.consents.length === 0 ? (
+              <p style={{ fontSize: 13, color: 'var(--muted)', margin: '4px 0 0' }} data-testid="board-consent-hint">
+                Имя показывается только с отдельного согласия участника (ст. 10.1 152-ФЗ). Добавьте в сборку блок «Согласие» и в его свойствах выберите «Для чего» — «Показ имени на табло».
+              </p>
+            ) : null}
             <p style={note}>Имя попадает на табло, только если участник сам поставил отметку согласия. Иначе он виден как «Участник N».</p>
           </>
         )}

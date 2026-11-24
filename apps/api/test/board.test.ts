@@ -112,6 +112,7 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     doc.variables.push({ id: 'ochki_var', name: 'очки', type: 'number', initial: 0, saveToAnswers: true });
     nick.name = 'Имя для табло';
     consent.name = 'Показывать моё имя на табло';
+    consent.props.purpose = 'board';
     doc.screens[0]!.blocks.push(team, quiz, nick, consent, createBlock('button'));
     await call(t, cookie, 'put', `/projects/${created.id}/draft`, { document: doc }).set('If-Match', String(created.draftVersionNumber)).expect(200);
     const pub = await call(t, cookie, 'post', `/projects/${created.id}/publish`);
@@ -173,6 +174,28 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     const other = await login();
     await call(t, other.cookie, 'get', `/projects/${g.id}/board`).expect(403);
     await call(t, other.cookie, 'put', `/projects/${g.id}/board`, { enabled: true }).expect(403);
+  });
+
+  it('D-15 · ст. 10.1 152-ФЗ · для показа имени нужна отдельная галочка «Показ имени на табло», согласие на обработку ПД не подходит (ревью P11.7-1, В-6)', async () => {
+    const g = await game();
+    const created = (await call(t, g.cookie, 'post', '/projects', { title: 'Анкета с табло' }).expect(200)).body as { id: string; document: ProjectDocument };
+    const doc = created.document;
+    const name = createBlock('textInput');
+    const pd = createBlock('consent');
+    if (name.type !== 'textInput' || pd.type !== 'consent') throw new Error('тип');
+    name.props.semantic = 'name';
+    doc.screens[0]!.blocks.push(name, pd);
+    await call(t, g.cookie, 'put', `/projects/${created.id}/draft`, { document: doc }).set('If-Match', '*').expect(200);
+    const put = (extra: object) => call(t, g.cookie, 'put', `/projects/${created.id}/board`, { enabled: true, ...extra });
+    expect((await put({ nickBlockId: name.id, consentBlockId: pd.id }).expect(422)).body.error.code).toBe('CONSENT_NOT_SEPARATE');
+    expect(((await call(t, g.cookie, 'get', `/projects/${created.id}/board`).expect(200)).body as { candidates: { consents: unknown[] } }).candidates.consents).toEqual([]);
+    // Отдельная галочка вида «Показ имени на табло» — можно.
+    const board = createBlock('consent');
+    if (board.type !== 'consent') throw new Error('тип');
+    board.props.purpose = 'board';
+    doc.screens[0]!.blocks.push(board);
+    await call(t, g.cookie, 'put', `/projects/${created.id}/draft`, { document: doc }).set('If-Match', '*').expect(200);
+    await put({ nickBlockId: name.id, consentBlockId: board.id }).expect(200);
   });
 
   it('D-14 · BD-02 · считаются только завершённые прохождения, сумма совпадает с баллами в кабинете; результат без ключа ответов', async () => {

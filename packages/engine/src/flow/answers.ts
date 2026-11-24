@@ -137,6 +137,8 @@ export function requiredProblem(block: QuestionBlock, answer: AnswerValue | unde
   const answered = isAnswered(answer);
   switch (block.type) {
     case 'consent':
+      // The consent to show the name on the board is free to leave unticked (D-15, ст. 10.1 152-ФЗ).
+      if (block.props.purpose === 'board') return null;
       // Consent is needed only when the participant actually leaves personal data on this screen (05-LEGAL.md §2.4).
       return personalDataGiven && !answered ? 'Чтобы отправить контакты, отметьте согласие на обработку персональных данных' : null;
     case 'multiChoice': {

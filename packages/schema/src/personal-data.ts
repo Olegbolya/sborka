@@ -29,11 +29,16 @@ export function pdFieldsOf(doc: WithScreens): PdField[] {
  * 05-LEGAL §2.4 · the screens where personal data is asked for without the consent checkbox (B-20) next to it: the player asks for
  * consent only on the screen where the data is left, so a screen without the checkbox would take the data without consent.
  */
+/** A «Согласие» block that is the consent to the processing of personal data (B-20), not the separate one for the board (D-15). */
+export function isPdConsent(block: Block): boolean {
+  return block.type === 'consent' && block.props.purpose !== 'board';
+}
+
 export function screensWithoutConsent(doc: WithScreens): Array<{ id: string; name: string }> {
   const out: Array<{ id: string; name: string }> = [];
   for (const screen of doc.screens) {
     const blocks = [...walkBlocks(screen.blocks)];
-    if (blocks.some((b) => pdFieldsOfBlock(b).length > 0) && !blocks.some((b) => b.type === 'consent')) out.push({ id: screen.id, name: screen.name });
+    if (blocks.some((b) => pdFieldsOfBlock(b).length > 0) && !blocks.some(isPdConsent)) out.push({ id: screen.id, name: screen.name });
   }
   return out;
 }

@@ -123,6 +123,9 @@ describe('L-07: что считается ответом и что мешает 
     expect(requiredProblem(q('contacts', { required: false }), undefined, false)).toBeNull();
     expect(requiredProblem(q('contacts'), { kind: 'contacts', values: { name: 'Олег' } }, true)).toBe('Заполните все поля контактов');
     expect(requiredProblem(q('consent'), { kind: 'consent', value: true }, true)).toBeNull();
+    // D-15 · ADR-158: галочка «Показ имени на табло» необязательна, даже на экране с контактами.
+    expect(requiredProblem(q('consent'), undefined, true)).not.toBeNull();
+    expect(requiredProblem(q('consent', { purpose: 'board' }), undefined, true)).toBeNull();
   });
 
   it('L-07: ответ можно дать только вопросу; завершённое прохождение не принимает ответы', () => {

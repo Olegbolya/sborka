@@ -30,7 +30,7 @@ async function published(page: Page): Promise<{ id: string; slug: string }> {
       textBlock('zagolovok_1', 'Корпоратив', 20, 20, 300, 40),
       choice('vopros_1', ['Верно', 'Неверно'], [5, 1]),
       { id: 'imya_1', type: 'textInput', name: 'Имя для табло', frame: { x: 20, y: 260, w: 300, h: 56 }, props: {} },
-      { id: 'soglasie_1', type: 'consent', name: 'Показывать моё имя на табло', frame: { x: 20, y: 330, w: 300, h: 48 }, props: {} },
+      { id: 'soglasie_1', type: 'consent', name: 'Показывать моё имя на табло', frame: { x: 20, y: 330, w: 300, h: 48 }, props: { purpose: 'board' } },
       nextButton('dalshe_1', 'Дальше', 420),
     );
     d.screens.push({ id: 'ekran_dva', name: 'Второй', blocks: [textBlock('vtoroj_t', 'Почти всё', 20, 60, 300, 60), nextButton('konec_1', 'Закончить', 200)] });

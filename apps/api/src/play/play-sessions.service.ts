@@ -22,7 +22,7 @@ import {
   scoreTotals,
   startFlow,
 } from '@blokum/engine';
-import { RETENTION, type Block, type ProjectDocument, limitedOptions, pdFieldsOfBlock, plainText, walkBlocks } from '@blokum/schema';
+import { RETENTION, type Block, type ProjectDocument, isPdConsent, limitedOptions, pdFieldsOfBlock, plainText, walkBlocks } from '@blokum/schema';
 import { type OptionPlaces, fullOptionsFor, lockOptions, placesFor } from './choice-limits.js';
 import { type ApiConfig } from '../config.js';
 import { PassageNoticesService } from './passage-notices.service.js';
@@ -175,7 +175,7 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
       }
       await tx.update(schema.participantSessions).set({ lastActivityAt: new Date() }).where(eq(schema.participantSessions.id, sessionId));
       // 152-ФЗ ст. 9 ч. 3 · proof of the consent: when, in which passage, which version of the published text (ADR-131).
-      if (answer.kind === 'consent') {
+      if (answer.kind === 'consent' && isPdConsent(block)) {
         await tx.insert(schema.playEvents).values({ sessionId, type: 'ACTION', payload: { kind: answer.value ? 'PD_CONSENT_GIVEN' : 'PD_CONSENT_WITHDRAWN', blockId: block.id, versionId: session.versionId, textUrl: `/legal/consent/${session.projectId}` } });
       }
       if (ori) {
@@ -329,10 +329,16 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
    */
   async dropUnconsentedPd(sessionId: string, doc: ProjectDocument): Promise<number> {
     const pdBlocks = new Set<string>();
-    for (const screen of doc.screens) for (const b of walkBlocks(screen.blocks)) if (pdFieldsOfBlock(b).length > 0) pdBlocks.add(b.id);
+    // Only the consent to the processing counts: the tick «показ имени на табло» is another consent (ст. 10.1 152-ФЗ, ADR-158).
+    const pdConsents = new Set<string>();
+    for (const screen of doc.screens)
+      for (const b of walkBlocks(screen.blocks)) {
+        if (pdFieldsOfBlock(b).length > 0) pdBlocks.add(b.id);
+        if (isPdConsent(b)) pdConsents.add(b.id);
+      }
     if (pdBlocks.size === 0) return 0;
     const rows = await this.db.select({ id: schema.answers.id, blockId: schema.answers.blockId, value: schema.answers.value }).from(schema.answers).where(eq(schema.answers.sessionId, sessionId));
-    const consented = rows.some((r) => (r.value as { kind?: string; value?: unknown } | null)?.kind === 'consent' && (r.value as { value?: unknown }).value === true);
+    const consented = rows.some((r) => r.blockId !== null && pdConsents.has(r.blockId) && (r.value as { kind?: string; value?: unknown } | null)?.kind === 'consent' && (r.value as { value?: unknown }).value === true);
     if (consented) return 0;
     const drop = rows.filter((r) => r.blockId !== null && pdBlocks.has(r.blockId)).map((r) => r.id);
     if (drop.length === 0) return 0;

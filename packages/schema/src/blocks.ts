@@ -111,7 +111,11 @@ export const BLOCK_PROPS = {
     fields: z.array(z.enum(['name', 'phone', 'email', 'city'])).min(1).max(4),
     required: z.boolean().default(true),
   }), // B-19
-  consent: z.strictObject({ linkText: z.string().min(1).max(200).default('Согласен на обработку персональных данных') }), // B-20
+  consent: z.strictObject({
+    linkText: z.string().min(1).max(200).default('Согласен на обработку персональных данных'),
+    /** What the tick is for (review P11.7-1, В-6 · ст. 10.1 152-ФЗ): the processing of personal data, or showing the name on the board — a separate consent. */
+    purpose: z.enum(['pd', 'board']).default('pd'),
+  }), // B-20
 } as const;
 
 export type BlockType = keyof typeof BLOCK_PROPS;

@@ -107,6 +107,16 @@ export class BoardService {
     return v ? (v.document as unknown as ProjectDocument) : null;
   }
 
+  /**
+   * Review P11.7-1, В-6 · ст. 10.1 152-ФЗ: the consent to show a name on the board is given apart from other consents — a «Согласие»
+   * block of its own kind («Показ имени на табло»), never the consent to the processing of personal data (B-20).
+   */
+  private boardConsent(doc: ProjectDocument | null, blockId: string): boolean {
+    if (!doc) return false;
+    for (const s of doc.screens) for (const b of walkBlocks(s.blocks)) if (b.id === blockId) return b.type === 'consent' && b.props.purpose === 'board';
+    return false;
+  }
+
   private candidates(doc: ProjectDocument | null): BoardCandidates {
     const out: BoardCandidates = { questions: [], texts: [], consents: [], variables: [] };
     if (!doc) return out;
@@ -115,7 +125,7 @@ export class BoardService {
         const item = { id: b.id, name: b.name, screen: s.name };
         if (b.type === 'singleChoice') out.questions.push(item);
         else if (b.type === 'textInput') out.texts.push(item);
-        else if (b.type === 'consent') out.consents.push(item);
+        else if (b.type === 'consent' && b.props.purpose === 'board') out.consents.push(item);
       }
     for (const v of doc.variables) if (v.type === 'number' && v.saveToAnswers) out.variables.push({ id: v.id, name: v.name });
     return out;
@@ -171,7 +181,9 @@ export class BoardService {
     const metricVariableId = id(b.metricVariableId);
     if (!has(cand.questions, teamBlockId)) throw fail(422, 'TEAM_BLOCK', 'Команда — это вопрос «Выбор одного варианта» вашей сборки.');
     if (!has(cand.texts, nickBlockId)) throw fail(422, 'NICK_BLOCK', 'Имя для табло — это текстовое поле вашей сборки.');
-    if (!has(cand.consents, consentBlockId)) throw fail(422, 'CONSENT_BLOCK', 'Согласие — это блок «Согласие» вашей сборки.');
+    if (!has(cand.consents, consentBlockId)) {
+      throw fail(422, 'CONSENT_NOT_SEPARATE', 'Для показа имени нужно отдельное согласие: добавьте в сборку блок «Согласие» и в его свойствах выберите «Для чего» — «Показ имени на табло».');
+    }
     if (!has(cand.variables, metricVariableId)) throw fail(422, 'METRIC_VARIABLE', 'Считать можно числовую переменную, которая сохраняется в ответы.');
     if (enabled && groupBy === 'teams' && !teamBlockId) throw fail(422, 'TEAM_BLOCK', 'Выберите вопрос, ответ на который — команда.');
     if (enabled && metric === 'variable' && !metricVariableId) throw fail(422, 'METRIC_VARIABLE', 'Выберите числовую переменную для подсчёта.');
@@ -314,9 +326,11 @@ export class BoardService {
       rows.sort((x, y) => y.value - x.value || y.count - x.count || x.name.localeCompare(y.name, 'ru'));
     } else {
       const terms = await this.stopTerms();
+      // The author may have removed the second consent after choosing it: then no name is shown (review P11.7-1, В-6).
+      const consentUsable = board.consentBlockId !== null && this.boardConsent(doc, board.consentBlockId);
       rows = sessions.map((s, i) => {
         const nick = board.nickBlockId ? (byBlock.get(board.nickBlockId)?.get(s.id) as { kind?: string; value?: string } | undefined) : undefined;
-        const agreed = board.consentBlockId ? (byBlock.get(board.consentBlockId)?.get(s.id) as { kind?: string; value?: boolean } | undefined)?.value === true : false;
+        const agreed = consentUsable && board.consentBlockId ? (byBlock.get(board.consentBlockId)?.get(s.id) as { kind?: string; value?: boolean } | undefined)?.value === true : false;
         const text = nick?.kind === 'text' && typeof nick.value === 'string' ? nick.value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
         const shown = agreed && text !== '' && findTerms(text, terms).length === 0;
         return { key: s.id, rank: 0, name: shown ? text : `Участник ${i + 1}`, value: valueOf(s), count: 1, hidden: hidden.has(s.id) };
