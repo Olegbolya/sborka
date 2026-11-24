@@ -109,8 +109,11 @@ describe('P7.3 · Robokassa: запасной провайдер платеже�
     expect((await db.db.select().from(schema.orders).where(eq(schema.orders.id, a.o.id)))[0]!.status).toBe('PENDING');
     const b = await buy();
     rk.ops.set(b.o.providerPaymentId!, { code: 100, outSum: '1.00', order: b.o.id });
+    const alertsBefore = t.alerts.length;
     await result(resultParams(b.o)).expect(400);
     expect((await db.db.select().from(schema.orders).where(eq(schema.orders.id, b.o.id)))[0]!.status).toBe('PENDING');
+    // Ревью P11.7-3, В-4: несовпадение платежа с заказом — тревога администратору.
+    expect(t.alerts.slice(alertsBefore).map((x) => x.title)).toContain('Уведомление об оплате не совпало с заказом');
     const c = await buy();
     rk.ops.set(c.o.providerPaymentId!, { code: 100, outSum: (c.o.amountKop / 100).toFixed(2), order: b.o.id });
     await result(resultParams(c.o)).expect(400);

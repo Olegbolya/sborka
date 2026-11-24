@@ -3,7 +3,7 @@ import { Redis } from 'ioredis';
 import { adminAlertPeers, createDb } from '@blokum/db';
 import { loadWorkerConfig } from './config.js';
 import { startHeartbeat } from './heartbeat.js';
-import { startDiskWatch } from './monitoring.js';
+import { startBackupWatch, startDiskWatch } from './monitoring.js';
 import { startMediaProcessor } from './media/processor.js';
 
 const config = loadWorkerConfig();
@@ -21,6 +21,7 @@ const heartbeat = startHeartbeat(redis, {
 });
 await heartbeat.beat();
 const disks = startDiskWatch({ paths: config.diskPaths, alerts, logger, intervalMs: config.diskCheckIntervalMs });
+const backups = startBackupWatch({ dir: config.backupDir, alerts, logger, intervalMs: 3_600_000 });
 
 
 const redisUrl = new URL(config.redisUrl);
@@ -35,6 +36,7 @@ const mediaWorker = startMediaProcessor({
   quarantineDir: config.quarantineDir,
   db: dbHandle.db,
   logger,
+  alerts,
 });
 
 // Keep the process alive between timers (the timers themselves are unref'd so tests can exit).
@@ -44,6 +46,7 @@ logger.info('Воркер Блоккера запущен');
 const shutdown = async (): Promise<void> => {
   clearInterval(keepAlive);
   disks.stop();
+  backups.stop();
   await heartbeat.stop();
   await mediaWorker.close();
   await dbHandle.close();

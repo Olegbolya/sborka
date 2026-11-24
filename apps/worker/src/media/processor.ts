@@ -6,7 +6,7 @@ import type { Db } from '@blokum/db';
 import { schema } from '@blokum/db';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
-import type { Logger } from '@blokum/observability';
+import type { Alerts, Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
 import { apngToAnimatedWebp, heicToJpeg, isHeifConvertAvailable, processImage } from './images.js';
@@ -29,6 +29,8 @@ export function scannersRequired(): boolean {
 }
 
 export interface MediaProcessorOptions {
+  /** Review P11.7-3, В-4 · a job that failed after all its tries is told to the administrator. */
+  alerts?: Alerts;
   connection: RedisOptions;
   mediaDir: string;
   quarantineDir: string;
@@ -49,6 +51,10 @@ export function startMediaProcessor(opts: MediaProcessorOptions): Worker {
 
   worker.on('failed', (job, err) => {
     opts.logger.error({ err, jobId: job?.id }, 'Задача media упала');
+    // Several failures in a row are one alert (the key is the same; Alerts sends it at most once in ten minutes).
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
+      void opts.alerts?.raise('queue-media-failed', 'Сбой обработки файлов', `Задача ${String(job.id)} не обработана: ${err.message.slice(0, 200)}. Файлы участников и создателей могут не появиться.`, 'critical').catch(() => undefined);
+    }
   });
 
   return worker;

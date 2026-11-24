@@ -11,6 +11,8 @@ import { addMonths, addSubscription, takeBackSubscription } from './subscription
 
 /** How the providers are named to the owner in the admin messages. */
 const PROVIDER_TITLES: Record<string, string> = { yookassa: 'ЮКассу', robokassa: 'Робокассу' };
+/** The names of the providers as they stand in an alert. */
+const PROVIDER_NAMES: Record<string, string> = { yookassa: 'ЮKassa', robokassa: 'Робокасса' };
 
 const fail = (status: number, code: string, message: string, cause?: unknown): HttpException =>
   new HttpException({ error: { code, message } }, status, cause === undefined ? undefined : { cause });
@@ -325,7 +327,11 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     try {
       payment = await provider.getPayment(paymentId);
     } catch (e) {
-      if (e instanceof PaymentProviderError) throw fail(502, 'PROVIDER_UNREACHABLE', 'Платёж не удалось проверить, повторите позже.', e);
+      if (e instanceof PaymentProviderError) {
+        // Review P11.7-3, В-4 · §9: an error of the payment notices is told to the administrator (the provider will repeat it later).
+        await this.alerts?.raise(`payment-provider-unreachable:${provider.name}`, 'Платёжный сервис не отвечает на проверку платежа', `${PROVIDER_NAMES[provider.name] ?? provider.name}: ${e.message.slice(0, 200)}. Оплаты могут засчитываться с задержкой.`, 'warning').catch(() => undefined);
+        throw fail(502, 'PROVIDER_UNREACHABLE', 'Платёж не удалось проверить, повторите позже.', e);
+      }
       throw e;
     }
     if (!payment) throw fail(400, 'UNKNOWN_PAYMENT', 'Такого платежа нет.');
@@ -338,6 +344,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!order || (payment.orderId !== null && payment.orderId !== order.id) || payment.amountKop !== order.amountKop) {
       // What did not match goes to the log (no personal data): the order, its number at the provider, the sums.
       const why = !order ? 'заказа с таким номером платежа нет' : `номер заказа у сервиса ${payment.orderId === null ? 'не передан' : payment.orderId === order.id ? 'совпадает' : 'другой'}; сумма у сервиса ${String(payment.amountKop)} коп., в заказе ${String(order.amountKop)} коп.`;
+      await this.alerts?.raise(`payment-mismatch:${payment.id}`, 'Уведомление об оплате не совпало с заказом', `${PROVIDER_NAMES[provider.name] ?? provider.name}, платёж ${payment.id}: ${why}. Если деньги пришли, проверьте заказ в админке «Платежи и доход».`, 'critical').catch(() => undefined);
       throw fail(400, 'ORDER_MISMATCH', 'Платёж не совпадает с заказом.', why);
     }
 

@@ -296,6 +296,18 @@ for app in "${APPS[@]}"; do
 done
 pm2 save >/dev/null 2>&1 || true
 
+# ── Ротация журналов (ревью P11.7-3, В-4) ────────────────────────────────────
+# Once a day from the crontab of this user; only our own line is added or kept, other lines (BST) are left as they are.
+ROTATE_LINE="17 4 * * * bash $CURRENT/infra/rotate-logs.sh >>\$HOME/logs/rotate.log 2>&1 # blokum-rotate-logs"
+if command -v crontab >/dev/null 2>&1; then
+  if ! crontab -l 2>/dev/null | grep -qF '# blokum-rotate-logs'; then
+    { crontab -l 2>/dev/null || true; echo "$ROTATE_LINE"; } | crontab -
+    ok "Ротация журналов Блоккера: каждый день в 04:17"
+  fi
+else
+  echo "⚠ crontab не найден — ротация журналов не включена"
+fi
+
 # ── Уборка старых релизов ─────────────────────────────────────────────────────
 ACTIVE="$(readlink "$CURRENT")"
 mapfile -t OLD < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n +$((KEEP_RELEASES + 1)))

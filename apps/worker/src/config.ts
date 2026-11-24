@@ -11,6 +11,8 @@ export interface WorkerConfig {
   mediaDir: string;
   /** P4.3: directory for quarantined (infected) files (TS-21). */
   quarantineDir: string;
+  /** Review P11.7-3, В-4 · where `infra/backup.sh` puts the nightly copies (`BACKUP_DIR` of `.env.prod`); null — not watched. */
+  backupDir: string | null;
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -31,5 +33,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     databaseUrl,
     mediaDir: env.MEDIA_DIR ?? (production ? '/srv/blokum/media' : `${env.DATA_ROOT ?? '/tmp'}/blokum-media`),
     quarantineDir: env.QUARANTINE_DIR ?? (production ? '/srv/blokum/quarantine' : `${env.DATA_ROOT ?? '/tmp'}/blokum-quarantine`),
+    backupDir: env.BACKUP_DIR ?? (production ? '/srv/blokum/backups' : null),
   };
 }
