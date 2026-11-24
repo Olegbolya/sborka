@@ -86,6 +86,26 @@ test.describe('P5.3 · прохождение и ответы', () => {
     await ctx.close();
   });
 
+  test('PL-11, PL-12 · первый запрос старта оборвался: старт повторяется сам, ответ доходит до сервера (ревью P11.7-3, К-2)', async ({ page, browser }, info) => {
+    const { id, slug } = await published(page);
+    const { ctx, page: p } = await participant(browser, info.project.use.baseURL!);
+    let dropped = 0;
+    await p.route('**/api/v1/play/*/sessions', async (route) => {
+      if (route.request().method() === 'POST' && dropped === 0) {
+        dropped++;
+        return route.abort('connectionreset');
+      }
+      return route.continue();
+    });
+    await p.goto(`/s/${slug}`);
+    await expect(p.locator('.bk-player-screen[data-live="true"]')).toBeVisible();
+    await p.getByText('Да', { exact: true }).click();
+    await expect.poll(async () => (await sessions(page, id))[0]?.answers.find((a) => a.blockId === 'vopros_1')?.value.optionIds, { timeout: 30_000 }).toEqual(['vopros_1_o1']);
+    expect(dropped).toBe(1);
+    expect(await sessions(page, id)).toHaveLength(1);
+    await ctx.close();
+  });
+
   test('TS-10, PL-13 · номер карты в текстовом ответе: участнику сообщение, на сервере ничего не сохраняется', async ({ page, browser }, info) => {
     const { id, slug } = await published(page);
     const { ctx, page: p } = await participant(browser, info.project.use.baseURL!);

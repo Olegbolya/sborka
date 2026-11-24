@@ -155,6 +155,7 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
 
   // PL-11: begin the passage on the server, or go on with the one this browser has begun (a reload, a closed tab).
   const started = useRef(false);
+  const gone = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -197,8 +198,9 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
           if (!isApiError(e)) throw e;
         }
       }
-      const res = await startSession(view.projectId, { source: latest.current.source, proof: latest.current.proof });
+      const res = await startSession(view.projectId, { source: latest.current.source, proof: latest.current.proof }, { stopped: () => gone.current });
       if (!res.ok) {
+        if (res.code === 'STOPPED') return;
         latest.current.onBlocked({ title: REFUSALS[res.code] ?? 'Недоступно', text: res.message });
         return;
       }
@@ -229,6 +231,14 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
       if (timer) clearTimeout(timer);
     };
   }, [boot]);
+
+  // The page is closed: a start still waiting for the network stops trying.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
 
   useEffect(() => {
     const online = () => void boot.client.flush();

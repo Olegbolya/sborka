@@ -53,6 +53,30 @@ describe('PL-12 · очередь отправки прохождения', () =
     expect(c.pending).toBe(0);
   });
 
+  it('PL-12 · медленное сохранение места: ответ, данный пока оно в пути, не теряется (ревью P11.7-3, К-1)', async () => {
+    const calls: Call[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const slow: PlayTransport = {
+      call<T>(method: 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+        calls.push({ method, path, body });
+        if (calls.length === 1) return new Promise<T>((r) => (releaseFirst = () => r({} as T)));
+        return Promise.resolve({} as T);
+      },
+    };
+    const c = new PlayClient({ transport: slow, storage: memory(), instantFeedback: false });
+    c.attach('sessiya1234567890');
+    c.state({ screenId: 'ekran_1' });
+    await settle();
+    c.answer('vopros_2', text('ответ'), 100);
+    c.state({ screenId: 'ekran_2' });
+    releaseFirst();
+    for (let i = 0; i < 5; i++) await settle();
+    expect(calls.map((x) => `${x.method} ${x.path.split('/').pop()}`)).toEqual(['PUT state', 'POST answers', 'PUT state']);
+    expect((calls[1]!.body as { blockId: string }).blockId).toBe('vopros_2');
+    expect((calls[2]!.body as { screenId: string }).screenId).toBe('ekran_2');
+    expect(c.pending).toBe(0);
+  });
+
   it('PL-12 · обрыв сети: операция остаётся, повторяется с тем же номером события; после успеха очередь пуста', async () => {
     const t = transport(['network', 'network', 'ok']);
     const tm = timers();
@@ -106,13 +130,15 @@ describe('PL-12 · очередь отправки прохождения', () =
     expect(c.pending).toBe(0);
   });
 
-  it('PL-12 · состояние: в очереди остаётся только последнее', async () => {
-    const t = transport(['network']);
+  it('PL-12 · состояние: из ждущих в очереди остаётся только последнее', async () => {
+    // Сеть отказывает каждый раз: ни одно состояние не «в пути», все ждут повтора.
+    const t = transport(['network', 'network', 'network']);
     const c = new PlayClient({ transport: t, storage: memory(), instantFeedback: false, setTimer: () => 0, clearTimer: () => undefined });
     c.attach('sessiya1234567890');
     c.state({ screenId: 'a' });
     await settle();
     c.state({ screenId: 'b' });
+    await settle();
     c.state({ screenId: 'c' });
     expect(c.pending).toBe(1);
   });

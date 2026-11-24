@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../lib/api-browser';
+import { startSession } from '../lib/play/client';
+
+/** The answers of the server in turn: `network` drops the call, a number answers with that status, `ok` starts the passage. */
+const server = (plan: Array<'ok' | 'network' | number>) => {
+  const calls: string[] = [];
+  const call = <T>(path: string): Promise<T> => {
+    calls.push(path);
+    const step = plan.shift() ?? 'ok';
+    if (step === 'network') return Promise.reject(new TypeError('Failed to fetch'));
+    if (typeof step === 'number') return Promise.reject(new ApiError(step, step === 403 ? 'LIMIT_REACHED' : 'ERR', 'Ошибка'));
+    return Promise.resolve({ sessionId: 'sessiya1234567890', versionId: 'v1' } as T);
+  };
+  return { calls, call };
+};
+
+describe('PL-11 · старт прохождения на плохой сети (ревью P11.7-3, К-2)', () => {
+  it('PL-11 · обрыв сети и перезапуск сервера при старте: старт повторяется, прохождение создаётся', async () => {
+    const s = server(['network', 502, 503, 'network', 'ok']);
+    const waits: number[] = [];
+    const res = await startSession('proekt', { proof: {} }, { call: s.call, wait: (ms) => (waits.push(ms), Promise.resolve()) });
+    expect(res).toEqual({ ok: true, session: { sessionId: 'sessiya1234567890', versionId: 'v1' } });
+    expect(s.calls).toHaveLength(5);
+    expect(waits).toEqual([1000, 2000, 4000, 8000]);
+  });
+
+  it('PL-11 · отказ по существу (лимит, пароль) не повторяется и показывается сразу', async () => {
+    const s = server([403]);
+    const res = await startSession('proekt', { proof: {} }, { call: s.call, wait: () => Promise.resolve() });
+    expect(res).toEqual({ ok: false, code: 'LIMIT_REACHED', message: 'Ошибка' });
+    expect(s.calls).toHaveLength(1);
+  });
+
+  it('PL-11 · страницу закрыли, пока ждали сеть: повторы прекращаются', async () => {
+    const s = server(['network', 'network', 'network']);
+    let closed = false;
+    const res = await startSession('proekt', { proof: {} }, { call: s.call, wait: () => ((closed = true), Promise.resolve()), stopped: () => closed });
+    expect(res.ok).toBe(false);
+    expect(s.calls).toHaveLength(2);
+  });
+});

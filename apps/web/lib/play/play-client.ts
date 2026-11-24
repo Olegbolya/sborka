@@ -54,6 +54,8 @@ export class PlayClient {
   private queue: Op[] = [];
   private flushing = false;
   private attempt = 0;
+  /** The id of the operation on its way to the server now (review P11.7-3, К-1). */
+  private inFlight: string | null = null;
   private timer: unknown = null;
   private waiting = new Map<string, { resolve: (r: CompleteResult) => void; reject: (e: unknown) => void }>();
   private readonly now: () => number;
@@ -99,6 +101,11 @@ export class PlayClient {
     }
   }
 
+  private remove(id: string): void {
+    this.queue = this.queue.filter((x) => x.id !== id);
+    this.persist();
+  }
+
   private enqueue(op: Op): void {
     this.queue.push(op);
     this.persist();
@@ -117,7 +124,8 @@ export class PlayClient {
 
   /** Only the latest state matters: an older one still waiting is replaced. */
   state(body: Record<string, unknown>): void {
-    this.queue = this.queue.filter((op) => op.kind !== 'state');
+    // The one being sent right now stays: it is removed by its id when the server answers (review P11.7-3, К-1).
+    this.queue = this.queue.filter((op) => op.kind !== 'state' || op.id === this.inFlight);
     this.enqueue({ id: newId(), kind: 'state', body });
   }
 
@@ -149,17 +157,20 @@ export class PlayClient {
     try {
       while (this.queue.length > 0) {
         const op = this.queue[0]!;
+        this.inFlight = op.id;
         try {
           await this.send(op);
-          this.queue.shift();
-          this.persist();
+          this.inFlight = null;
+          // By id, not «the first one»: while it was on the way the queue may have changed (review P11.7-3, К-1 — a newer state
+          // used to push the sent one out, and the shift then threw away the next answer of the participant).
+          this.remove(op.id);
           this.attempt = 0;
         } catch (e) {
           // An answer of the server with an error status is final (the request itself is wrong); a lost network or a failing server is not.
           const final = e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429;
+          this.inFlight = null;
           if (final) {
-            this.queue.shift();
-            this.persist();
+            this.remove(op.id);
             this.waiting.get(op.id)?.reject(e);
             this.waiting.delete(op.id);
             if (op.kind === 'answer' || op.kind === 'values') this.o.onRejected?.(e.message, { code: e.code, ...(op.kind === 'answer' ? { blockId: op.body.blockId } : {}) });
