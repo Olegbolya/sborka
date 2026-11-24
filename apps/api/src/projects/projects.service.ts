@@ -614,7 +614,17 @@ export class ProjectsService {
 
   async setProjectStatus(userId: string, projectId: string, status: 'PUBLISHED' | 'CLOSED' | 'DRAFT'): Promise<PublishResult | undefined> {
     const row = await this.assertOwner(userId, projectId);
-    if (status === 'PUBLISHED') return this.publish(row);
+    if (status === 'PUBLISHED') {
+      // Review P11.7-3, В-10 · «Открыть снова» of a closed project opens the version participants saw before — not the draft the creator
+      // may have started changing since. Publishing the draft stays a separate action («Опубликовать» in the editor).
+      const [p] = await this.db.select({ published: schema.projects.publishedVersionId, moderation: schema.projects.moderationStatus }).from(schema.projects).where(eq(schema.projects.id, projectId));
+      if (row.status === 'CLOSED' && p?.published && p.moderation !== 'BLOCKED' && p.moderation !== 'FLAGGED') {
+        await this.flags?.require('PUBLISHING_ENABLED', 'Публикация сборок временно отключена.');
+        await this.db.update(schema.projects).set({ status: 'PUBLISHED', updatedAt: new Date() }).where(and(eq(schema.projects.id, projectId), eq(schema.projects.status, 'CLOSED')));
+        return { review: false, warnings: [] };
+      }
+      return this.publish(row);
+    }
     await this.db.update(schema.projects).set({ status }).where(eq(schema.projects.id, projectId));
     return undefined;
   }

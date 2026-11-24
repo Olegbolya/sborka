@@ -259,6 +259,21 @@ describe('PL-01…PL-05 · публикация и открытие плеера
     await pub(t, `/play/${p.slug}`).expect(404);
   });
 
+  it('D-01 · «Открыть снова» открывает ту версию, что видели участники, а не начатые правки черновика (ревью P11.7-3, В-10)', async () => {
+    const p = await project();
+    await call(t, cookie, 'post', `/projects/${p.id}/publish`).expect(200);
+    const before = (await pub(t, `/play/${p.slug}`).expect(200)).body as { title: string };
+    await call(t, cookie, 'post', `/projects/${p.id}/status`, { status: 'CLOSED' }).expect(200);
+    // Создатель начал правки после закрытия.
+    const draft = (await call(t, cookie, 'get', `/projects/${p.id}`).expect(200)).body as { document: { meta: { title: string } }; draftVersionNumber: number };
+    draft.document.meta.title = 'Недоделанные правки';
+    await call(t, cookie, 'put', `/projects/${p.id}/draft`, { document: draft.document }).set('If-Match', String(draft.draftVersionNumber)).expect(200);
+    await call(t, cookie, 'post', `/projects/${p.id}/status`, { status: 'PUBLISHED' }).expect(200);
+    const after = (await pub(t, `/play/${p.slug}`).expect(200)).body as { title: string };
+    expect(after.title).toBe(before.title);
+    expect(after.title).not.toBe('Недоделанные правки');
+  });
+
   it('PL-04 · картинка из опубликованной сборки раздаётся участникам, чужая и не упомянутая — нет', async () => {
     await grantPlan(db.db, 'PRO'); // своя картинка превью — «Про» (04-TARIFFS §2)
     const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#336699' } }).png().toBuffer();
