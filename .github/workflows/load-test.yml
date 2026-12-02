@@ -83,4 +83,5 @@ jobs:
         if: always()
         with:
           name: load-test
+          retention-days: 3
           path: /tmp/*.json

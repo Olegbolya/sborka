@@ -41,14 +41,6 @@ jobs:
             [ "$(head -c 10 db/$f.c?d)" = "ClamAV-VDB" ] || { echo "::error::$f: нет базы"; exit 1; }
           done
           if [ -z "$(find db -name '*.sign')" ]; then echo "::warning::freshclam не скачал файлы подписи (.sign): ClamAV 1.5+ без них базы не загрузит"; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: clamav-db
-          path: |
-            db/*.c?d
-            db/*.sign
-          retention-days: 3
-          if-no-files-found: error
       - name: На сервер
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}

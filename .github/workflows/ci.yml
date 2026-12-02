@@ -97,8 +97,8 @@ jobs:
         run: pnpm e2e --project=perf-390 --no-deps --output=test-results-perf
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-perf
-      - name: Отчёт и скриншоты
-        if: always()
+      - name: Отчёт и скриншоты (только при падении — квота хранилища, ADR-175)
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-report-${{ matrix.key }}-${{ github.sha }}
@@ -108,7 +108,7 @@ jobs:
             test-results/
             test-results-perf/
             e2e/__screenshots__/
-          retention-days: 14
+          retention-days: 3
           if-no-files-found: ignore
 
   infra:
@@ -145,3 +145,5 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Итог виден в аннотациях; архив SARIF на каждый запуск хранился 90 дней (ADR-175).
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
