@@ -89,6 +89,7 @@ jobs:
         if: always()
         with:
           name: load-test-server
+          retention-days: 3
           path: |
             summary.json
             k6.txt
