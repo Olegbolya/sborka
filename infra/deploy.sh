@@ -141,7 +141,8 @@ if [ -f "$SERVER_ENV" ]; then
   # ADR-113: через кого идут новые оплаты и несекретные настройки Robokassa; ADR-134: лимиты запусков плеера на время
   # нагрузочного теста. Строка есть в server.env — значение переносится (пустое удаляет его из .env.prod, и действует
   # значение по умолчанию); строки нет — .env.prod не трогается. Изменение перезапускает процессы.
-  for k in PAYMENT_PROVIDER ROBOKASSA_LOGIN ROBOKASSA_HASH ROBOKASSA_TEST PLAY_STARTS_PER_HOUR_PER_IP PLAY_ANSWERS_PER_MINUTE; do
+  # ADR-174: SITE_INDEXABLE — открыт ли сайт для поисковых систем (1 — открыт; пусто — закрыт, noindex).
+  for k in PAYMENT_PROVIDER ROBOKASSA_LOGIN ROBOKASSA_HASH ROBOKASSA_TEST PLAY_STARTS_PER_HOUR_PER_IP PLAY_ANSWERS_PER_MINUTE SITE_INDEXABLE; do
     grep -q "^$k=" "$SERVER_ENV" || continue
     want="$(sed -n "s/^$k=//p" "$SERVER_ENV" | head -1)"
     [ "$(grep -E "^$k=" "$ENV_FILE" | tail -1 | cut -d= -f2-)" = "$want" ] && grep -q "^$k=" "$ENV_FILE" && continue

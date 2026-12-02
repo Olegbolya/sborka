@@ -509,7 +509,7 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
   it('P7.4 · напоминания в кабинете за 3 и за 1 день: по одному на срок, в пробном периоде — «списаний не будет», после продления — тишина', async () => {
     const reminders = t.app.get(RenewalRemindersService);
     const { userId } = await login(t, db);
-    const now = new Date('2026-12-01T09:00:00Z');
+    const now = new Date('2099-12-01T09:00:00Z');
     const end = new Date(now.getTime() + 2.5 * 86_400_000);
     const [sub] = await db.db.insert(schema.subscriptions).values({ userId, planCode: 'PLUS', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(end.getTime() - 30 * 86_400_000), currentPeriodEnd: end }).returning();
     const mine = async () => (await db.db.select().from(schema.notifications).where(eq(schema.notifications.userId, userId))).filter((n) => n.kind.startsWith('renewal:'));
@@ -522,7 +522,7 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ title: 'Через 3 дня закончится тариф «Плюс»' });
     expect(list[0]!.body).toContain('Автоматических списаний нет');
-    expect(list[0]!.body).toContain('4 декабря 2026 г.');
+    expect(list[0]!.body).toContain('4 декабря 2099 г.');
     // за 20 часов — второе
     const lastDay = new Date(end.getTime() - 20 * 3_600_000);
     expect(await reminders.run(lastDay)).toBe(1);
