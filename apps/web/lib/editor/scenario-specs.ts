@@ -96,6 +96,7 @@ const ROOM_EVENT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['gathered', 'собралось N участников'],
   ['allOnline', 'все участники в сети'],
   ['profileView', 'открыли карточку участника'],
+  ['message', 'сообщение в ленте'],
   ['variableChange', 'изменилась переменная комнаты'],
 ];
 const firstRoomVariable = (ctx: MakeContext) => ctx.doc.variables.find((v) => v.room)?.id;

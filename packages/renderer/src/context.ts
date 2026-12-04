@@ -26,6 +26,31 @@ export interface RoomMemberCard {
   created: string | null;
 }
 
+/** B-27 · a message of the feed of a room as the block shows it. `to` — the addressee of a personal one; null — to everybody. */
+export interface RoomFeedMessage {
+  seq: number;
+  at: string;
+  from: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string };
+  to: string | null;
+  text: string;
+  /** The message it answers; `text` null — that one was deleted. */
+  replyTo: { seq: number; name: string; text: string | null } | null;
+}
+
+/** PL-32 · the notifications of the browser on this phone: what the member decided, or that the browser has none. */
+export type FeedNotifications = 'unsupported' | 'default' | 'granted' | 'denied';
+
+/** B-27 · the feed of the room and what the member may do with it; each call answers the refusal in Russian, or null. */
+export interface RoomFeedState {
+  messages: readonly RoomFeedMessage[];
+  send?: (input: { text: string; to: string | null; replyTo: number | null }) => Promise<string | null>;
+  remove?: (seq: number) => Promise<string | null>;
+  report?: (seq: number, category: string) => Promise<string | null>;
+  notifications: FeedNotifications;
+  /** PL-32 · asks the browser for the permission — only from a tap of the member. */
+  enableNotifications?: () => void;
+}
+
 /** §17 · the room the passage is played in: its members and what the cards may do (B-26, PL-30). */
 export interface RoomRenderState {
   members: readonly RoomMemberCard[];
@@ -36,6 +61,8 @@ export interface RoomRenderState {
   openCard?: (memberId: string) => void;
   /** PL-30 · the member sets (a file) or removes (null) the own photo; answers the refusal in Russian, or null. */
   changeAvatar?: (file: File | null) => Promise<string | null>;
+  /** B-27 · the feed of the room. */
+  feed?: RoomFeedState;
 }
 
 export interface RenderContextValue {

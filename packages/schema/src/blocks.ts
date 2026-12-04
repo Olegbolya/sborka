@@ -128,6 +128,20 @@ export const BLOCK_PROPS = {
     /** Cards in a grid of tiles or one under another. */
     layout: z.enum(['grid', 'list']).default('grid'),
   }), // B-26
+  feed: z.strictObject({
+    /** What the block shows: the chat of the room and personal messages, only the chat, only the personal ones. */
+    show: z.enum(['all', 'feed', 'personal']).default('all'),
+    /** The member may write; off — the block only reads (announcements of the rules, of the organizer). */
+    allowSend: z.boolean().default(true),
+    /** The member may write to one member personally (from the card of the message or the list of members). */
+    allowPersonal: z.boolean().default(true),
+    /** «Ответить» quotes a message above the new one. */
+    allowReplies: z.boolean().default(true),
+    /** PL-32 · a short sound when a personal message or an announcement comes. */
+    sound: z.boolean().default(true),
+    /** PL-32 · the block offers «Включить уведомления» of the browser (Notification API) — the member decides. */
+    notifications: z.boolean().default(true),
+  }), // B-27
 } as const;
 
 export type BlockType = keyof typeof BLOCK_PROPS;
@@ -158,6 +172,7 @@ export const BLOCK_TYPE_IDS: Record<BlockType, string> = {
   zone: 'B-22',
   value: 'B-23',
   participants: 'B-26',
+  feed: 'B-27',
 };
 
 /** Blocks whose answer is stored in a participant session. */

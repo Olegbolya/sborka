@@ -385,7 +385,7 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
 const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'if', 'repeat']);
 const ROOM_CONDITIONS: ReadonlySet<Condition['kind']> = new Set(['variable', 'chance', 'group']);
 /** TR-17 · the events that are about a member: a rule of such an event may change «у каждого своя» and write to that member. */
-const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'variableChange']);
+const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'message', 'variableChange']);
 
 /**
  * TR-17, TR-19, AC-23 · a rule of a room runs on the server for the whole room (ADR-183): it may change the variables of the room, send

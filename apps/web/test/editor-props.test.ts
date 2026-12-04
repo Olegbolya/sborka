@@ -33,7 +33,7 @@ const setup = (type: BlockType) => {
   return { store, screenId, ids, get };
 };
 
-describe('B-01…B-23, B-26 · свойства блоков', () => {
+describe('B-01…B-23, B-26, B-27 · свойства блоков', () => {
   it('B-00 · таблица свойств покрывает каждый ключ схемы props у всех 22 видов блоков', () => {
     for (const type of BLOCK_TYPES) {
       const have = new Set(propKeys(type));

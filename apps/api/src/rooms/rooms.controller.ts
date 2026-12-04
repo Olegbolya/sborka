@@ -8,6 +8,7 @@ import { type ApiConfig } from '../config.js';
 import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
+import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
 
@@ -43,6 +44,7 @@ export class RoomsController {
     private readonly rooms: RoomsService,
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
+    private readonly roomFeed: RoomFeedService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -87,6 +89,26 @@ export class RoomsController {
   @HttpCode(200)
   act(@Param('code') code: string, @Body() body: { ruleId?: unknown; path?: unknown }, @Req() req: Request) {
     return this.roomState.act(code, cookieOf(req, roomCookieName(code)), body ?? {});
+  }
+
+  /** B-27 · a message to the feed or to one member; the others get it with their next poll of `state`. */
+  @Post(':code/messages')
+  @HttpCode(200)
+  sendMessage(@Param('code') code: string, @Body() body: { text?: unknown; to?: unknown; replyTo?: unknown }, @Req() req: Request) {
+    return this.roomFeed.send(code, cookieOf(req, roomCookieName(code)), body ?? {});
+  }
+
+  /** B-27 · the author deletes the own message. */
+  @Delete(':code/messages/:seq')
+  deleteMessage(@Param('code') code: string, @Param('seq') seq: string, @Req() req: Request) {
+    return this.roomFeed.remove(code, cookieOf(req, roomCookieName(code)), seq);
+  }
+
+  /** B-27 · «Пожаловаться» on a message of another member: it goes to the queue of moderation. */
+  @Post(':code/messages/:seq/report')
+  @HttpCode(200)
+  reportMessage(@Param('code') code: string, @Param('seq') seq: string, @Body() body: { category?: unknown }, @Req() req: Request, @Ip() ip: string) {
+    return this.roomFeed.report(code, cookieOf(req, roomCookieName(code)), seq, body ?? {}, ip);
   }
 
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */

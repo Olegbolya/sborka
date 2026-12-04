@@ -20,9 +20,13 @@ interface Room {
   finishedAt: string | null;
 }
 type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
-/** AC-23 · a message of a rule; ALARM — the rules were stopped (a loop); RULE_PROBLEM — what a rule could not do. */
+/**
+ * AC-23, B-27 · a message of a rule or of a member (`deleted` — its author deleted it, the members no longer see it); MESSAGE_DELETED —
+ * the trace of the deletion; ALARM — the rules were stopped (a loop); RULE_PROBLEM — what a rule could not do.
+ */
 type JournalNotice =
-  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string }
+  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
+  | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
   | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM'; text: string };
 type JournalEvent = JournalChange | JournalNotice;
 interface JournalChange {
@@ -130,7 +134,13 @@ function RoomJournal({ journal }: { journal: Journal }) {
               </>
             ) : e.kind === 'MESSAGE' ? (
               <>
-                сообщение от {e.from.kind === 'SERVICE' ? `«${e.from.name}» (служебный участник)` : e.from.kind === 'ORGANIZER' ? 'организатора' : '«Системы»'} {e.to ? `лично «${member(e.to)}»` : 'всем'}: <strong>{e.text}</strong>
+                сообщение от {e.from.kind === 'SERVICE' ? `«${e.from.name}» (служебный участник)` : e.from.kind === 'MEMBER' ? `«${e.from.name}»` : e.from.kind === 'ORGANIZER' ? 'организатора' : '«Системы»'} {e.to ? `лично «${member(e.to)}»` : 'всем'}
+                {e.replyTo ? ` в ответ «${e.replyTo.name}»` : ''}: <strong style={e.deleted ? { textDecoration: 'line-through' } : undefined}>{e.text}</strong>
+                {e.deleted && <em data-testid="room-journal-deleted"> · удалено автором</em>}
+              </>
+            ) : e.kind === 'MESSAGE_DELETED' ? (
+              <>
+                «{e.by}» удалил(а) своё сообщение № {e.target}
               </>
             ) : e.kind === 'ALARM' ? (
               <strong>Тревога: {e.text}</strong>

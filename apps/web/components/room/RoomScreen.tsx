@@ -1,8 +1,10 @@
 'use client';
-import { type RoomRenderState } from '@blokum/renderer';
+import { type FeedNotifications, type RoomFeedState, type RoomRenderState } from '@blokum/renderer';
+import { type Block } from '@blokum/schema';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
+import { RoomChime, badgedTitle, isNotable, notificationBody } from '../../lib/play/room-notify';
 import { type RoomMessage, type RoomStateAnswer } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
 import { Player } from '../play/Player';
@@ -83,20 +85,43 @@ function Members({ view }: { view: RoomView }) {
  * PL-28 · the game itself for a member in it: the project of the room (the version the game began with) in the player, whose rules
  * change the variables of the room on the server and whose texts show their values.
  */
-function RoomGame({ code, onStatus, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; cards: RoomRenderState }) {
+type FeedProps = Extract<Block, { type: 'feed' }>['props'];
+
+/** B-27 · the first block «Лента» of the game: its settings of sound and notifications are the game's (PL-32); null — the game has none. */
+export function feedOf(view: PlayOpen): FeedProps | null {
+  const walk = (blocks: readonly Block[]): FeedProps | null => {
+    for (const b of blocks) {
+      if (b.type === 'feed') return b.props;
+      const inner = walk(b.children);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  for (const screen of view.document.screens) {
+    const found = walk(screen.blocks);
+    if (found) return found;
+  }
+  return null;
+}
+
+function RoomGame({ code, onStatus, onFeed, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
   const [view, setView] = useState<PlayOpen | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
     api<PlayOpen>(`/rooms/${encodeURIComponent(code)}/play`).then(
-      (v) => !cancelled && setView(v),
+      (v) => {
+        if (cancelled) return;
+        setView(v);
+        onFeed(feedOf(v));
+      },
       (e: unknown) => !cancelled && setError(errorText(e)),
     );
     return () => {
       cancelled = true;
     };
-  }, [code]);
+  }, [code, onFeed]);
   if (error)
     return (
       <p role="alert" className="rm-error" data-testid="room-game-error">
@@ -119,16 +144,17 @@ function RoomGame({ code, onStatus, cards }: { code: string; onStatus: (answer: 
   );
 }
 
-/** AC-23 · the messages of the game the member sees: the last ones, newest first. */
-const MESSAGES_KEPT = 30;
+/** AC-23, B-27 · the messages of the game the page keeps (the feed shows them; without a feed — the last ones above the game). */
+const MESSAGES_KEPT = 500;
 const MESSAGES_SHOWN = 3;
 
 /**
  * AC-23 · the messages the rules of the room send (from a service member, the organizer or «Система»): to all, or to this member
  * personally. They come with the poll of the state; a reader of the screen hears each new one.
  */
-function RoomMessages({ messages, meId }: { messages: RoomMessage[]; meId: string }) {
+function RoomMessages({ messages: chronological, meId }: { messages: RoomMessage[]; meId: string }) {
   const [all, setAll] = useState(false);
+  const messages = useMemo(() => chronological.filter((m) => m.from.kind !== 'MEMBER').reverse(), [chronological]);
   if (messages.length === 0) return null;
   const shown = all ? messages : messages.slice(0, MESSAGES_SHOWN);
   return (
@@ -157,7 +183,14 @@ function RoomMessages({ messages, meId }: { messages: RoomMessage[]; meId: strin
 export function RoomScreen({ code }: { code: string }) {
   const [view, setView] = useState<RoomView | null>(null);
   const [missing, setMissing] = useState(false);
+  /** B-27 · every message the member may see, oldest first. */
   const [messages, setMessages] = useState<RoomMessage[]>([]);
+  /** B-27 · the settings of the block «Лента» of the game; undefined — the game is not loaded yet, null — it has no feed. */
+  const [feedProps, setFeedProps] = useState<FeedProps | null | undefined>(undefined);
+  const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
+  const chime = useRef(new RoomChime());
+  const unread = useRef(0);
+  const primed = useRef(false);
   const [name, setName] = useState('');
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -225,6 +258,91 @@ export function RoomScreen({ code }: { code: string }) {
     }
   };
 
+  /** AC-23, B-27 · new messages and deletions from a poll of `state`; PL-32 · a notable one is told about while the tab is open. */
+  const takeEvents = useCallback(
+    (answer: RoomStateAnswer, meId: string) => {
+      const fresh = answer.events.filter((e): e is RoomMessage => e.kind === 'MESSAGE');
+      const gone = new Set(answer.events.flatMap((e) => (e.kind === 'MESSAGE_DELETED' ? [e.target] : [])));
+      if (fresh.length === 0 && gone.size === 0) {
+        primed.current = true;
+        return;
+      }
+      setMessages((old) => {
+        const known = new Set(old.map((m) => m.seq));
+        return [...old, ...fresh.filter((m) => !known.has(m.seq))].filter((m) => !gone.has(m.seq)).slice(-MESSAGES_KEPT);
+      });
+      // The messages that were there before the member came are not news.
+      const news = primed.current ? fresh.filter((m) => isNotable(m, meId)) : [];
+      primed.current = true;
+      if (news.length === 0) return;
+      if (feedProps?.sound !== false) chime.current.play();
+      if (document.visibilityState !== 'visible') {
+        unread.current += news.length;
+        document.title = badgedTitle(document.title, unread.current);
+        if (feedProps?.notifications !== false && permission === 'granted') {
+          for (const m of news.slice(-3)) {
+            try {
+              new Notification(view?.title ?? 'Совместная игра', { body: notificationBody(m), tag: `blokker-${code}-${m.seq}` });
+            } catch {
+              // A browser that shows notifications only through a service worker: the mark in the tab stays.
+            }
+          }
+        }
+      }
+    },
+    [feedProps, permission, view?.title, code],
+  );
+
+  useEffect(() => {
+    // PL-32 · the sound may play only after a tap of the member; a seen tab drops the mark of unread messages.
+    const unlock = () => chime.current.unlock();
+    const seen = () => {
+      if (document.visibilityState !== 'visible') return;
+      unread.current = 0;
+      document.title = badgedTitle(document.title, 0);
+    };
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      document.removeEventListener('visibilitychange', seen);
+    };
+  }, []);
+
+  // B-27 · the feed of the room for the block «Лента»: what the member may see and what the member may do with it.
+  const feed = useMemo<RoomFeedState>(() => {
+    const path = `/rooms/${encodeURIComponent(code)}/messages`;
+    const attempt = async (run: () => Promise<void>): Promise<string | null> => {
+      try {
+        await run();
+        return null;
+      } catch (e) {
+        return errorText(e);
+      }
+    };
+    return {
+      messages,
+      notifications: permission,
+      send: (input) =>
+        attempt(async () => {
+          const sent = await api<RoomMessage>(path, { method: 'POST', body: input });
+          setMessages((old) => (old.some((m) => m.seq === sent.seq) ? old : [...old, sent].sort((a, b) => a.seq - b.seq).slice(-MESSAGES_KEPT)));
+        }),
+      remove: (seq) =>
+        attempt(async () => {
+          await api(`${path}/${seq}`, { method: 'DELETE' });
+          setMessages((old) => old.filter((m) => m.seq !== seq));
+        }),
+      report: (seq, category) => attempt(() => api(`${path}/${seq}/report`, { method: 'POST', body: { category } }).then(() => undefined)),
+      enableNotifications: () => {
+        if (!('Notification' in window)) return;
+        void Notification.requestPermission().then((p) => setPermission(p as FeedNotifications));
+      },
+    };
+  }, [code, messages, permission]);
+
   // B-26 · PL-30 · the members of the room as the block «Участники» shows them, with what its cards do.
   const cards = useMemo<RoomRenderState | null>(() => {
     if (!view) return null;
@@ -236,6 +354,7 @@ export function RoomScreen({ code }: { code: string }) {
         // The look is only told to the room (TR-17); a lost one changes nothing for the member.
         api(`/rooms/${encodeURIComponent(code)}/profile-view`, { method: 'POST', body: { memberId } }).catch(() => undefined);
       },
+      feed,
       changeAvatar: async (file) => {
         if (file && file.size > PHOTO_MAX_BYTES) return 'Фото больше 10 МБ — выберите поменьше.';
         try {
@@ -250,7 +369,7 @@ export function RoomScreen({ code }: { code: string }) {
         }
       },
     };
-  }, [view, code]);
+  }, [view, code, feed]);
 
   const leave = async () => {
     setBusy(true);
@@ -302,19 +421,15 @@ export function RoomScreen({ code }: { code: string }) {
             {error}
           </p>
         )}
-        <RoomMessages messages={messages} meId={me.id} />
+        {feedProps === null && <RoomMessages messages={messages} meId={me.id} />}
         <RoomGame
           code={code}
           cards={cards}
+          onFeed={setFeedProps}
           onStatus={(answer) => {
             // The game ended or the member was excluded: the page shows it at once instead of the game.
             if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();
-            const fresh = answer.events.filter((e): e is RoomMessage => e.kind === 'MESSAGE');
-            if (fresh.length > 0)
-              setMessages((old) => {
-                const known = new Set(old.map((m) => m.seq));
-                return [...fresh.filter((m) => !known.has(m.seq)).reverse(), ...old].slice(0, MESSAGES_KEPT);
-              });
+            takeEvents(answer, me.id);
           }}
         />
         <details className="rm-members" open>

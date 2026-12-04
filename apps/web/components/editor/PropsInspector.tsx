@@ -5,7 +5,7 @@ import { setBlockProps } from '../../lib/editor/commands';
 import { useEditor } from './context';
 import { Fields, type Level, VideoPlayback } from './StylePanels';
 
-/** B-01…B-26 · what is set in the blocks of one type (the table of `props-specs.ts`); blocks of different types share nothing here. */
+/** B-01…B-27 · what is set in the blocks of one type (the table of `props-specs.ts`); blocks of different types share nothing here. */
 export function PropsInspector({ blocks }: { blocks: Block[] }) {
   const apply = useEditor((s) => s.apply);
   const tokens = useEditor((s) => s.doc.theme.tokens);

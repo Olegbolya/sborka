@@ -15,12 +15,13 @@ export interface RoomStateAnswer {
   truncated: boolean;
 }
 
-/** A change of a room variable (VR-06) or a message of a rule (AC-23) in the answer of `state`. */
+/** A change of a room variable (VR-06), a message (AC-23, B-27) or the deletion of one in the answer of `state`. */
 export type RoomStateEvent =
   | { seq: number; at: string; kind: 'VARIABLE'; variableId: string; before: unknown; after: unknown; valueHidden: boolean; note: string | null; noteHidden: boolean }
-  | RoomMessage;
+  | RoomMessage
+  | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string };
 
-/** AC-23 · a message of the game: to all (`to` null) or to this member personally. */
+/** AC-23, B-27 · a message of the game: to all (`to` null) or personal — to this member or from this member. */
 export interface RoomMessage {
   seq: number;
   at: string;
@@ -28,6 +29,8 @@ export interface RoomMessage {
   from: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string };
   to: string | null;
   text: string;
+  replyTo: { seq: number; name: string; text: string | null } | null;
+  deleted: boolean;
 }
 
 export interface RoomSyncHooks {

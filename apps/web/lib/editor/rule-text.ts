@@ -88,6 +88,7 @@ export const ROOM_EVENT_TITLES: Record<string, string> = {
   gathered: 'собралось участников',
   allOnline: 'все участники в сети',
   profileView: 'открыли карточку участника',
+  message: 'сообщение в ленте',
   variableChange: 'изменилась переменная комнаты',
 };
 

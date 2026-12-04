@@ -10,6 +10,7 @@ import { PlayService } from './play.service.js';
 import { PLAY_CAPTCHA, type PlayCaptcha, YandexSmartCaptcha } from './smart-captcha.js';
 import { ProjectRoomsController, RoomsController } from '../rooms/rooms.controller.js';
 import { RoomMembersService } from '../rooms/room-members.service.js';
+import { RoomFeedService } from '../rooms/room-feed.service.js';
 import { RoomStateService } from '../rooms/room-state.service.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import { RoomRulesService } from '../rooms/room-rules.service.js';
@@ -41,7 +42,7 @@ export class PlayModule {
     return {
       module: PlayModule,
       controllers: [PlayController, RoomsController, ProjectRoomsController],
-      providers: [PlayService, PlaySessionsService, RoomsService, RoomStateService, RoomMembersService, RoomRulesService, { provide: ROOM_SCHEDULE, useValue: rooms.schedule ?? roomScheduleQueue(config) }, { provide: LOGGER, useValue: rooms.logger }, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
+      providers: [PlayService, PlaySessionsService, RoomsService, RoomStateService, RoomMembersService, RoomFeedService, RoomRulesService, { provide: ROOM_SCHEDULE, useValue: rooms.schedule ?? roomScheduleQueue(config) }, { provide: LOGGER, useValue: rooms.logger }, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
       exports: [PlayService, PassageNoticesService, ScheduleNoticesService],
     };
   }

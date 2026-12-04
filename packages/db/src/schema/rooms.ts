@@ -116,6 +116,10 @@ export const roomEvents = pgTable(
     noteHidden: boolean('note_hidden').notNull().default(false),
     /** AC-23 · the text of a message, of an alarm or of a problem of a rule. */
     text: text('text'),
+    /** B-27 · a message — the one it answers; MESSAGE_DELETED — the message deleted. */
+    refSeq: integer('ref_seq'),
+    /** B-27 · the author deleted the message: the members no longer see it, the organizer sees «удалено». */
+    deletedAt: ts('deleted_at'),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('room_events_seq_uq').on(t.roomId, t.seq), index('room_events_actor_idx').on(t.actorMemberId, t.createdAt)],

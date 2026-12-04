@@ -28,7 +28,7 @@ export type Target = z.infer<typeof Target>;
  * TR-17 · the events of a room («Совместная игра», §17) a rule can wait for. «Голос подан» and «сообщение в ленте» come with the vote
  * (P13.7) and the feed (P13.5), which make them.
  */
-export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'variableChange'] as const;
+export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange'] as const;
 export type RoomEventKind = (typeof ROOM_EVENTS)[number];
 /** TR-19 · «в момент»: a date and a time on the clock of the time zone of the game, `ГГГГ-ММ-ДДTЧЧ:ММ` or with seconds. */
 export const ROOM_MOMENT = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;

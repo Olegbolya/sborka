@@ -104,7 +104,7 @@ export function presenceOf(m: Pick<MemberRow, 'status' | 'lastSeenAt' | 'isServi
  */
 @Injectable()
 export class RoomsService {
-  private dictionary: { at: number; terms: ReturnType<typeof compileTerms> } | null = null;
+  private dictionary: { at: number; terms: ReturnType<typeof compileTerms>; blocked: readonly string[] } | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -418,12 +418,17 @@ export class RoomsService {
 
   /** P9.1 · the stop words of the admin, as for the nicks of a board (D-16); short words only as whole words. */
   private async stopTerms(): Promise<ReturnType<typeof compileTerms>> {
+    return (await this.chatDictionary()).stops;
+  }
+
+  /** P9.1, B-27 · the stop words and the stop-list of sites of the admin, kept for a minute: the nicks and the messages of the rooms. */
+  async chatDictionary(): Promise<{ stops: ReturnType<typeof compileTerms>; blocked: readonly string[] }> {
     const now = Date.now();
-    if (this.dictionary && now - this.dictionary.at < 60_000) return this.dictionary.terms;
+    if (this.dictionary && now - this.dictionary.at < 60_000) return { stops: this.dictionary.terms, blocked: this.dictionary.blocked };
     const dict = this.safety ? await this.safety.dictionary() : { stopTerms: [], blockedDomains: [] };
     const terms = compileTerms(dict.stopTerms.map((t) => ({ id: t.id, text: t.text, exact: t.text.replace(/[^\p{L}\p{N}]/gu, '').length <= 3 })));
-    this.dictionary = { at: now, terms };
-    return terms;
+    this.dictionary = { at: now, terms, blocked: dict.blockedDomains };
+    return { stops: terms, blocked: dict.blockedDomains };
   }
 
   private newCode(): string {

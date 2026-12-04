@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, gt, gte } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, inArray } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { type RoomChangeView, type RoomState, type RoomValues, type RoomViewer, type Rng, type VariableValue, applyRoomAction, roomChangeFor, roomValuesFor } from '@blokum/engine';
 import { type ProjectDocument, type Variable, createId } from '@blokum/schema';
@@ -32,7 +32,10 @@ export interface RoomVariableEventView extends RoomChangeView {
   actor: { kind: RoomActorKind; memberId: string | null; name: string | null };
 }
 
-/** AC-23 · a message of a rule: to the feed (`to` null) — seen by all; personal — by its addressee and the organizer only. */
+/**
+ * AC-23, B-27 · a message of a rule or of a member: to the feed (`to` null) — seen by all; personal — by its addressee, its author and the
+ * organizer only. `replyTo` — the message it answers (`text` null: that one was deleted). `deleted` — only the organizer gets such a one.
+ */
 export interface RoomMessageView {
   seq: number;
   at: string;
@@ -40,6 +43,17 @@ export interface RoomMessageView {
   from: { kind: RoomActorKind; memberId: string | null; name: string };
   to: string | null;
   text: string;
+  replyTo: { seq: number; name: string; text: string | null } | null;
+  deleted: boolean;
+}
+
+/** B-27 · the author deleted a message: the members drop it, the organizer's journal shows who and when. */
+export interface RoomMessageDeletedView {
+  seq: number;
+  at: string;
+  kind: 'MESSAGE_DELETED';
+  target: number;
+  by: string;
 }
 
 /** For the organizer only: the rules were stopped (too many runs — a loop) or a rule could not do something. */
@@ -50,7 +64,7 @@ export interface RoomNoticeView {
   text: string;
 }
 
-export type RoomEventView = RoomVariableEventView | RoomMessageView | RoomNoticeView;
+export type RoomEventView = RoomVariableEventView | RoomMessageView | RoomMessageDeletedView | RoomNoticeView;
 
 /** Who speaks in a message, as the members see it. */
 const SPEAKER: Record<RoomActorKind, string> = { MEMBER: 'Участник', ORGANIZER: 'Организатор', SERVICE: 'Служебный участник', SYSTEM: 'Система' };
@@ -225,7 +239,7 @@ export class RoomStateService {
       return inserted!;
     });
     await this.rules.fire(room.id, { kind: 'variableChange', actor: null, subject: target, variableId: def.id }, now);
-    return this.eventView(row, def, { kind: 'organizer' }, new Map()) as RoomVariableEventView;
+    return this.eventView(row, def, { kind: 'organizer' }, new Map(), new Map()) as RoomVariableEventView;
   }
 
   // ── Inside ──────────────────────────────────────────────────────────────
@@ -252,11 +266,12 @@ export class RoomStateService {
     const rows = since >= seq ? [] : await this.db.select().from(schema.roomEvents).where(and(eq(schema.roomEvents.roomId, room.id), gt(schema.roomEvents.seq, since))).orderBy(desc(schema.roomEvents.seq)).limit(EVENTS_PER_ANSWER + 1);
     let truncated = rows.length > EVENTS_PER_ANSWER;
     const defs = new Map(doc.variables.map((v) => [v.id, v]));
+    const quotes = await this.quotes(room.id, rows);
     const events = rows
       .slice(0, EVENTS_PER_ANSWER)
       .reverse()
       .flatMap((r) => {
-        const e = this.eventView(r, defs.get(r.variableId ?? ''), viewer, names);
+        const e = this.eventView(r, defs.get(r.variableId ?? ''), viewer, names, quotes);
         return e ? [e] : [];
       });
     if (since > 0) values = onlyChanged(values, rows, viewer.kind === 'member' ? viewer.memberId : null);
@@ -268,13 +283,34 @@ export class RoomStateService {
     return { seq, values, events, truncated };
   }
 
-  private eventView(r: EventRow, def: Variable | undefined, viewer: RoomViewer, names: Map<string, string>): RoomEventView | null {
+  /** B-27 · one message as this viewer sees it — the answer of a send. */
+  async messageView(room: RoomRow, row: EventRow, viewer: RoomViewer): Promise<RoomMessageView | null> {
+    const names = new Map((await this.rooms.membersOf(room.id)).map((m) => [m.id, m.name]));
+    return this.eventView(row, undefined, viewer, names, await this.quotes(room.id, [row])) as RoomMessageView | null;
+  }
+
+  /** B-27 · the messages the messages among `rows` answer, by their number. */
+  private async quotes(roomId: string, rows: readonly EventRow[]): Promise<Map<number, EventRow>> {
+    const wanted = [...new Set(rows.flatMap((r) => (r.kind === 'MESSAGE' && r.refSeq !== null ? [r.refSeq] : [])))];
+    if (wanted.length === 0) return new Map();
+    const found = await this.db.select().from(schema.roomEvents).where(and(eq(schema.roomEvents.roomId, roomId), inArray(schema.roomEvents.seq, wanted)));
+    return new Map(found.map((r) => [r.seq, r]));
+  }
+
+  private eventView(r: EventRow, def: Variable | undefined, viewer: RoomViewer, names: Map<string, string>, quotes: Map<number, EventRow>): RoomEventView | null {
     const base = { seq: r.seq, at: r.createdAt.toISOString() };
+    const speaker = (row: EventRow) => (row.actorMemberId ? names.get(row.actorMemberId) : undefined) ?? SPEAKER[row.actorKind as RoomActorKind];
+    // A personal message is for its addressee and its author; the organizer reads everything.
+    const hiddenFrom = (row: EventRow) => viewer.kind === 'member' && row.memberId !== null && row.memberId !== viewer.memberId && row.actorMemberId !== viewer.memberId;
     if (r.kind === 'MESSAGE') {
-      if (viewer.kind === 'member' && r.memberId !== null && r.memberId !== viewer.memberId) return null;
-      const kind = r.actorKind as RoomActorKind;
-      return { ...base, kind: 'MESSAGE', from: { kind, memberId: r.actorMemberId, name: (r.actorMemberId ? names.get(r.actorMemberId) : undefined) ?? SPEAKER[kind] }, to: r.memberId, text: r.text ?? '' };
+      if (hiddenFrom(r)) return null;
+      // B-27 · a deleted message is gone for the members; the organizer sees it with the mark «удалено».
+      if (r.deletedAt && viewer.kind === 'member') return null;
+      const q = r.refSeq !== null ? quotes.get(r.refSeq) : undefined;
+      const replyTo = q ? { seq: q.seq, name: speaker(q), text: q.deletedAt && viewer.kind === 'member' ? null : (q.text ?? '') } : null;
+      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null };
     }
+    if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
     if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.text ?? '' } : null;
     if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
@@ -283,7 +319,7 @@ export class RoomStateService {
   }
 
   /** The document of the version the room plays: versions never change, so it is kept after the first read. */
-  private async doc(versionId: string): Promise<ProjectDocument> {
+  async doc(versionId: string): Promise<ProjectDocument> {
     const kept = this.docs.get(versionId);
     if (kept) return kept;
     const [v] = await this.db.select({ document: schema.projectVersions.document }).from(schema.projectVersions).where(eq(schema.projectVersions.id, versionId));
