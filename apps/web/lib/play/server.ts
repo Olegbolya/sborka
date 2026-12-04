@@ -1,11 +1,11 @@
 import { headers } from 'next/headers';
-import { apiFetch } from '../api-client';
+import { apiFetch, apiFetchPatient } from '../api-client';
 import { type PlayView } from './api';
 
-/** The state of a project for the participant, read on the server: `null` — «Недоступно». */
+/** The state of a project for the participant, read on the server: `null` — «Недоступно». A restart of the API is waited out. */
 export async function loadPlayView(slug: string): Promise<PlayView | null> {
   const h = await headers();
-  const res = await apiFetch(`/api/v1/play/${encodeURIComponent(slug)}`, { requestId: h.get('x-request-id') });
+  const res = await apiFetchPatient(`/api/v1/play/${encodeURIComponent(slug)}`, { requestId: h.get('x-request-id') });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Не удалось открыть сборку (${res.status})`);
   return (await res.json()) as PlayView;

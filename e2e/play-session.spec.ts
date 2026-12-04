@@ -106,6 +106,29 @@ test.describe('P5.3 · прохождение и ответы', () => {
     await ctx.close();
   });
 
+  test('N-03 · PL-11 · выкладка перезапускает API во время открытия ссылки: nginx отвечает 502 и 503 — участник не видит «Недоступно», ответ доходит (ревью P11.7-3, В-5)', async ({ page, browser }, info) => {
+    const { id, slug } = await published(page);
+    const { ctx, page: p } = await participant(browser, info.project.use.baseURL!);
+    // Так отвечает nginx, пока процесс API перезапускается: страница nginx, без кода ошибки нашего API.
+    const restart = [502, 503, 502];
+    let answered = 0;
+    await p.route('**/api/v1/play/*/sessions', async (route) => {
+      if (route.request().method() === 'POST' && answered < restart.length) {
+        const status = restart[answered++]!;
+        return route.fulfill({ status, contentType: 'text/html', body: `<html><body><h1>${status} Bad Gateway</h1><hr><center>nginx</center></body></html>` });
+      }
+      return route.continue();
+    });
+    await p.goto(`/s/${slug}`);
+    await expect(p.locator('.bk-player-screen[data-live="true"]')).toBeVisible({ timeout: 30_000 });
+    await expect(p.getByText('Недоступно')).toHaveCount(0);
+    await p.getByText('Да', { exact: true }).click();
+    await expect.poll(async () => (await sessions(page, id))[0]?.answers.find((a) => a.blockId === 'vopros_1')?.value.optionIds, { timeout: 30_000 }).toEqual(['vopros_1_o1']);
+    expect(answered).toBe(3);
+    expect(await sessions(page, id)).toHaveLength(1);
+    await ctx.close();
+  });
+
   test('TS-10, PL-13 · номер карты в текстовом ответе: участнику сообщение, на сервере ничего не сохраняется', async ({ page, browser }, info) => {
     const { id, slug } = await published(page);
     const { ctx, page: p } = await participant(browser, info.project.use.baseURL!);

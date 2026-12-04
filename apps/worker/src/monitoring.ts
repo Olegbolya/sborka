@@ -28,9 +28,15 @@ export function startDiskWatch(opts: {
 /** Review P11.7-3, В-4 · the nightly copy (03:20) older than this is a missing copy: a day and two hours for a slow night. */
 export const BACKUP_MAX_AGE_MS = 26 * 3_600_000;
 
+type Copy = { name: string; mtimeMs: number };
+
+const newestOf = (files: Copy[]): Copy | null => files.reduce<Copy | null>((a, f) => (a && a.mtimeMs >= f.mtimeMs ? a : f), null);
+
 /**
  * Review P11.7-3, В-4 · `02-ARCHITECTURE.md` §9: the administrator hears when the nightly copy of the database was not made — the cron
  * job of `infra/backup.sh` itself only writes to its log. The newest `blokum-*.dump.age` in `BACKUP_DIR` is looked at once an hour.
+ * P0.7 (N-03, review P11.7-3 В-5) · the same for the nightly copy of the media (`infra/backup-media.sh`): the newest finished
+ * snapshot `BACKUP_DIR/media/media-*` (the one with its MANIFEST.sha256).
  */
 export function startBackupWatch(opts: {
   dir: string | null;
@@ -38,7 +44,8 @@ export function startBackupWatch(opts: {
   logger: Pick<Logger, 'info' | 'warn'>;
   intervalMs: number;
   now?: () => number;
-  list?: (dir: string) => Promise<Array<{ name: string; mtimeMs: number }>>;
+  list?: (dir: string) => Promise<Copy[]>;
+  listMedia?: (dir: string) => Promise<Copy[]>;
 }): { check(): Promise<void>; stop(): void } {
   const now = opts.now ?? Date.now;
   const list =
@@ -48,16 +55,48 @@ export function startBackupWatch(opts: {
       const names = (await readdir(dir)).filter((n) => /^blokum-.*\.dump\.age$/.test(n));
       return Promise.all(names.map(async (name) => ({ name, mtimeMs: (await stat(`${dir}/${name}`)).mtimeMs })));
     });
+  const listMedia =
+    opts.listMedia ??
+    (async (dir: string) => {
+      const { readdir, stat } = await import('node:fs/promises');
+      let names: string[];
+      try {
+        names = (await readdir(`${dir}/media`)).filter((n) => /^media-\d{8}-\d{6}$/.test(n));
+      } catch (e) {
+        // No folder yet — not a single copy of the media was made.
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw e;
+      }
+      const done = await Promise.all(
+        names.map(async (name) => {
+          try {
+            return { name, mtimeMs: (await stat(`${dir}/media/${name}/MANIFEST.sha256`)).mtimeMs };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return done.filter((c): c is Copy => c !== null);
+    });
+  const late = (files: Copy[]): string | null => {
+    const newest = newestOf(files);
+    const age = newest ? now() - newest.mtimeMs : Infinity;
+    if (age <= BACKUP_MAX_AGE_MS) return null;
+    return Number.isFinite(age) ? `${Math.round(age / 3_600_000)} ч назад (${newest!.name})` : 'ни одной копии нет';
+  };
   const check = async (): Promise<void> => {
     if (!opts.dir) return;
     try {
-      const files = await list(opts.dir);
-      const newest = files.reduce<{ name: string; mtimeMs: number } | null>((a, f) => (a && a.mtimeMs >= f.mtimeMs ? a : f), null);
-      const age = newest ? now() - newest.mtimeMs : Infinity;
-      if (age > BACKUP_MAX_AGE_MS) {
-        const hours = Number.isFinite(age) ? `${Math.round(age / 3_600_000)} ч назад (${newest!.name})` : 'ни одной копии нет';
-        await opts.alerts.raise('backup-missing', 'Ночная копия базы не сделана', `Последняя копия — ${hours}. Журнал: ~/logs/backup.log на сервере.`, 'critical');
-      }
+      const db = late(await list(opts.dir));
+      if (db) await opts.alerts.raise('backup-missing', 'Ночная копия базы не сделана', `Последняя копия — ${db}. Журнал: ~/logs/backup.log на сервере.`, 'critical');
+      const media = late(await listMedia(opts.dir));
+      if (media)
+        await opts.alerts.raise(
+          'backup-media-missing',
+          'Ночная копия медиа не сделана',
+          `Последняя копия — ${media}. Журнал: ~/logs/backup.log на сервере. Если копий нет совсем — один раз запустить на сервере sudo bash /home/deploy/blokum/setup/infra/server-setup.sh (ставит rsync и задание копии медиа).`,
+          'critical',
+        );
     } catch (e) {
       opts.logger.warn({ err: e }, 'Не удалось проверить резервные копии');
       await opts.alerts.raise('backup-unreadable', 'Не удалось проверить резервные копии', `Папка ${opts.dir} не читается.`, 'warning');

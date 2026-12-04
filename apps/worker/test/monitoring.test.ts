@@ -43,10 +43,10 @@ describe('контроль диска в воркере', () => {
 });
 
 describe('P0.6 · тревога о ночной копии базы (ревью P11.7-3, В-4)', () => {
-  const make = (files: Array<{ name: string; mtimeMs: number }>, now: number) => {
+  const make = (files: Array<{ name: string; mtimeMs: number }>, now: number, media: Array<{ name: string; mtimeMs: number }> = [{ name: 'media-20261124-035001', mtimeMs: now - 8 * 3_600_000 }]) => {
     const sent: Alert[] = [];
     const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
-    const watch = startBackupWatch({ dir: '/srv/blokum/backups', alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => now, list: () => Promise.resolve(files) });
+    const watch = startBackupWatch({ dir: '/srv/blokum/backups', alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => now, list: () => Promise.resolve(files), listMedia: () => Promise.resolve(media) });
     return { sent, watch };
   };
   const NOW = Date.parse('2026-11-24T12:00:00Z');
@@ -67,6 +67,47 @@ describe('P0.6 · тревога о ночной копии базы (ревью
     await none.watch.check();
     expect(none.sent[0]?.details).toContain('ни одной копии нет');
     none.watch.stop();
+  });
+
+  it('N-03 · P0.7 · копия медиа: свежий снимок — тихо; снимок старше 26 часов или ни одного — тревога (ревью P11.7-3, В-5)', async () => {
+    const db = [{ name: 'blokum-20261124-032001.dump.age', mtimeMs: NOW - 9 * 3_600_000 }];
+    const fresh = make(db, NOW);
+    await fresh.watch.check();
+    expect(fresh.sent).toHaveLength(0);
+    fresh.watch.stop();
+
+    const stale = make(db, NOW, [{ name: 'media-20261123-035001', mtimeMs: NOW - 32 * 3_600_000 }]);
+    await stale.watch.check();
+    expect(stale.sent.map((a) => a.title)).toEqual(['Ночная копия медиа не сделана']);
+    expect(stale.sent[0]?.details).toContain('32 ч назад (media-20261123-035001)');
+    stale.watch.stop();
+
+    const none = make(db, NOW, []);
+    await none.watch.check();
+    expect(none.sent[0]?.details).toContain('ни одной копии нет');
+    expect(none.sent[0]?.details).toContain('server-setup.sh');
+    none.watch.stop();
+  });
+
+  it('N-03 · P0.7 · снимки медиа читаются с диска: недоделанный снимок без MANIFEST не считается копией', async () => {
+    const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(`${tmpdir()}/blokum-backups-`);
+    const fresh = Date.now();
+    // Each look gets its own channel: one alert of a kind is not repeated within its quiet period.
+    const look = async (): Promise<string[]> => {
+      const sent: Alert[] = [];
+      const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
+      const watch = startBackupWatch({ dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh, list: () => Promise.resolve([{ name: 'blokum-x.dump.age', mtimeMs: fresh }]) });
+      await watch.check();
+      watch.stop();
+      return sent.map((a) => a.title);
+    };
+    expect(await look()).toEqual(['Ночная копия медиа не сделана']);
+    await mkdir(`${dir}/media/media-20261124-035001/files`, { recursive: true });
+    expect(await look()).toEqual(['Ночная копия медиа не сделана']);
+    await writeFile(`${dir}/media/media-20261124-035001/MANIFEST.sha256`, '');
+    expect(await look()).toEqual([]);
   });
 
   it('P0.6 · папка копий не задана — проверка выключена', async () => {
