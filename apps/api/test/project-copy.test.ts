@@ -78,7 +78,7 @@ describe('ADR-120 · копирование сборки', () => {
     await db?.drop();
   });
 
-  it('TPL-04 · AD-11 · сборка из системного шаблона получает свои копии файлов администратора — картинка видна у нового владельца (ревью P11.7-2, В-5)', async () => {
+  it('TPL-04 · TPL-05 · AD-11 · сборка из системного шаблона получает свои копии файлов администратора — картинка видна у нового владельца (ревью P11.7-2, В-5)', async () => {
     const admin = await login();
     await db.db.update(schema.users).set({ role: 'ADMIN' }).where(eq(schema.users.id, admin.userId));
     await subscribe(admin.userId, 'PRO');

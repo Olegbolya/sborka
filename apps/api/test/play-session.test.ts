@@ -66,6 +66,7 @@ interface Quiz {
   q2: { id: string; optionIds: string[] };
   text: string;
   resultScreen: string;
+  firstScreen: string;
 }
 
 describe('PL-11…PL-15 · прохождение на сервере', () => {
@@ -119,7 +120,7 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     await call(t, cookie, 'put', `/projects/${created.id}/draft`, { document: doc }).set('If-Match', String(created.draftVersionNumber)).expect(200);
     await call(t, cookie, 'post', `/projects/${created.id}/publish`).expect(200);
     const ids = (q: typeof q1) => (q.type === 'singleChoice' ? q.props.options.map((o) => o.id) : []);
-    return { id: created.id, slug: created.slug, q1: { id: q1.id, optionIds: ids(q1) }, q2: { id: q2.id, optionIds: ids(q2) }, text: text.id, resultScreen: high.id };
+    return { id: created.id, slug: created.slug, q1: { id: q1.id, optionIds: ids(q1) }, q2: { id: q2.id, optionIds: ids(q2) }, text: text.id, resultScreen: high.id, firstScreen: doc.screens[0]!.id };
   }
   const startSession = async (id: string) => ((await open(t, 'post', `/play/${id}/sessions`, {}).expect(201)).body as { sessionId: string }).sessionId;
   const answer = (sid: string, blockId: string, value: unknown, extra: Record<string, unknown> = {}) => open(t, 'post', `/play/sessions/${sid}/answers`, { blockId, value, clientEventId: createId(12), clientTs: Date.now(), ...extra });
@@ -569,6 +570,21 @@ describe('PL-11…PL-15 · прохождение на сервере', () => {
     expect((await mine(z.id)).length).toBe(before);
     expect(await db.db.select().from(schema.passageDigestQueue).where(eq(schema.passageDigestQueue.projectId, z.id))).toHaveLength(0);
   }, 60_000);
+
+  it('D-07 · экран результата, который выбрал сервер, завершает «Пройденные экраны», хотя место сохранено до него (ревью P11.7-3, М-9)', async () => {
+    const z = await quiz('none');
+    await onPlan(z.id);
+    const sid = await startSession(z.id);
+    await answer(sid, z.q1.id, { kind: 'choice', optionIds: [z.q1.optionIds[0]!] }).expect(200);
+    await answer(sid, z.q2.id, { kind: 'choice', optionIds: [z.q2.optionIds[0]!] }).expect(200);
+    // Плеер сохранил место на экране вопросов и сразу завершил: экрана результата в сохранённом месте нет.
+    await open(t, 'put', `/play/sessions/${sid}/state`, { history: [], screenId: z.firstScreen }).expect(200);
+    const done = (await open(t, 'post', `/play/sessions/${sid}/complete`).expect(200)).body as { result: { screenId: string } | null };
+    expect(done.result?.screenId).toBe(z.resultScreen);
+    const notes = (await call(t, cookie, 'get', '/notifications').expect(200)).body as Array<{ body: string; projectId: string | null }>;
+    const body = notes.find((n) => n.projectId === z.id)!.body;
+    expect(body).toMatch(/Пройденные экраны: [^\n]+ → Много$/m);
+  });
 
   it('D-07 · о завершённом прохождении создателю приходит сообщение в кабинет с ответами и путём; повтор не дублирует; «выкл» молчит', async () => {
     const z = await quiz('none');

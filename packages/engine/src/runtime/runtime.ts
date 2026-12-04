@@ -188,7 +188,9 @@ function numberOf(inst: Instance, prop: Animatable): number {
     case 'contrast':
     case 'saturate':
     case 'grayscale':
+    case 'sepia':
     case 'hueRotate':
+    case 'invert':
       return filters[prop];
     default:
       return 1; // scale
@@ -1026,7 +1028,7 @@ export class Runtime {
             if (a.property === 'z' && typeof parsed.value === 'number') inst.z = parsed.value * 100000 + (inst.z % 100000);
             const reset: Partial<Record<string, readonly Animatable[]>> = {
               'style.effects': ['opacity', 'blur', 'backdropBlur'],
-              'style.filters': ['brightness', 'contrast', 'saturate', 'grayscale', 'hueRotate'],
+              'style.filters': ['brightness', 'contrast', 'saturate', 'grayscale', 'sepia', 'hueRotate', 'invert'],
               'style.transform3d': ['rotateX', 'rotateY'],
             };
             const drop = reset[a.property];

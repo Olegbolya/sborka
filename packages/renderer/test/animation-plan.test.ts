@@ -1,6 +1,7 @@
 import { BlockAnimation as BlockAnimationSchema, MediaByAnswer, ThemeTokens, Transition } from '@blokum/schema';
 import { describe, expect, it } from 'vitest';
 import {
+  ANIMATED_FILTER,
   DEV_THEMES,
   REVEAL_VAR,
   TINT_VAR,
@@ -58,6 +59,17 @@ describe('S-12: анимация появления', () => {
     expect(p.keyframes).toEqual({ opacity: [0, 0, 1, 1], '--bk-ax': [-20, -20, -20], [TINT_VAR]: ['#D9480F', '#D9480F', '#D9480F'] });
     expect(p.times).toEqual({ opacity: [0, 0.2, 0.8, 1], '--bk-ax': [0, 0.2, 1], [TINT_VAR]: [0, 0.2, 1] });
     expect(p.ease(0.5)).toBe(0.5);
+  });
+
+  it('S-12 · S-08: в своих ключевых кадрах сепия и негатив меняют фильтр слоя анимации (ревью P11.7-3, М-3)', () => {
+    const kf = [
+      { at: 0, props: { sepia: 0, invert: 0 } },
+      { at: 1, props: { sepia: 1, invert: 0.6 } },
+    ];
+    const p = enterPlan(enter({ kind: 'keyframes', keyframes: kf, easing: { kind: 'preset', name: 'linear' } }), tokens, false);
+    expect(p.keyframes).toEqual({ '--bk-asep': [0, 1], '--bk-ainv': [0, 0.6] });
+    expect(ANIMATED_FILTER).toContain('sepia(var(--bk-asep, 0))');
+    expect(ANIMATED_FILTER).toContain('invert(var(--bk-ainv, 0))');
   });
 
   it('T-31: при «уменьшить движение» любое появление — короткое проявление', () => {

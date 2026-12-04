@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import AdmZip from 'adm-zip';
 import { type Db, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
@@ -363,24 +363,37 @@ export class LibraryAdminService {
   // ── Private ───────────────────────────────────────────────────────────────
 
   /**
-   * LB-04 · Notify creators whose published documents reference this library item.
-   * The notification is best-effort — failures do not roll back the withdrawal.
+   * LB-04 · Notify creators whose published version or draft references this library item (review P11.7-2, M-5: drafts too —
+   * otherwise the owner learns of it only at publishing). One notice per project; the text says whether the published
+   * version is affected. The notification is best-effort — failures do not roll back the withdrawal.
    */
   private async notifyCreatorsUsingItem(itemId: string, itemTitle: string, reason: string): Promise<void> {
     try {
-      // Find published project versions whose document JSON references this library item id.
-      const versions = await this.db
-        .select({ ownerId: schema.projects.ownerId, projectId: schema.projects.id, title: schema.projects.title })
+      const like = '%' + itemId + '%';
+      const rows = await this.db
+        .select({ ownerId: schema.projects.ownerId, projectId: schema.projects.id, versionId: schema.projectVersions.id, published: schema.projects.publishedVersionId })
         .from(schema.projectVersions)
-        .innerJoin(schema.projects, eq(schema.projects.publishedVersionId, schema.projectVersions.id))
-        .where(sql`${schema.projectVersions.document}::text like ${'%' + itemId + '%'}`);
-      for (const v of versions) {
+        .innerJoin(
+          schema.projects,
+          sql`(${schema.projects.publishedVersionId} = ${schema.projectVersions.id} or ${schema.projects.draftVersionId} = ${schema.projectVersions.id})`,
+        )
+        .where(and(isNull(schema.projects.deletedAt), sql`${schema.projectVersions.document}::text like ${like}`));
+      const byProject = new Map<string, { ownerId: string; inPublished: boolean }>();
+      for (const r of rows) {
+        const seen = byProject.get(r.projectId) ?? { ownerId: r.ownerId, inPublished: false };
+        if (r.published === r.versionId) seen.inPublished = true;
+        byProject.set(r.projectId, seen);
+      }
+      const why = reason ? ': ' + reason : '';
+      for (const [projectId, v] of byProject) {
         await this.notify.notify({
           userId: v.ownerId,
           kind: 'LIBRARY_ITEM_WITHDRAWN',
           title: 'Ресурс библиотеки снят',
-          body: `Ресурс «${itemTitle}» был снят с публикации${reason ? ': ' + reason : ''}. Он будет заменён заглушкой в ваших опубликованных сборках.`,
-          projectId: v.projectId,
+          body: v.inPublished
+            ? `Ресурс «${itemTitle}» был снят с публикации${why}. Он будет заменён заглушкой в ваших опубликованных сборках.`
+            : `Ресурс «${itemTitle}» был снят с публикации${why}. Он есть в черновике сборки — замените его до публикации, иначе участники увидят заглушку.`,
+          projectId,
         });
       }
     } catch {
@@ -389,31 +402,47 @@ export class LibraryAdminService {
   }
 }
 
-/** Простой CSV-парсер (RFC 4180): поддерживает кавычки и переносы внутри кавычек. */
-function parseCsv(text: string): string[][] {
+/**
+ * CSV-парсер по RFC 4180: поля в кавычках, удвоенная кавычка внутри них и переносы строк внутри кавычек (ревью P11.7-2,
+ * М-4: описание с переносом больше не разрывает строку). Пустые строки вне кавычек пропускаются.
+ */
+export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter((l) => l.trim());
-  for (const line of lines) {
-    const row: string[] = [];
-    let field = '';
-    let inQuote = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]!;
-      if (inQuote) {
-        if (ch === '"') {
-          if (line[i + 1] === '"') { field += '"'; i++; }
-          else inQuote = false;
-        } else {
-          field += ch;
-        }
-      } else {
-        if (ch === '"') { inQuote = true; }
-        else if (ch === ',') { row.push(field); field = ''; }
-        else { field += ch; }
-      }
-    }
+  const src = text.replace(/^\uFEFF/, '');
+  let row: string[] = [];
+  let field = '';
+  let inQuote = false;
+  const endRow = () => {
     row.push(field);
-    rows.push(row);
+    if (row.length > 1 || row[0]!.trim() !== '') rows.push(row);
+    row = [];
+    field = '';
+  };
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (inQuote) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else inQuote = false;
+      } else if (ch === '\r') {
+        // \r\n и одиночный \r внутри кавычек — один перенос строки.
+        field += '\n';
+        if (src[i + 1] === '\n') i++;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuote = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      endRow();
+    } else {
+      field += ch;
+    }
   }
+  if (field !== '' || row.length > 0) endRow();
   return rows;
 }

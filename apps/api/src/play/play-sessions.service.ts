@@ -327,7 +327,7 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     // D-07 · the webhook («Про»): sent in the background, the participant does not wait for the creator's server.
     if (firstCompletion && this.webhooks) void this.webhooks.passageCompleted(ownerId, session.projectId, sessionId).catch(() => undefined);
     // D-07: the creator hears about a finished passage in the cabinet. It is an extra: its failure never fails the participant's end.
-    if (firstCompletion) await this.notifyOwner(session, doc, ownerId, answers, variables, result?.key ?? null).catch(() => undefined);
+    if (firstCompletion) await this.notifyOwner(session, doc, ownerId, answers, variables, result?.key ?? null, result?.screenId ?? null).catch(() => undefined);
     // D-18: the place on the board of the project (for «{{место}}»); the board is an extra, its failure does not fail the end.
     const board = this.board ? await this.board.placeOf(session.projectId, sessionId).catch(() => null) : null;
     return { score: totals.score, max: totals.max, correct: totals.correct, keyed: totals.keyed, result: result ? { key: result.key, screenId: result.screenId } : null, feedback, board };
@@ -417,6 +417,7 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     answers: Answers,
     variables: Record<string, unknown>,
     resultKey: string | null,
+    resultScreenId: string | null = null,
   ): Promise<void> {
     const [project] = await this.db.select({ title: schema.projects.title, settings: schema.projects.settings }).from(schema.projects).where(eq(schema.projects.id, session.projectId));
     if (!project) return;
@@ -470,6 +471,8 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     // The screens in the order the participant saw them: the ones left behind and the one the passage ended on (as in the cabinet).
     const { history, screenId } = (session.runtimeState ?? {}) as { history?: unknown; screenId?: unknown };
     const route = [...(Array.isArray(history) ? history.filter((h): h is string => typeof h === 'string') : []), ...(typeof screenId === 'string' ? [screenId] : [])];
+    // Review P11.7-3, М-9: the place is saved before the end, the result screen the server chose is not in it yet — it ends the way.
+    if (resultScreenId && route[route.length - 1] !== resultScreenId) route.push(resultScreenId);
     const screenName = (id: string): string => clip(doc.screens.find((x) => x.id === id)?.name ?? '', 40);
     const way = route.filter((id, i) => id !== route[i - 1]).map(screenName).filter(Boolean);
 

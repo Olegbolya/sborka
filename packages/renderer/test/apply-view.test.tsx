@@ -40,6 +40,11 @@ describe('AC-02: изменения из сценариев попадают в 
     expect(applyRuntimeView(base, view({}))).toEqual(base);
   });
 
+  it('S-12 · AC-02: сепия и негатив из своих ключевых кадров попадают в фильтры блока (ревью P11.7-2, М-3)', () => {
+    const base = BlockStyle.parse({ filters: { brightness: 1 } });
+    expect(applyRuntimeView(base, view({ anim: { sepia: 0.7, invert: 0.4 } })).filters).toMatchObject({ sepia: 0.7, invert: 0.4, brightness: 1 });
+  });
+
   it('AC-02 · AC-03 · AC-18: позиция, размер, масштаб, текст, отражение и запрет нажатий из движка', () => {
     const b = block('shape', { textLayer: { paragraphs: [{ kind: 'p', runs: [{ t: 'было' }] }] } });
     const views = new Map([[b.id, view({ id: b.id, x: 70, y: 80, w: 30, h: 40, rotation: 90, interactive: false, overrides: { textLayer: { paragraphs: [{ kind: 'p', runs: [{ t: 'стало' }] }] }, 'frame.flipY': true }, anim: { scale: 2 } })]]);

@@ -211,7 +211,9 @@ export const ANIMATABLE_TITLES: Record<(typeof ANIMATABLE)[number], string> = {
   contrast: 'Контрастность',
   saturate: 'Насыщенность',
   grayscale: 'Чёрно-белое',
+  sepia: 'Сепия',
   hueRotate: 'Сдвиг цвета',
+  invert: 'Негатив',
 };
 
 // ── AC-01…AC-20 ───────────────────────────────────────────────────────────────

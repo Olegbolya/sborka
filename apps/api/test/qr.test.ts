@@ -1,3 +1,6 @@
+import { inflateSync } from 'node:zlib';
+import { PDFDocument, PDFName, type PDFNumber, PDFRawStream } from 'pdf-lib';
+import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
@@ -10,6 +13,25 @@ import { createTestDb, grantPlan, pgSkipGuard, startTestApp, type TestApp, type 
 
 const URL_OF = 'https://blokker.ru/q/abc12345';
 const sent: { phone: string; code: string }[] = [];
+
+/**
+ * Review P11.7-3, М-1 · the pictures of the codes inside a print PDF, as PNG: pdf-lib puts a PNG in as raw RGB under FlateDecode
+ * (its transparency — a separate SMask), so the pixels are read back and the code is decoded like any other download.
+ */
+async function pdfImages(pdf: Buffer): Promise<Buffer[]> {
+  const doc = await PDFDocument.load(pdf);
+  const out: Buffer[] = [];
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+    if (!(obj instanceof PDFRawStream) || obj.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+    if (obj.dict.get(PDFName.of('ColorSpace')) !== PDFName.of('DeviceRGB')) continue;
+    const width = (obj.dict.get(PDFName.of('Width')) as PDFNumber).asNumber();
+    const height = (obj.dict.get(PDFName.of('Height')) as PDFNumber).asNumber();
+    const raw = inflateSync(Buffer.from(obj.contents));
+    out.push(await sharp(raw, { raw: { width, height, channels: 3 } }).png().toBuffer());
+  }
+  return out;
+}
+
 
 describe('Q-03…Q-06 · конструктор QR, печать, проверка чтения, статистика точки', () => {
   const pg = pgSkipGuard();
@@ -107,23 +129,32 @@ describe('Q-03…Q-06 · конструктор QR, печать, проверк
     await send('put', `${base}/qr-style`, cookie, { logoMediaId: 'netutakogo1' }).expect(400);
   });
 
-  it('Q-04 · PNG и SVG берут сохранённое оформление, PDF для печати отдаётся в трёх раскладках', async () => {
+  it('Q-04 · PNG 1024/2048/4096, SVG и PDF в трёх раскладках берут сохранённое оформление, и код в каждом читается', async () => {
     const ap = await point();
     const base = `/projects/${projectId}/access-points/${ap.id}`;
     await send('put', `${base}/qr-style`, cookie, { dots: 'circle', frame: true, caption: 'Привет' }).expect(200);
-    const png = (await send('get', `${base}/qr.png?size=1024`, cookie).buffer(true).parse(binary).expect(200)).body as Buffer;
-    expect(png.subarray(1, 4).toString()).toBe('PNG');
     const listed = (await send('get', `/projects/${projectId}/access-points`, cookie)).body as Array<{ id: string; url: string }>;
-    expect(await reads(png, listed.find((p) => p.id === ap.id)!.url)).toBe(true);
+    const url = listed.find((p) => p.id === ap.id)!.url;
+    // Ревью P11.7-3, М-1: каждый скачанный файл читается как код с адресом точки, а не только проходит проверку подписи.
+    for (const size of [1024, 2048, 4096]) {
+      const png = (await send('get', `${base}/qr.png?size=${size}`, cookie).buffer(true).parse(binary).expect(200)).body as Buffer;
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect((await sharp(png).metadata()).width).toBe(size);
+      expect(await reads(png, url), `PNG ${size} читается`).toBe(true);
+    }
     const svg = ((await send('get', `${base}/qr.svg`, cookie).buffer(true).parse(binary).expect(200)).body as Buffer).toString('utf8');
     expect(svg).toContain('<circle');
     expect(svg).toContain('Привет');
+    expect(await reads(await sharp(Buffer.from(svg), { density: 300 }).png().toBuffer(), url), 'SVG читается').toBe(true);
     for (const layout of ['a4', 'a6', 'cards']) {
       const res = await send('get', `${base}/qr.pdf?layout=${layout}`, cookie).buffer(true).parse(binary).expect(200);
       expect(res.headers['content-type']).toContain('application/pdf');
       expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+      const images = await pdfImages(res.body as Buffer);
+      expect(images.length, `в PDF ${layout} есть код`).toBeGreaterThan(0);
+      for (const img of images) expect(await reads(img, url), `PDF ${layout} читается`).toBe(true);
     }
-  }, 30_000);
+  }, 90_000);
 
   it('Q-03 · чужой пользователь не видит и не меняет оформление и не скачивает печать', async () => {
     const ap = await point();

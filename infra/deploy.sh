@@ -344,7 +344,5 @@ done
   if [ "$public_ip" = "$SERVER_IP" ]; then ok "DNS: $DOMAIN → $public_ip"; else echo "⚠ DNS: $DOMAIN → ${public_ip:-не найден} (нужно $SERVER_IP)"; fi
 )
 
-BST_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/api/health || true)"
-echo "BST (mybst.ru) /api/health: ${BST_CODE:-нет ответа}"
 echo "════════════════════════════════════════"
 ok "Деплой $SHORT завершён"

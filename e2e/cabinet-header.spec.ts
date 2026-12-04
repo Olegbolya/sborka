@@ -6,7 +6,7 @@ import { freshUser, loginAndOnboard } from './helpers/auth';
 const SHOTS = 'e2e/__screenshots__';
 
 test.describe('D-01 · шапка кабинета', () => {
-  test('D-01 · шапка с разделами на сборках, темах, тарифе и аккаунте; текущий раздел отмечен; переходы работают', async ({ page }, info) => {
+  test('D-01 · шапка с разделами (на телефоне каждый раздел виден целиком) на сборках, темах, тарифе и аккаунте; текущий раздел отмечен; переходы работают', async ({ page }, info) => {
     await loginAndOnboard(page, freshUser('Шапка кабинета'));
     mkdirSync(SHOTS, { recursive: true });
     const pages: Array<[string, string]> = [
@@ -24,10 +24,16 @@ test.describe('D-01 · шапка кабинета', () => {
       for (const id of ['cabinet-nav-projects', 'cabinet-nav-themes', 'cabinet-nav-media', 'cabinet-nav-billing', 'cabinet-nav-account']) {
         // На телефоне разделы не прячутся (на лендинге — прячутся): из кабинета всегда есть куда перейти.
         await expect(page.getByTestId(id)).toBeVisible();
+        // Ревью P11.7-3, М-7: подпись раздела видна целиком — ссылка внутри окна и текст не обрезан.
+        const whole = await page.getByTestId(id).evaluate((a) => {
+          const r = a.getBoundingClientRect();
+          return r.left >= 0 && r.right <= window.innerWidth && a.scrollWidth <= a.clientWidth + 1;
+        });
+        expect(whole, `${id} виден целиком`).toBe(true);
         if (id === current) await expect(page.getByTestId(id)).toHaveAttribute('aria-current', 'page');
         else await expect(page.getByTestId(id)).not.toHaveAttribute('aria-current', 'page');
       }
-      await page.screenshot({ path: `${SHOTS}/cabinet-header-${path.split('/').pop()}-${info.project.name}.png`, clip: { x: 0, y: 0, width: page.viewportSize()!.width, height: 160 } });
+      await page.screenshot({ path: `${SHOTS}/cabinet-header-${path.split('/').pop()}-${info.project.name}.png`, clip: { x: 0, y: 0, width: page.viewportSize()!.width, height: 200 } });
     }
     await page.getByTestId('cabinet-nav-themes').click();
     await expect(page).toHaveURL(/\/app\/themes/);

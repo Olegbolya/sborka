@@ -16,7 +16,7 @@ export function applyRuntimeView(style: BlockStyle, view: Pick<RuntimeView, 'ove
   if (a.opacity !== undefined || a.blur !== undefined || a.backdropBlur !== undefined) {
     next.effects = { ...next.effects, ...(a.opacity !== undefined ? { opacity: a.opacity } : {}), ...(a.blur !== undefined ? { blur: a.blur } : {}), ...(a.backdropBlur !== undefined ? { backdropBlur: a.backdropBlur } : {}) };
   }
-  const filterKeys = ['brightness', 'contrast', 'saturate', 'grayscale', 'hueRotate'] as const;
+  const filterKeys = ['brightness', 'contrast', 'saturate', 'grayscale', 'sepia', 'hueRotate', 'invert'] as const;
   if (filterKeys.some((k) => a[k] !== undefined)) {
     next.filters = { ...next.filters, ...Object.fromEntries(filterKeys.filter((k) => a[k] !== undefined).map((k) => [k, a[k]])) };
   }

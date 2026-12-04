@@ -8,7 +8,9 @@ export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091 # nvm lives only on the server
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null && nvm use 22 >/dev/null 2>&1
 
-mask() { sed -E 's/\+?7[0-9]{10}/+7••••••••••/g; s/(token|secret|password|key)=[^ &"]+/\1=•••/Ig; s/[0-9]{6}\b/••••••/g'; }
+# Ревью P11.7-3, М-2: вывод уходит в журнал GitHub Actions — телефоны, ключи, шестизначные коды и IP-адреса скрываются.
+# Код — только отдельное шестизначное число: даты и номера вида 20261120 не портятся.
+mask() { sed -E 's/\+?7[0-9]{10}/+7••••••••••/g; s/(token|secret|password|key)=[^ &"]+/\1=•••/Ig; s/\b[0-9]{6}\b/••••••/g; s/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/•.•.•.•/g'; }
 
 echo "── Релиз"
 if [ -L "$APP_ROOT/current" ]; then
@@ -96,7 +98,7 @@ echo "  адреса сервера в домашней сети: $(hostname -I 
 echo "  sshd: $(systemctl is-active ssh 2>/dev/null || systemctl is-active sshd 2>/dev/null), порт $(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -oE ':(22|[0-9]+)$' | grep -m1 -E ':22$' || echo 'не 22')"
 echo "  fail2ban: $(systemctl is-active fail2ban 2>/dev/null || echo 'нет')"
 echo "== Неудачные ответы API за сутки (страница аккаунта и ВК; без IP) =="
-grep -E '"[A-Z]+ /api/v1/(auth/account|account/vk|vk/callback)[^"]*" [45][0-9]{2} ' /var/log/nginx/blokum-access.log 2>/dev/null | tail -n 12 | cut -c1-220
+grep -E '"[A-Z]+ /api/v1/(auth/account|account/vk|vk/callback)[^"]*" [45][0-9]{2} ' /var/log/nginx/blokum-access.log 2>/dev/null | tail -n 12 | sed -E 's/^[^ ]+ /•.•.•.• /; s/\?[^ "]*//' | cut -c1-220
 echo "== ВКонтакте (уведомления D-07, ADR-110) =="
 echo "  api.vk.com: $(curl -s -o /dev/null -m 15 -w 'код %{http_code}, всего %{time_total} с' 'https://api.vk.com/method/utils.getServerTime?v=5.199' 2>&1 || echo 'нет соединения')"
 # Только «задано / не задано»: сами значения не печатаются.
@@ -133,8 +135,6 @@ if [ -f "$ENV_FILE" ]; then
   url="$(grep -E '^REDIS_URL=' "$ENV_FILE" | cut -d= -f2-)"
   echo "Воркер (heartbeat): $(redis-cli -u "$url" --raw get bk:worker:heartbeat 2>/dev/null || echo 'нет')"
 fi
-bst="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://127.0.0.1:3000/api/health)"
-echo "BST /api/health: ${bst/#000/нет ответа}"
 
 echo "── Домен, nginx и сертификат Блоккера"
 DOM="$(sed -n 's/^DOMAIN=//p' "$APP_ROOT/current/infra/server.env" 2>/dev/null | head -1)"; DOM="${DOM:-blokker.ru}"
@@ -174,41 +174,19 @@ if [ -f /tmp/clam-probe.txt ] || printf 'probe' > /tmp/clam-probe.txt; then
   echo "clamscan: $(clamscan --no-summary /tmp/clam-probe.txt 2>&1 | head -3 | tr '\n' ' ' | cut -c1-300)"; rm -f /tmp/clam-probe.txt
 fi
 
-echo "── Картинки в опубликованных сборках (почему у участника пусто)"
+echo "── Картинки в опубликованных сборках (числа, без адресов сборок и id файлов — ревью P11.7-3, М-2)"
 if [ -f "$ENV_FILE" ]; then
   dburl="$(grep -E '^DATABASE_URL=' "$ENV_FILE" | cut -d= -f2-)"
-  for pub in $(psql "$dburl" -At -c "select slug from projects where status='PUBLISHED' and deleted_at is null and published_version_id is not null limit 3" 2>&1); do
-    echo "опубликованная $pub: media в документе: $(psql "$dburl" -At -c "select string_agg(m.id, ',') from media m, projects p join project_versions v on v.id=p.published_version_id where p.slug='$pub' and v.document::text like '%' || m.id || '%'" 2>&1 | head -1)"
-    echo "  страница: $(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:3100/api/v1/play/$pub" 2>&1)"
-    for mid in $(psql "$dburl" -At -c "select m.id from media m, projects p join project_versions v on v.id=p.published_version_id where p.slug='$pub' and v.document::text like '%' || m.id || '%'" 2>&1); do
-      echo "  картинка $mid: $(curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type} %{size_download}' "http://127.0.0.1:3100/api/v1/play/$pub/media/$mid" 2>&1)"
-    done
-  done
-fi
-if [ -f "$ENV_FILE" ]; then
-  dburl="$(grep -E '^DATABASE_URL=' "$ENV_FILE" | cut -d= -f2-)"
-  echo "проекты (последние 6): $(psql "$dburl" -At -F' · ' -c "select slug, status, to_char(updated_at,'DD.MM HH24:MI'), (published_version_id is not null) from projects where deleted_at is null order by updated_at desc limit 6" 2>&1 | tr '\n' ';' | cut -c1-400)"
-  echo "медиа всего (с удалёнными): $(psql "$dburl" -At -F' ' -c "select id, status, (deleted_at is not null), to_char(created_at,'DD.MM HH24:MI') from media order by created_at desc limit 8" 2>&1 | tr '\n' ';' | cut -c1-500)"
-fi
-if [ -f "$ENV_FILE" ]; then
-  dburl="$(grep -E '^DATABASE_URL=' "$ENV_FILE" | cut -d= -f2-)"
-  mroot="$(grep -E '^MEDIA_ROOT=' "$ENV_FILE" | cut -d= -f2-)"
-  psql "$dburl" -At -F' ' -c "select m.owner_id, m.id, m.status, m.mime from media m where m.deleted_at is null and m.status='READY' order by m.created_at desc limit 3" 2>&1 | while read -r owner mid st mime; do
+  checked=0; bad=0
+  while IFS=' ' read -r pub mid; do
     [ -n "$mid" ] || continue
-    echo "· $mid $st $mime файл: $(find "$mroot/$owner" -maxdepth 1 -name "$mid" -printf '%s байт' 2>&1 | head -c 160) [корень: ${mroot:-не задан}]"
-    echo "  variants: $(psql "$dburl" -At -c "select left(variants::text,300) from media where id='$mid'" 2>&1 | head -1)"
-    echo "  папка владельца: $(find "$mroot/$owner" -maxdepth 1 -name "$mid*" -printf '%f ' 2>&1 | cut -c1-300)"
-    pub="$(psql "$dburl" -At -c "select p.slug from projects p join project_versions v on v.id=p.published_version_id where v.document::text like '%$mid%' limit 1" 2>&1 | head -1)"
-    echo "  в опубликованной сборке: ${pub:-нет (не опубликовано после добавления)}"
-    if [ -n "$pub" ]; then
-      echo "  тело ответа: $(curl -s -m 10 "http://127.0.0.1:3100/api/v1/play/$pub/media/$mid" 2>&1 | head -c 200)"
-      echo "  проект: $(psql "$dburl" -At -F' · ' -c "select status, moderation_status, coalesce(deleted_at::text,'не удалён'), to_char(updated_at,'DD.MM HH24:MI') from projects where slug='$pub'" 2>&1 | head -1)"
-      echo "  флаги: $(psql "$dburl" -At -F'=' -c "select key, enabled from feature_flags order by 1" 2>&1 | tr '\n' ' ' | cut -c1-300)"
-      echo "  слаг открывается: $(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:3100/api/v1/play/$pub" 2>&1)"
-      echo "  id встречается в документе в кавычках: $(psql "$dburl" -At -c "select (v.document::text like '%\"$mid\"%') from projects p join project_versions v on v.id=p.published_version_id where p.slug='$pub'" 2>&1 | head -1)"
-      echo "  ответ участнику: $(curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type} %{size_download}' "http://127.0.0.1:3100/api/v1/play/$pub/media/$mid" 2>&1)"
-      echo "  через nginx (публично): $(curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type} %{size_download}' -H 'Host: blokker.ru' --resolve blokker.ru:443:127.0.0.1 "https://blokker.ru/api/v1/play/$pub/media/$mid" 2>&1)"
-    fi
-  done
+    checked=$((checked + 1))
+    code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://127.0.0.1:3100/api/v1/play/$pub/media/$mid" 2>/dev/null)"
+    [ "$code" = 200 ] || bad=$((bad + 1))
+  done < <(psql "$dburl" -At -F' ' -c "select p.slug, m.id from projects p join project_versions v on v.id=p.published_version_id join media m on v.document::text like '%\"' || m.id || '\"%' where p.status='PUBLISHED' and p.deleted_at is null order by p.updated_at desc limit 20" 2>/dev/null)
+  echo "  файлов в последних открытых сборках проверено: $checked, участнику не отдаются (в том числе в сборках с паролем — это нормально): $bad"
+  echo "  сборки: $(psql "$dburl" -At -F': ' -c "select status, count(*) from projects where deleted_at is null group by 1 order by 1" 2>&1 | tr '\n' ' ')"
+  echo "  медиа: $(psql "$dburl" -At -F': ' -c "select status, count(*) from media where deleted_at is null group by 1 order by 1" 2>&1 | tr '\n' ' ')"
 fi
-tail -n 5 /var/log/nginx/blokum-error.log 2>/dev/null | cut -c1-200
+echo "── Журнал ошибок nginx за последний час (только число строк: в журнале — адреса участников)"
+echo "  строк: $(awk -v since="$(date -d '-1 hour' '+%Y/%m/%d %H:%M:%S')" '$1" "$2 >= since' /var/log/nginx/blokum-error.log 2>/dev/null | wc -l)"

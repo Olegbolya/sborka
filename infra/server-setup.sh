@@ -99,9 +99,9 @@ done_ "медиа ($DATA/media) доступны nginx на чтение, ост
 
 # ── 2. Системные пакеты ───────────────────────────────────────────────────────
 # ADR-138: libheif-examples (heif-convert) + libheif-plugin-libde265 — фото HEIC с iPhone (B-02), в sharp нет кодека HEVC.
-step "Пакеты: ffmpeg, ClamAV (с клиентом демона clamdscan), HEIC (heif-convert), certbot, age"
+step "Пакеты: ffmpeg, ClamAV (с клиентом демона clamdscan), HEIC (heif-convert), certbot, age, rsync"
 need_pkgs=()
-for p in ffmpeg clamav clamav-daemon clamdscan libheif-examples libheif-plugin-libde265 certbot age; do
+for p in ffmpeg clamav clamav-daemon clamdscan libheif-examples libheif-plugin-libde265 certbot age rsync; do
   if [ "$DRY_RUN" = 0 ] && dpkg -s "$p" >/dev/null 2>&1; then skip "$p"; else need_pkgs+=("$p"); fi
 done
 if [ "${#need_pkgs[@]}" -gt 0 ]; then
@@ -128,14 +128,19 @@ run systemctl enable --now clamav-freshclam
 run systemctl enable --now clamav-daemon
 done_ "антивирус ClamAV запущен (базы обновляются freshclam)"
 
-# ── 2а. Резервные копии базы (P9.5): раз в сутки, шифрованные age; ключ расшифровки — только у владельца ────────
-step "Резервные копии: ежедневно в 03:20, ${DATA}/backups"
+# ── 2а. Резервные копии (P9.5, P0.7): база — раз в сутки, шифрованная age (ключ расшифровки — только у владельца);
+#        медиа — раз в сутки снимком с жёсткими ссылками (infra/backup-media.sh). Настройки .env.prod читает env-run.sh
+#        буквально, без исполнения файла оболочкой (ревью P11.7-3, М-8).
+step "Резервные копии: база в 03:20, медиа в 03:50, ${DATA}/backups"
 BACKUP_CRON="/etc/cron.d/blokum-backup"
+ENV_RUN="${APP_ROOT}/current/infra/env-run.sh ${SHARED}/.env.prod env BACKUP_DIR=${DATA}/backups"
 if [ "$DRY_RUN" = 1 ]; then
-  run "создать $BACKUP_CRON: infra/backup.sh от $DEPLOY_USER раз в сутки (нужен AGE_RECIPIENT в .env.prod)"
+  run "создать $BACKUP_CRON: infra/backup.sh и infra/backup-media.sh от $DEPLOY_USER раз в сутки (для базы нужен AGE_RECIPIENT в .env.prod)"
 else
   printf '%s\n' "# P9.5: копия базы Блоккера. Без AGE_RECIPIENT в .env.prod копия не делается (скрипт скажет об этом в журнале)." \
-    "20 3 * * * ${DEPLOY_USER} bash -c 'set -a; . ${SHARED}/.env.prod; set +a; BACKUP_DIR=${DATA}/backups bash ${APP_ROOT}/current/infra/backup.sh' >>${LOGS}/backup.log 2>&1" >"$BACKUP_CRON"
+    "20 3 * * * ${DEPLOY_USER} bash ${ENV_RUN} bash ${APP_ROOT}/current/infra/backup.sh >>${LOGS}/backup.log 2>&1" \
+    "# P0.7: копия медиа — снимок ${DATA}/media, неизменённые файлы — жёсткие ссылки на прошлый снимок, хранится 14 снимков." \
+    "50 3 * * * ${DEPLOY_USER} bash ${ENV_RUN} MEDIA_DIR=${DATA}/media bash ${APP_ROOT}/current/infra/backup-media.sh >>${LOGS}/backup.log 2>&1" >"$BACKUP_CRON"
   chmod 644 "$BACKUP_CRON"
 fi
 done_ "cron: $BACKUP_CRON (владельцу: создать ключ \`age-keygen\`, публичную часть записать в .env.prod как AGE_RECIPIENT, секретную хранить у себя)"

@@ -101,3 +101,62 @@ jobs:
           bash infra/restore-check.sh
           # Временные базы за собой убраны.
           test "$(psql -qAtX "$ADMIN_DATABASE_URL" -c "select count(*) from pg_database where datname like 'blokum_restore_check%'")" = 0
+
+      - name: Копия медиа → восстановление → сверка (P0.7, N-03)
+        run: |
+          set -euo pipefail
+          trap 'echo "::error::строка $LINENO: $BASH_COMMAND"' ERR
+          sudo apt-get install -y -qq rsync >/dev/null
+          WORK="$(mktemp -d)"
+          export MEDIA_DIR="$WORK/media" BACKUP_DIR="$WORK/backups"
+          mkdir -p "$MEDIA_DIR/ab/cd" "$MEDIA_DIR/fonts"
+          head -c 200000 /dev/urandom > "$MEDIA_DIR/ab/cd/photo.webp"
+          head -c 5000 /dev/urandom > "$MEDIA_DIR/fonts/font.woff2"
+          printf 'имя с пробелом' > "$MEDIA_DIR/ab/файл с пробелом.txt"
+
+          bash infra/backup-media.sh
+          sleep 1
+          head -c 3000 /dev/urandom > "$MEDIA_DIR/new.mp4"
+          bash infra/backup-media.sh
+          NEWEST="$(ls -1d "$BACKUP_DIR"/media/media-* | sort | tail -n 1)"
+          test "$(wc -l < "$NEWEST/MANIFEST.sha256")" = 4
+          echo "::group::Неизменённые файлы — жёсткие ссылки на прошлый снимок, а не на рабочие файлы"
+          test "$(stat -c %h "$NEWEST/files/ab/cd/photo.webp")" = 2
+          test "$(stat -c %i "$NEWEST/files/ab/cd/photo.webp")" != "$(stat -c %i "$MEDIA_DIR/ab/cd/photo.webp")"
+          echo "::endgroup::"
+
+          echo "::group::Восстановление в новую папку — все файлы на месте и совпадают"
+          RESTORE_TO="$WORK/restored" bash infra/restore-check-media.sh
+          diff -r "$MEDIA_DIR" "$WORK/restored"
+          echo "::endgroup::"
+
+          echo "::group::Удалённый из папки медиа файл остаётся в копии"
+          rm "$MEDIA_DIR/new.mp4"
+          bash infra/restore-check-media.sh "$NEWEST"
+          echo "::endgroup::"
+
+          echo "::group::Повреждённый файл, пропавший файл и испорченный список не проходят проверку"
+          cp -r "$BACKUP_DIR" "$WORK/broken"; B="$(ls -1d "$WORK"/broken/media/media-* | sort | tail -n 1)"
+          printf 'x' >> "$B/files/ab/cd/photo.webp"
+          if BACKUP_DIR="$WORK/broken" bash infra/restore-check-media.sh; then echo "::error::повреждённый файл принят"; exit 1; fi
+          rm -rf "$WORK/broken"; cp -r "$BACKUP_DIR" "$WORK/broken"; B="$(ls -1d "$WORK"/broken/media/media-* | sort | tail -n 1)"
+          rm "$B/files/fonts/font.woff2"
+          if BACKUP_DIR="$WORK/broken" bash infra/restore-check-media.sh; then echo "::error::неполная копия принята"; exit 1; fi
+          rm -rf "$WORK/broken"; cp -r "$BACKUP_DIR" "$WORK/broken"; B="$(ls -1d "$WORK"/broken/media/media-* | sort | tail -n 1)"
+          sed -i '1d' "$B/MANIFEST.sha256"
+          if BACKUP_DIR="$WORK/broken" bash infra/restore-check-media.sh; then echo "::error::испорченный список принят"; exit 1; fi
+          echo "::endgroup::"
+
+          echo "::group::Хранятся только последние снимки"
+          sleep 1; KEEP_MEDIA=2 bash infra/backup-media.sh >/dev/null
+          test "$(ls -1d "$BACKUP_DIR"/media/media-* | wc -l)" = 2
+          echo "::endgroup::"
+
+      - name: Настройки .env.prod читаются буквально, без исполнения (ревью P11.7-3, М-8)
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d)"
+          printf '%s\n' 'PASS=a b$(touch '"$WORK"'/pwned)`id`;c' 'Q="в кавычках"' > "$WORK/env"
+          out="$(bash infra/env-run.sh "$WORK/env" bash -c 'printf "%s|%s" "$PASS" "$Q"')"
+          test "$out" = 'a b$(touch '"$WORK"'/pwned)`id`;c|в кавычках'
+          test ! -e "$WORK/pwned"

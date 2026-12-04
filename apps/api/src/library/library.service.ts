@@ -13,6 +13,9 @@ export interface CollectionDto {
   itemCount: number;
 }
 
+/** E-14 · сколько единиц показывает поиск по всей библиотеке на вкладке «Добавить». */
+const SEARCH_LIMIT = 30;
+
 export interface LibraryItemDto {
   id: string;
   collectionId: string;
@@ -120,6 +123,35 @@ export class LibraryService {
       .where(and(inArray(schema.libraryItems.id, wanted), eq(schema.libraryItems.active, true)))
       .orderBy(asc(schema.libraryItems.title));
     return rows.map((r) => toItemDto(r.item, { kind: r.kind ?? null, width: r.width ?? null, height: r.height ?? null }));
+  }
+
+  /**
+   * E-14 · поиск по всей библиотеке (ревью P11.7-2, М-2): активные единицы с файлом в активных коллекциях, где каждое слово
+   * запроса есть в названии или в одном из тегов; не больше SEARCH_LIMIT. Пустой запрос — пустой ответ.
+   */
+  async search(query: string): Promise<LibraryItemDto[]> {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (words.length === 0) return [];
+    const like = (w: string) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await this.db
+      .select({ item: schema.libraryItems, kind: schema.media.kind, width: schema.media.width, height: schema.media.height })
+      .from(schema.libraryItems)
+      .innerJoin(schema.libraryCollections, eq(schema.libraryCollections.id, schema.libraryItems.collectionId))
+      .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
+      .where(
+        and(
+          eq(schema.libraryItems.active, true),
+          eq(schema.libraryCollections.active, true),
+          isNull(schema.media.deletedAt),
+          ...words.map((w) => or(
+            sql`lower(${schema.libraryItems.title}) like ${like(w)}`,
+            sql`exists (select 1 from unnest(${schema.libraryItems.tags}) t where lower(t) like ${like(w)})`,
+          )!),
+        ),
+      )
+      .orderBy(asc(schema.libraryItems.title))
+      .limit(SEARCH_LIMIT);
+    return rows.map((r) => toItemDto(r.item, { kind: r.kind, width: r.width ?? null, height: r.height ?? null }));
   }
 
   /** LB-02 · единицы коллекции с поиском и фильтром по тегам. */

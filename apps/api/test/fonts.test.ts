@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { glob } from 'node:fs/promises';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull, sum } from 'drizzle-orm';
 import { FeatureFlagsService } from '../src/admin/feature-flags.service.js';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
@@ -297,6 +297,36 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
       .set('Cookie', cookie)
       .set('X-Blokum-CSRF', '1')
       .expect(404);
+  });
+
+  it('TH-04 · удаление шрифта освобождает его файлы и место в квоте; повторная загрузка начертания не держит старый файл (ревью P11.7-2, М-7)', async () => {
+    if (skipNoFont()) return;
+    const cookie = await loginViaOtp();
+    await grantPlan(db.db, 'AUTHOR');
+    const me = (await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', cookie).expect(200)).body as { id: string };
+    // The same sum the quota check uses (fonts.service upload, media.service insertWithinQuota).
+    const used = async () => Number((await db.db.select({ total: sum(schema.media.bytes) }).from(schema.media).where(and(eq(schema.media.ownerId, me.id), isNull(schema.media.deletedAt))))[0]?.total ?? 0);
+    const buf = await readFile(geistPath!);
+    const send = () => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').field('license', 'OFL').attach('file', buf, { filename: 'Geist-Regular.ttf', contentType: 'application/octet-stream' }).expect(201);
+    const before = await used();
+    const first = (await send()).body as { id: string; styles: Record<string, { mediaId: string }> };
+    const firstMedia = Object.values(first.styles)[0]!.mediaId;
+    const [m1] = await db.db.select({ bytes: schema.media.bytes }).from(schema.media).where(eq(schema.media.id, firstMedia));
+    expect(await used()).toBe(before + m1!.bytes);
+    // The same style again: the font keeps one file for it, and the replaced one stops taking room.
+    const again = (await send()).body as { id: string; styles: Record<string, { mediaId: string }> };
+    expect(again.id).toBe(first.id);
+    const secondMedia = Object.values(again.styles)[0]!.mediaId;
+    expect(secondMedia).not.toBe(firstMedia);
+    expect(await used()).toBe(before + m1!.bytes);
+    expect(existsSync(path.join(mediaDir, me.id, firstMedia))).toBe(false);
+    expect(existsSync(path.join(mediaDir, me.id, secondMedia))).toBe(true);
+
+    await request(t.http()).delete(`/${API_PREFIX}/fonts/${first.id}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(204);
+    expect(await used()).toBe(before);
+    expect(existsSync(path.join(mediaDir, me.id, secondMedia))).toBe(false);
+    const [gone] = await db.db.select({ deletedAt: schema.media.deletedAt }).from(schema.media).where(eq(schema.media.id, secondMedia));
+    expect(gone!.deletedAt).toBeTruthy();
   });
 
   it('TS-26 · POST /fonts — конвертирует в WOFF2 и сохраняет как медиафайл', async () => {

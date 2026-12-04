@@ -55,11 +55,56 @@ test.describe('P3.5 · каталог блоков', () => {
   test('E-14 · поиск находит блок по слову и не показывает остальные', async ({ page }) => {
     await open(page);
     await openTab(page, 'Добавить');
-    await page.getByLabel('Найти блок').fill('шкал');
+    await page.getByLabel('Найти блок, элемент, файл или шаблон').fill('шкал');
     await expect(page.locator('[data-add-type]')).toHaveCount(1);
     await expect(page.locator('[data-add-type="scale"]')).toBeVisible();
-    await page.getByLabel('Найти блок').fill('такого нет');
+    await page.getByLabel('Найти блок, элемент, файл или шаблон').fill('такого нет');
     await expect(page.getByText('Такого блока нет.')).toBeVisible();
+  });
+
+  test('E-14 · поиск «Добавить» ищет по всему: находит мой элемент и мой шаблон по имени, экран шаблона вставляется (ревью P11.7-2, М-2)', async ({ page }) => {
+    const id = await open(page);
+    // Мой элемент «Котик-м2» и мой шаблон «Котик-м2 шаблон» — оба делаются кнопками редактора.
+    await add(page, 'text');
+    await openTab(page, 'Добавить');
+    await page.getByTestId('element-save').click();
+    await page.getByLabel('Название элемента').fill('Котик-м2');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('elements-panel')).toContainText('Котик-м2');
+    await page.getByTestId('element-save').click();
+    await page.getByLabel('Название элемента').fill('Пёсик-м2');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('elements-panel')).toContainText('Пёсик-м2');
+    await page.getByTestId('tool-template-save').click();
+    const mine = async () => ((await (await page.request.get('/api/v1/templates/mine')).json()) as { templates: Array<{ id: string; name: string }> }).templates;
+    await expect.poll(async () => (await mine()).length).toBe(1);
+    const template = (await mine())[0]!;
+    const renamed = await page.request.patch(`/api/v1/templates/${template.id}`, { headers: { origin: new URL(page.url()).origin }, data: { name: 'Котик-м2 шаблон' } });
+    expect(renamed.ok()).toBe(true);
+
+    await openTab(page, 'Добавить');
+    await page.getByLabel('Найти блок, элемент, файл или шаблон').fill('котик-м2');
+    await expect(page.locator('[data-add-type]')).toHaveCount(0);
+    const elements = page.getByTestId('elements-panel');
+    await expect(elements).toContainText('Котик-м2');
+    await expect(elements).not.toContainText('Пёсик-м2');
+    const results = page.getByTestId('add-search-results');
+    await expect(results.getByRole('region', { name: 'Найдено в библиотеке' })).toContainText(/такого нет/);
+    await results.getByTestId(`search-template-${template.id}`).click();
+    await expect(results.locator('[data-testid^="search-template-screen-"]').first()).toBeVisible();
+    mkdirSync('e2e/__screenshots__', { recursive: true });
+    await page.getByTestId('add-panel').screenshot({ path: `e2e/__screenshots__/add-search-${test.info().project.name}.png` });
+    const screens = (await serverDraft(page, id)).doc.screens.length;
+    await results.locator('[data-testid^="search-template-screen-"]').first().click();
+    await expect.poll(async () => (await serverDraft(page, id)).doc.screens.length).toBe(screens + 1);
+
+    // «Ё» и «е» — одно и то же; слово, которого нет нигде, — во всех разделах «такого нет».
+    await page.getByLabel('Найти блок, элемент, файл или шаблон').fill('песик-м2');
+    await expect(elements).toContainText('Пёсик-м2');
+    await page.getByLabel('Найти блок, элемент, файл или шаблон').fill('такого-нигде-нет');
+    await expect(elements).toContainText('Среди моих элементов такого нет.');
+    await expect(results).toContainText('Среди моих шаблонов такого нет.');
+    await expect(results).toContainText('В медиатеке такого нет.');
   });
 
   test('B-21 · выбранный контейнер принимает новый блок внутрь', async ({ page }) => {
