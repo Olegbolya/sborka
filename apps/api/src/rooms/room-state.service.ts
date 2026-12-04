@@ -135,10 +135,11 @@ export class RoomStateService {
     const me = await this.rooms.memberByCookie(room, cookie);
     if (!me) throw fail(403, 'NOT_A_MEMBER', 'Вы не участник этой игры.');
     const since = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number(sinceRaw) || 0)));
+    // PL-29 · every poll keeps the member «в сети», also one answered from the cache.
+    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now }).where(eq(schema.roomMembers.id, me.id));
     const key = `${room.id}:${me.id}:${since}`;
     const hit = this.cache.get(key);
     if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return hit.answer;
-    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now }).where(eq(schema.roomMembers.id, me.id));
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
     // An excluded member keeps only the knowledge of it: no values, no journal.
@@ -184,11 +185,13 @@ export class RoomStateService {
     }
     const note = typeof body.note === 'string' && body.note.trim() !== '' ? body.note.trim().slice(0, 200) : null;
     const row = await this.db.transaction(async (tx) => {
-      const [locked] = await tx.select({ state: schema.rooms.state, seq: schema.rooms.seq }).from(schema.rooms).where(eq(schema.rooms.id, room.id)).for('update');
-      const state = asState(locked?.state);
+      const [locked] = await tx.select({ state: schema.rooms.state, seq: schema.rooms.seq, status: schema.rooms.status }).from(schema.rooms).where(eq(schema.rooms.id, room.id)).for('update');
+      // The game may have ended between the first look and the lock: the status is read again under it.
+      if (locked?.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — изменить уже ничего нельзя.');
+      const state = asState(locked.state);
       const before = (target ? state.members[target]?.[def.id] : state.shared[def.id]) ?? (def.initial);
       const next: RoomState = target ? { shared: state.shared, members: { ...state.members, [target]: { ...(state.members[target] ?? {}), [def.id]: value } } } : { shared: { ...state.shared, [def.id]: value }, members: state.members };
-      const seq = (locked?.seq ?? 0) + 1;
+      const seq = locked.seq + 1;
       await tx.update(schema.rooms).set({ state: next, seq }).where(eq(schema.rooms.id, room.id));
       const [inserted] = await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'VARIABLE', actorKind: 'ORGANIZER', variableId: def.id, memberId: target, before, after: value, note, noteHidden: false, createdAt: now }).returning();
       return inserted!;
