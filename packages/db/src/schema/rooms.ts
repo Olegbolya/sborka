@@ -56,7 +56,14 @@ export const roomMembers = pgTable(
       .notNull()
       .references(() => rooms.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    /** PL-30 · the photo of the member (uploaded through the media of the organizer, checked by the worker) or of a service member. */
     avatarMediaId: text('avatar_media_id'),
+    /** Where `avatarMediaId` is: 'media' — a file of the organizer, 'library' — an item of the platform library (a service member). */
+    avatarSource: text('avatar_source'),
+    /** PL-31 · the id of the service member in the document of the project; null for a member who plays. */
+    serviceRef: text('service_ref'),
+    /** PL-31 · «создан …» of a service member as the creator wrote it; null — the moment the room began. */
+    createdNote: text('created_note'),
     /** sha256 of the key of the browser; null for a service member (PL-31), whom nobody plays. */
     keyHash: text('key_hash'),
     role: text('role'),
@@ -78,7 +85,8 @@ export const roomMembers = pgTable(
 /**
  * VR-06 · the journal of a room: every change of a room variable — who (a member by a rule, the organizer, a service member and whose
  * key), when, «было → стало», «за что» and whether it is hidden from the members. Numbered by `seq` within the room.
- * `kind`: 'VARIABLE' (other kinds — entries, votes, messages — come with P13.3…P13.7).
+ * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
+ * the own photo (PL-30). Other kinds — entries, votes, messages — come with P13.4…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(

@@ -1,6 +1,7 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, errorText, isApiError } from '../../lib/api-browser';
+import { type RoomRenderState } from '@blokum/renderer';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
 import { type RoomStateAnswer } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
@@ -16,14 +17,20 @@ interface RoomView {
   members: number;
   full: boolean;
   me: { id: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED' } | null;
-  list: Array<{ id: string; name: string; status: string; presence: Presence; isService: boolean }>;
+  startedAt: string;
+  list: Array<{ id: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED'; presence: Presence; isService: boolean; joinedAt: string; avatarUrl: string | null; created: string | null }>;
 }
 
 /** PL-28 · a member asks every 3 s while the tab is seen, every 15 s while it is hidden; the same question keeps it «в сети» (PL-29). */
 const POLL_VISIBLE_MS = 3000;
 const POLL_HIDDEN_MS = 15000;
+/** B-26 · while the game is on the page, the list of members (cards, «в сети») is asked every 5 s — new members appear as they join. */
+const POLL_PLAYING_MS = 5000;
+/** PL-30 · the photo of a member: at most 10 МБ (the server says the same). */
+const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const NAME_MAX = 30;
 const PRESENCE: Record<Presence, string> = { online: 'в сети', offline: 'не в сети', gone: 'вышел из игры' };
+const presenceText = (m: RoomView['list'][number]): string => (m.isService ? 'служебный участник' : m.status === 'EXCLUDED' ? 'исключён из игры' : PRESENCE[m.presence]);
 
 function plural(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;
@@ -53,15 +60,19 @@ function Members({ view }: { view: RoomView }) {
   return (
     <ul className="rm-list" data-testid="room-list">
       {view.list.map((m) => (
-        <li key={m.id} className={m.id === view.me?.id ? 'rm-me' : undefined}>
-          <span className="rm-avatar" aria-hidden>
-            {initials(m.name)}
-          </span>
+        <li key={m.id} className={[m.id === view.me?.id ? 'rm-me' : '', m.isService ? 'rm-service' : ''].filter(Boolean).join(' ') || undefined}>
+          {m.avatarUrl ? (
+            <img className="rm-avatar" src={m.avatarUrl} alt="" />
+          ) : (
+            <span className="rm-avatar" aria-hidden>
+              {initials(m.name)}
+            </span>
+          )}
           <span className="rm-name">
             {m.name}
             {m.id === view.me?.id ? ' (вы)' : ''}
           </span>
-          <span className={`rm-presence rm-${m.presence}`}>{PRESENCE[m.presence]}</span>
+          <span className={`rm-presence rm-${m.isService ? 'service' : m.presence}`}>{presenceText(m)}</span>
         </li>
       ))}
     </ul>
@@ -72,7 +83,7 @@ function Members({ view }: { view: RoomView }) {
  * PL-28 · the game itself for a member in it: the project of the room (the version the game began with) in the player, whose rules
  * change the variables of the room on the server and whose texts show their values.
  */
-function RoomGame({ code, onStatus }: { code: string; onStatus: (answer: RoomStateAnswer) => void }) {
+function RoomGame({ code, onStatus, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; cards: RoomRenderState }) {
   const [view, setView] = useState<PlayOpen | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
@@ -103,7 +114,7 @@ function RoomGame({ code, onStatus }: { code: string; onStatus: (answer: RoomSta
   return (
     <div className="rm-game" data-testid="room-game">
       {fonts && <style dangerouslySetInnerHTML={{ __html: fonts }} />}
-      <Player view={view} proof={{}} source={null} onBlocked={setBlocked} room={{ code, onStatus }} />
+      <Player view={view} proof={{}} source={null} onBlocked={setBlocked} room={{ code, onStatus, cards }} />
     </div>
   );
 }
@@ -117,7 +128,7 @@ export function RoomScreen({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  /** While the game is on the page, the room's own state (PL-28) is asked every 3 s; the list of members then waits 15 s. */
+  /** While the game is on the page, the room's own state (PL-28) is asked every 3 s; the list of members — every 5 s (B-26). */
   const playing = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -132,7 +143,7 @@ export function RoomScreen({ code }: { code: string }) {
     let stopped = false;
     const tick = async () => {
       await refresh();
-      if (!stopped) timer.current = window.setTimeout(() => void tick(), document.visibilityState === 'visible' && !playing.current ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+      if (!stopped) timer.current = window.setTimeout(() => void tick(), document.visibilityState !== 'visible' ? POLL_HIDDEN_MS : playing.current ? POLL_PLAYING_MS : POLL_VISIBLE_MS);
     };
     void tick();
     // A tab that comes back into view asks at once instead of waiting out the slow pace of a hidden tab.
@@ -179,6 +190,33 @@ export function RoomScreen({ code }: { code: string }) {
     }
   };
 
+  // B-26 · PL-30 · the members of the room as the block «Участники» shows them, with what its cards do.
+  const cards = useMemo<RoomRenderState | null>(() => {
+    if (!view) return null;
+    return {
+      members: view.list,
+      meId: view.me?.id ?? null,
+      startedAt: view.startedAt,
+      openCard: (memberId) => {
+        // The look is only told to the room (TR-17); a lost one changes nothing for the member.
+        api(`/rooms/${encodeURIComponent(code)}/profile-view`, { method: 'POST', body: { memberId } }).catch(() => undefined);
+      },
+      changeAvatar: async (file) => {
+        if (file && file.size > PHOTO_MAX_BYTES) return 'Фото больше 10 МБ — выберите поменьше.';
+        try {
+          if (file) {
+            const form = new FormData();
+            form.append('file', file, file.name);
+            setView(await upload<RoomView>(`/rooms/${encodeURIComponent(code)}/avatar`, form));
+          } else setView(await api<RoomView>(`/rooms/${encodeURIComponent(code)}/avatar`, { method: 'DELETE' }));
+          return null;
+        } catch (e) {
+          return errorText(e);
+        }
+      },
+    };
+  }, [view, code]);
+
   const leave = async () => {
     setBusy(true);
     setError(null);
@@ -210,7 +248,7 @@ export function RoomScreen({ code }: { code: string }) {
   const me = view.me;
   const finished = view.status === 'FINISHED';
   playing.current = me?.status === 'IN_GAME' && !finished;
-  if (playing.current && me) {
+  if (playing.current && me && cards) {
     return (
       <div className="rm-playing" data-testid="room-page">
         <header className="rm-bar">
@@ -231,6 +269,7 @@ export function RoomScreen({ code }: { code: string }) {
         )}
         <RoomGame
           code={code}
+          cards={cards}
           onStatus={(answer) => {
             // The game ended or the member was excluded: the page shows it at once instead of the game.
             if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();

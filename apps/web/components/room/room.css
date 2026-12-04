@@ -135,6 +135,17 @@
   font-weight: 600;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
+img.rm-avatar {
+  object-fit: cover;
+}
+/* PL-31 · a service member: grey, nobody plays it. */
+.rm-service .rm-avatar {
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  filter: grayscale(1);
+}
+.rm-service .rm-name {
+  color: var(--muted);
+}
 .rm-name {
   flex: 1;
   min-width: 0;

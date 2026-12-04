@@ -110,7 +110,7 @@ export class RoomStateService {
       const [recent] = await tx
         .select({ n: count() })
         .from(schema.roomEvents)
-        .where(and(eq(schema.roomEvents.roomId, room.id), eq(schema.roomEvents.actorMemberId, me.id), gte(schema.roomEvents.createdAt, new Date(now.getTime() - ACT_WINDOW_MS))));
+        .where(and(eq(schema.roomEvents.roomId, room.id), eq(schema.roomEvents.kind, 'VARIABLE'), eq(schema.roomEvents.actorMemberId, me.id), gte(schema.roomEvents.createdAt, new Date(now.getTime() - ACT_WINDOW_MS))));
       if ((recent?.n ?? 0) >= ACTS_PER_WINDOW) throw fail(429, 'TOO_MANY_REQUESTS', 'Слишком часто — подождите несколько секунд.');
       const applied = applyRoomAction(doc, asState(locked.state), ref, me.id, serverRng());
       if (!applied.ok) throw fail(400, 'ROOM_ACTION_REFUSED', applied.error);

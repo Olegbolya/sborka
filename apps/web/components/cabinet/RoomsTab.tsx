@@ -239,7 +239,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
             <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--border, #eee)', fontSize: 14 }}>
               <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: DOT[m.presence], border: m.presence === 'gone' ? '1px solid var(--muted)' : 'none', flex: 'none' }} />
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
-              <span style={{ color: 'var(--muted)', fontSize: 13 }}>{m.status === 'EXCLUDED' ? 'исключён' : PRESENCE[m.presence]}</span>
+              <span style={{ color: 'var(--muted)', fontSize: 13 }}>{m.isService ? 'служебный участник' : m.status === 'EXCLUDED' ? 'исключён' : PRESENCE[m.presence]}</span>
             </li>
           ))}
         </ul>

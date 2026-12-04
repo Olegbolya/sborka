@@ -19,7 +19,7 @@ function LiveSection({ section, index, total }: { section: GallerySection; index
 }
 
 /**
- * Service page of P1.8: every block type B-01…B-23 alive in the player and in all states of S-15. The grid
+ * Service page of P1.8: every block type B-01…B-26 alive in the player and in all states of S-15. The grid
  * of states is a picture (inert): its copies of the blocks are not focusable and not announced.
  */
 export function DevRenderGallery({ theme, sections }: { theme: 'light' | 'dark'; sections: GallerySection[] }) {

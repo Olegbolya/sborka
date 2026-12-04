@@ -1,8 +1,10 @@
 'use client';
-import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type RoomSettings, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type RoomSettings, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
+import { addServiceMember, patchServiceMember, removeServiceMember } from '../../lib/editor/room';
+import { MediaField } from './MediaPicker';
 import { locateIssue } from '../../lib/editor/issue-location';
 import { ConditionEditor } from './ConditionEditor';
 import { NumberInput, SelectInput, TextInput, Toggle } from './controls';
@@ -329,8 +331,43 @@ function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
             ]}
             onChange={(v) => set({ journal: v }, 'Журнал игры')}
           />
+          <ServiceMembersBlock members={room.serviceMembers ?? []} />
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * PL-31 · «Служебные участники»: characters every room of the project has from its start — in the list and the counter, grey cards;
+ * nobody plays them, nobody excludes or removes them from a game. Rules, the organizer and the holders of their key act for them.
+ */
+function ServiceMembersBlock({ members }: { members: NonNullable<RoomSettings['serviceMembers']> }) {
+  const apply = useEditor((s) => s.apply);
+  return (
+    <div className="ed-subsection" data-testid="service-members">
+      <h3>Служебные участники</h3>
+      <p className="ed-hint">Персонажи игры: они видны в списке участников серой карточкой и в счётчике, но ими никто не играет. Исключить или удалить их из игры участники не могут.</p>
+      {members.map((m, i) => (
+        <div className="ed-card" key={m.id} data-testid={`service-member-${i}`}>
+          <TextInput control={`service-${i}.name`} label={`Служебный участник ${i + 1}: имя`} value={m.name} max={30} onChange={(v) => v.trim() && apply(patchServiceMember(m.id, { name: v }), { label: 'Имя служебного участника' })} />
+          <MediaField control={`service-${i}.avatar`} label={`Служебный участник ${i + 1}: фото`} value={m.avatar} kinds={['IMAGE']} onChange={(ref) => apply(patchServiceMember(m.id, { avatar: ref }), { label: 'Фото служебного участника' })} />
+          {m.avatar ? (
+            <button type="button" className="ed-btn small" onClick={() => apply(patchServiceMember(m.id, { avatar: null }), { label: 'Без фото' })}>
+              Без фото
+            </button>
+          ) : (
+            <p className="ed-hint">Без фото — серая карточка с первой буквой имени.</p>
+          )}
+          <TextInput control={`service-${i}.created`} label={`Служебный участник ${i + 1}: подпись «создан …»`} value={m.created ?? ''} max={60} placeholder="Пусто — время начала игры" onChange={(v) => apply(patchServiceMember(m.id, { created: v }), { label: 'Подпись «создан …»' })} />
+          <button type="button" className="ed-btn small" onClick={() => apply(removeServiceMember(m.id), { label: 'Удалить служебного участника' })}>
+            Удалить «{m.name}»
+          </button>
+        </div>
+      ))}
+      <button type="button" className="ed-btn small" disabled={members.length >= SERVICE_MEMBERS_MAX} onClick={() => apply(addServiceMember(), { label: 'Добавить служебного участника' })}>
+        Добавить служебного участника
+      </button>
     </div>
   );
 }

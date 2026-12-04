@@ -150,8 +150,9 @@ describe('схема покрывает каждое требование P1.1',
     ['B-21', 'container'],
     ['B-22', 'zone'],
     ['B-23', 'value'],
+    ['B-26', 'participants'],
   ] as const;
-  it('B-01…B-23: каждому типу блока соответствует своё требование', () => {
+  it('B-01…B-23, B-26: каждому типу блока соответствует своё требование', () => {
     expect(Object.fromEntries(BLOCKS.map(([id, type]) => [type, id]))).toEqual(BLOCK_TYPE_IDS);
   });
 

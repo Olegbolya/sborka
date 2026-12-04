@@ -5,7 +5,7 @@ const SHOTS = 'e2e/__screenshots__';
 
 test.describe('S-00: сетка «все блоки × ключевые свойства»', () => {
   for (const theme of ['light', 'dark'] as const) {
-    test(`S-00: 22 типа блоков × 6 свойств рисуются без ошибок (${theme === 'light' ? 'светлая' : 'тёмная'} тема)`, async ({ page }, info) => {
+    test(`S-00: 23 типа блоков × 6 свойств рисуются без ошибок (${theme === 'light' ? 'светлая' : 'тёмная'} тема)`, async ({ page }, info) => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('console', (m) => {
@@ -15,15 +15,15 @@ test.describe('S-00: сетка «все блоки × ключевые свой
         if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`);
       });
       expect((await page.goto(`/dev/matrix?theme=${theme}`))?.status()).toBe(200);
-      await expect(page.locator('.bk-block[data-block-id^="m-"]')).toHaveCount(22 * 6);
+      await expect(page.locator('.bk-block[data-block-id^="m-"]')).toHaveCount(23 * 6);
       // Every type got the star contour, the dashed stroke, the 3D tilt and the faded mask.
       const stars = await page.locator('.bk-block[data-block-id$="-forma"]').evaluateAll((els) => els.filter((el) => getComputedStyle(el.querySelector(':scope > .bk-surface')!).clipPath.startsWith('url(')).length);
-      expect(stars).toBe(22);
-      await expect(page.locator('.bk-block[data-block-id$="-obvodka"] > .bk-stroke')).toHaveCount(22);
+      expect(stars).toBe(23);
+      await expect(page.locator('.bk-block[data-block-id$="-obvodka"] > .bk-stroke')).toHaveCount(23);
       const tilted = await page.locator('.bk-block[data-block-id$="-tri-d"]').evaluateAll((els) => els.filter((el) => getComputedStyle(el).transform !== 'none').length);
-      expect(tilted).toBe(22);
+      expect(tilted).toBe(23);
       const masked = await page.locator('.bk-block[data-block-id$="-maska"]').evaluateAll((els) => els.filter((el) => getComputedStyle(el).maskImage.includes('linear-gradient')).length);
-      expect(masked).toBe(22);
+      expect(masked).toBe(23);
       await page.waitForTimeout(500);
       expect(errors).toEqual([]);
       mkdirSync(SHOTS, { recursive: true });

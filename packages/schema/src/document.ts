@@ -56,12 +56,31 @@ export const ROOM_JOURNAL_READERS = ['organizer', 'keys', 'all'] as const;
 /** The most members a room may ever be asked for; the tariff (`Entitlements`) usually allows fewer. */
 export const ROOM_MEMBERS_MAX = 500;
 
+/** PL-31 · the most service members one project may have. */
+export const SERVICE_MEMBERS_MAX = 20;
+
+/**
+ * PL-31 · a service member: a character of the game the creator adds — nobody plays it, it is in the list and the counter of every room
+ * started from the project; rules (AC-23), the organizer and the holders of its key (D-24) act for it. `created` is the caption
+ * «создан …» of its card; absent — the moment the room began.
+ */
+export const ServiceMember = z.strictObject({
+  id: Id,
+  name: z.string().trim().min(1).max(30),
+  /** Its picture from the media library; null — «без фото», a grey card. */
+  avatar: MediaRef.nullable().default(null),
+  created: z.string().trim().min(1).max(60).optional(),
+});
+export type ServiceMember = z.infer<typeof ServiceMember>;
+
 /** PL-27 · the settings of «Совместная игра»: switched on, the members a room takes at most (within the tariff), who reads the journal. */
 export const RoomSettings = z.strictObject({
   enabled: z.boolean().default(false),
   /** Absent — as many as the tariff allows. */
   maxMembers: int(2, ROOM_MEMBERS_MAX).optional(),
   journal: z.enum(ROOM_JOURNAL_READERS).default('organizer'),
+  /** PL-31 · the characters every room of the project has from its start. */
+  serviceMembers: z.array(ServiceMember).max(SERVICE_MEMBERS_MAX).optional(),
 });
 export type RoomSettings = z.infer<typeof RoomSettings>;
 

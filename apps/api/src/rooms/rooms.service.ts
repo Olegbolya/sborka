@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { type ProjectDocument, compileTerms, createId, findTerms } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
@@ -38,6 +38,10 @@ export interface RoomMemberView {
   presence: Presence;
   isService: boolean;
   joinedAt: string;
+  /** PL-30 · the checked photo; null — the initials (a member) or «без фото» (a service member). */
+  avatarUrl: string | null;
+  /** PL-31 · «создан …» of a service member as the creator wrote it; null — the moment the room began. */
+  created: string | null;
 }
 
 export interface RoomSummary {
@@ -60,6 +64,8 @@ export interface RoomPublicView {
   members: number;
   full: boolean;
   me: { id: string; name: string; status: MemberStatus } | null;
+  /** When the game began: «создан …» of a service member without its own caption (PL-31). */
+  startedAt: string;
   list: RoomMemberView[];
 }
 
@@ -128,8 +134,29 @@ export class RoomsService {
     if (!(await this.play.consentText(projectId, { room: true }))) throw fail(409, 'CONSENT_UNAVAILABLE', 'Текст согласия участника сейчас недоступен. Попробуйте позже.');
     const limit = await this.entitlements.roomMembersLimit(project.ownerId, projectId, now);
     const maxMembers = Math.min(room.maxMembers ?? limit, limit);
-    const [created] = await this.db.insert(schema.rooms).values({ id: createId(), code: this.newCode(), projectId, versionId: p.versionId, organizerId: userId, maxMembers, startedAt: now }).returning();
-    return this.summaryOf(created!, [], now);
+    const roomId = createId();
+    // PL-31 · the characters of the project are in the room from its start: in the list and the counter, nobody plays them.
+    // The list keeps the creator's order (members are listed by the moment they came in): a millisecond apart, before the room began.
+    const characters = room.serviceMembers ?? [];
+    const service = characters.map((m, i) => ({
+      id: createId(),
+      roomId,
+      name: m.name,
+      isService: true,
+      keyHash: null,
+      avatarMediaId: m.avatar?.id ?? null,
+      avatarSource: m.avatar?.source ?? null,
+      serviceRef: m.id,
+      createdNote: m.created ?? null,
+      joinedAt: new Date(now.getTime() - (characters.length - i)),
+      lastSeenAt: now,
+    }));
+    const created = await this.db.transaction(async (tx) => {
+      const [row] = await tx.insert(schema.rooms).values({ id: roomId, code: this.newCode(), projectId, versionId: p.versionId, organizerId: userId, maxMembers, startedAt: now }).returning();
+      const members = service.length ? await tx.insert(schema.roomMembers).values(service).returning() : [];
+      return { row: row!, members };
+    });
+    return this.summaryOf(created.row, created.members, now);
   }
 
   /** The rooms of a project, newest first, with their live counters. */
@@ -145,7 +172,8 @@ export class RoomsService {
   async detail(userId: string, projectId: string, code: string, now = new Date()): Promise<RoomSummary & { list: RoomMemberView[] }> {
     const room = await this.roomOfOwner(userId, projectId, code);
     const members = await this.membersOf(room.id);
-    return { ...this.summaryOf(room, members, now), list: members.map((m) => this.memberView(m, now)) };
+    const ready = await this.readyAvatars(room, members);
+    return { ...this.summaryOf(room, members, now), list: members.map((m) => this.memberView(m, now, ready.has(m.id) ? `/api/v1/projects/${projectId}/rooms/${room.code}/members/${m.id}/avatar?v=${m.avatarMediaId}` : null)) };
   }
 
   /** PL-27 · «Завершить игру»: no one joins any more, the room and its results are kept and read. */
@@ -304,6 +332,7 @@ export class RoomsService {
     const places = members.filter((m) => !m.isService).length;
     // Only a member sees who else is here; an excluded one sees only that.
     const sees = me !== null && me.status !== 'EXCLUDED';
+    const ready = sees ? await this.readyAvatars(room, members) : new Set<string>();
     return {
       code: room.code,
       title: project?.title ?? '',
@@ -312,7 +341,9 @@ export class RoomsService {
       members: summary.members,
       full: places >= room.maxMembers,
       me: me ? { id: me.id, name: me.name, status: me.status as MemberStatus } : null,
-      list: sees ? members.filter((m) => m.status !== 'EXCLUDED').map((m) => this.memberView(m, now)) : [],
+      startedAt: room.startedAt.toISOString(),
+      // B-26 · the excluded stay in the list: the block «Участники» shows them under its filter «исключённые».
+      list: sees ? members.map((m) => this.memberView(m, now, ready.has(m.id) ? `/api/v1/rooms/${room.code}/members/${m.id}/avatar?v=${m.avatarMediaId}` : null)) : [],
     };
   }
 
@@ -329,8 +360,34 @@ export class RoomsService {
     };
   }
 
-  private memberView(m: MemberRow, now: Date): RoomMemberView {
-    return { id: m.id, name: m.name, status: m.status as MemberStatus, presence: presenceOf(m, now), isService: m.isService, joinedAt: m.joinedAt.toISOString() };
+  private memberView(m: MemberRow, now: Date, avatarUrl: string | null): RoomMemberView {
+    return { id: m.id, name: m.name, status: m.status as MemberStatus, presence: presenceOf(m, now), isService: m.isService, joinedAt: m.joinedAt.toISOString(), avatarUrl, created: m.isService ? m.createdNote : null };
+  }
+
+  /**
+   * PL-30, TS-20…TS-24 · the members whose photo may be shown: the file is processed (antivirus, EXIF removed, the check of the picture)
+   * and not deleted; a photo of a service member from the library — while its item is active.
+   */
+  async readyAvatars(room: RoomRow, members: MemberRow[]): Promise<Set<string>> {
+    const own = members.filter((m) => m.avatarMediaId && m.avatarSource === 'media').map((m) => m.avatarMediaId!);
+    const lib = members.filter((m) => m.avatarMediaId && m.avatarSource === 'library').map((m) => m.avatarMediaId!);
+    const ok = new Set<string>();
+    if (own.length) {
+      const rows = await this.db
+        .select({ id: schema.media.id })
+        .from(schema.media)
+        .where(and(inArray(schema.media.id, own), eq(schema.media.ownerId, room.organizerId), eq(schema.media.status, 'READY'), isNull(schema.media.deletedAt)));
+      for (const r of rows) ok.add(r.id);
+    }
+    if (lib.length) {
+      const rows = await this.db
+        .select({ id: schema.libraryItems.id })
+        .from(schema.libraryItems)
+        .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
+        .where(and(inArray(schema.libraryItems.id, lib), eq(schema.libraryItems.active, true), eq(schema.media.status, 'READY'), isNull(schema.media.deletedAt)));
+      for (const r of rows) ok.add(r.id);
+    }
+    return new Set(members.filter((m) => m.avatarMediaId && ok.has(m.avatarMediaId)).map((m) => m.id));
   }
 
   private async publishedDoc(versionId: string | null): Promise<ProjectDocument | null> {

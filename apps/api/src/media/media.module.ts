@@ -15,7 +15,8 @@ export class MediaModule {
       module: MediaModule,
       // ADR-133: the queue of processing is global — the import of the library (admin) hands its files to the same worker.
       global: true,
-      exports: [MEDIA_QUEUE],
+      // B-26 · PL-30: the photos of the members of a room go through the same upload (RoomMembersService).
+      exports: [MEDIA_QUEUE, MediaService],
       controllers: [MediaController],
       providers: [
         MediaService,

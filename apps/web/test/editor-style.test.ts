@@ -108,6 +108,6 @@ describe('E-15 · правка стиля: «своё» и тема (TH-06)', ()
 
   it('S-00 · группы стиля — ровно ключи схемы BlockStyle', () => {
     expect(STYLE_GROUPS).toEqual(Object.keys(BlockStyle.shape));
-    expect(BLOCK_TYPES).toHaveLength(22);
+    expect(BLOCK_TYPES).toHaveLength(23);
   });
 });

@@ -172,6 +172,29 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+/* PL-31 · the characters of «Совместная игра» in the logic dialog: one card each. */
+.ed-subsection {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ed-subsection h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ed-card > .ed-btn {
+  align-self: flex-start;
+}
 .ed-list {
   list-style: none;
   margin: 0;

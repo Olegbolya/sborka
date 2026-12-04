@@ -1,12 +1,25 @@
-import { Controller, Get, HttpCode, Inject, Ip, Param, Post, Query, Body, Req, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Ip, Param, Post, Query, Body, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
 import { CurrentUser, Public } from '../auth/decorators.js';
 import type { RequestUser } from '../auth/session.service.js';
 import { type ApiConfig } from '../config.js';
 import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
+import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
+
+/** PL-30 · a photo of a card: private (members of the room only), changes its address when it changes. */
+async function sendPhoto(res: Response, file: { path: string; mime: string }): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    res.sendFile(file.path, { headers: { 'Content-Type': file.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' }, dotfiles: 'allow' }, (err?: Error & { code?: string }) => {
+      if (!err || res.headersSent || err.code === 'ECONNABORTED') return resolve();
+      reject(err);
+    });
+  });
+}
 
 function cookieOf(req: Request, name: string): string | undefined {
   for (const part of req.headers.cookie?.split(';') ?? []) {
@@ -29,6 +42,7 @@ export class RoomsController {
   constructor(
     private readonly rooms: RoomsService,
     private readonly roomState: RoomStateService,
+    private readonly roomMembers: RoomMembersService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -81,6 +95,34 @@ export class RoomsController {
     return this.roomState.playOf(code, cookieOf(req, roomCookieName(code)));
   }
 
+  /** PL-30 · a member opened another member's card: the event «просмотр профиля». */
+  @Post(':code/profile-view')
+  @HttpCode(200)
+  profileView(@Param('code') code: string, @Body() body: { memberId?: unknown }, @Req() req: Request) {
+    return this.roomMembers.profileView(code, cookieOf(req, roomCookieName(code)), body ?? {});
+  }
+
+  /** PL-30 · the member's own photo: the usual upload of media with its checks. */
+  @Post(':code/avatar')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: AVATAR_MAX_BYTES } }))
+  setAvatar(@Param('code') code: string, @UploadedFile() file: Express.Multer.File | undefined, @Req() req: Request) {
+    if (!file?.buffer?.length) throw new BadRequestException({ error: { code: 'FILE_MISSING', message: 'Выберите фото.' } });
+    return this.roomMembers.setAvatar(code, cookieOf(req, roomCookieName(code)), file.buffer);
+  }
+
+  /** PL-30 · «Убрать фото»: the card shows the initials again. */
+  @Delete(':code/avatar')
+  removeAvatar(@Param('code') code: string, @Req() req: Request) {
+    return this.roomMembers.setAvatar(code, cookieOf(req, roomCookieName(code)), null);
+  }
+
+  /** PL-30 · the photo on a card, for the members of this room. */
+  @Get(':code/members/:memberId/avatar')
+  async avatar(@Param('code') code: string, @Param('memberId') memberId: string, @Req() req: Request, @Res() res: Response): Promise<void> {
+    await sendPhoto(res, await this.roomMembers.avatarForMember(code, cookieOf(req, roomCookieName(code)), memberId));
+  }
+
   private secure(): boolean {
     return this.config.webUrl.startsWith('https://') || process.env.NODE_ENV === 'production';
   }
@@ -92,7 +134,14 @@ export class ProjectRoomsController {
   constructor(
     private readonly rooms: RoomsService,
     private readonly roomState: RoomStateService,
+    private readonly roomMembers: RoomMembersService,
   ) {}
+
+  /** PL-30 · the photo on a card of a member, in the cabinet of the organizer. */
+  @Get(':code/members/:memberId/avatar')
+  async avatar(@Param('projectId') projectId: string, @Param('code') code: string, @Param('memberId') memberId: string, @CurrentUser() user: RequestUser, @Res() res: Response): Promise<void> {
+    await sendPhoto(res, await this.roomMembers.avatarForOrganizer(user.id, projectId, code, memberId));
+  }
 
   /** VR-06 · the journal of the game: every change, «было → стало», who and «за что», hidden ones included. */
   @Get(':code/journal')

@@ -47,7 +47,7 @@ const BY_ID = new Set([
   'GET /projects/:projectId/rooms', 'POST /projects/:projectId/rooms', 'GET /projects/:projectId/rooms/:code', 'POST /projects/:projectId/rooms/:code/finish',
   'GET /projects/:projectId/rooms/:code/qr.png', 'GET /projects/:projectId/rooms/:code/qr.svg', 'GET /projects/:projectId/rooms/:code/qr.pdf',
   // VR-06 · журнал и ручное изменение переменной комнаты — только владелец (apps/api/test/room-state.test.ts).
-  'GET /projects/:projectId/rooms/:code/journal', 'POST /projects/:projectId/rooms/:code/vars',
+  'GET /projects/:projectId/rooms/:code/journal', 'POST /projects/:projectId/rooms/:code/vars', 'GET /projects/:projectId/rooms/:code/members/:memberId/avatar',
   // ADR-156 · подтверждение запроса о ПД: только аккаунт, которого спросили (чужой — 404, apps/api/test/legal-requests.test.ts).
   'POST /auth/account/data-requests/:id/confirm',
   // D-07 · вебхук сборки: только владелец (чужой — 404, apps/api/test/webhooks.test.ts).

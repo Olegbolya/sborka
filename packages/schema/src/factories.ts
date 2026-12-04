@@ -19,6 +19,7 @@ const SIZES: Partial<Record<BlockType, [number, number]>> = {
   progress: [326, 12],
   zone: [200, 200],
   value: [120, 48],
+  participants: [350, 320],
   contacts: [326, 220],
   consent: [326, 48],
 };
@@ -36,6 +37,7 @@ const LABELS: Record<BlockType, string> = {
   container: 'Контейнер',
   zone: 'Зона',
   value: 'Значение',
+  participants: 'Участники',
   singleChoice: 'Вопрос с одним ответом',
   multiChoice: 'Вопрос с несколькими ответами',
   textInput: 'Текстовый ответ',

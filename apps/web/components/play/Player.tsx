@@ -1,5 +1,5 @@
 'use client';
-import { Artboard, PlayerStage } from '@blokum/renderer';
+import { Artboard, PlayerStage, type RoomRenderState } from '@blokum/renderer';
 import { walkBlocks } from '@blokum/schema';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, isApiError } from '../../lib/api-browser';
@@ -40,6 +40,8 @@ interface Boot {
 export interface PlayerRoom {
   code: string;
   onStatus?: (answer: RoomStateAnswer) => void;
+  /** B-26 · the members of the room for the block «Участники» and what its cards may do. */
+  cards?: RoomRenderState;
 }
 
 type Places = Record<string, { taken: boolean; left: number | null }>;
@@ -284,7 +286,7 @@ export function Player({ view, proof, source, onBlocked, room }: { view: PlayOpe
   };
 
   return (
-    <Artboard mode="player" {...(passage.screen ? { coverHeight: passage.screen.height } : {})} tokens={boot.view.document.theme.tokens} media={media} runText={boot.session.textValue} consentUrl={`/legal/consent/${view.projectId}`} linkHref={view.directLinks ? directHref : outHref}>
+    <Artboard mode="player" {...(passage.screen ? { coverHeight: passage.screen.height } : {})} tokens={boot.view.document.theme.tokens} media={media} runText={boot.session.textValue} consentUrl={`/legal/consent/${view.projectId}`} linkHref={view.directLinks ? directHref : outHref} {...(room?.cards ? { room: room.cards } : {})}>
       {boot.view.ad && <AdBanner ad={boot.view.ad} />}
       {passage.screen ? (
         <PlayerStage screenKey={passage.screenKey} transition={passage.transition} screen={passage.screen} store={boot.session.store} {...(passage.progress ? { progress: passage.progress } : {})} entryOverlay={passage.entryOverlay} places={places} />
