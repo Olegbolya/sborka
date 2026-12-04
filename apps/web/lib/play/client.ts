@@ -93,11 +93,11 @@ export function waitOrOnline(ms: number): Promise<void> {
  * not a refusal: the start is tried again until it works (review P11.7-3, К-2 — a dropped first request used to leave the passage
  * without a session, and every answer of the participant was lost).
  */
-export async function startSession(projectId: string, body: { source?: string | null; proof: Proof }, opts: StartOptions = {}): Promise<{ ok: true; session: Started } | { ok: false; code: string; message: string }> {
+export async function startSession(projectId: string, body: { source?: string | null; proof: Proof; room?: string }, opts: StartOptions = {}): Promise<{ ok: true; session: Started } | { ok: false; code: string; message: string }> {
   const wait = opts.wait ?? waitOrOnline;
   const call = opts.call ?? (<T>(path: string, init: { method: 'POST'; body: unknown }) => api<T>(path, init));
   const token = deviceToken();
-  const payload: Record<string, unknown> = { ...(token ? { deviceToken: token } : {}), ...(body.source ? { source: body.source } : {}), ...(body.proof.unlock ? { unlock: body.proof.unlock } : {}), ...(body.proof.age18 ? { age18: true } : {}) };
+  const payload: Record<string, unknown> = { ...(token ? { deviceToken: token } : {}), ...(body.source ? { source: body.source } : {}), ...(body.proof.unlock ? { unlock: body.proof.unlock } : {}), ...(body.proof.age18 ? { age18: true } : {}), ...(body.room ? { room: body.room } : {}) };
   for (let attempt = 0; ; attempt++) {
     try {
       const session = await call<Started>(`/play/${encodeURIComponent(projectId)}/sessions`, { method: 'POST', body: payload });

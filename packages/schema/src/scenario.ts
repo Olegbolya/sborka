@@ -163,6 +163,9 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     value: Scalar.optional(),
     min: z.number().optional(),
     max: z.number().optional(),
+    /** VR-06 · «за что»: the caption of the change in the journal of a room; `noteHidden` shows it to the members as «скрыто». */
+    note: z.string().max(200).optional(),
+    noteHidden: z.boolean().optional(),
   }), // AC-04
   z.strictObject({
     kind: z.literal('goTo'),
@@ -297,6 +300,18 @@ export const Variable = z
     type: z.enum(['number', 'text', 'bool', 'list']),
     initial: z.union([z.number(), z.string().max(1000), z.boolean(), z.array(z.union([z.number(), z.string().max(200)])).max(500)]),
     saveToAnswers: z.boolean().default(false), // VR-04
+    /**
+     * VR-05 · the variable of a room («Совместная игра», §17): «общая» — one for the room, «у каждого своя» — one for each member.
+     * It is changed only on the server; `hidden` keeps the value from the members (the organizer sees it), `public` shows the
+     * value of a member to the others. Without it the variable is the participant's own, kept in the browser as before.
+     */
+    room: z
+      .strictObject({
+        scope: z.enum(['shared', 'member']),
+        public: z.boolean().default(false),
+        hidden: z.boolean().default(false),
+      })
+      .optional(),
   })
   .refine(
     (v) =>

@@ -1,7 +1,10 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorText, isApiError } from '../../lib/api-browser';
+import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
+import { type RoomStateAnswer } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
+import { Player } from '../play/Player';
 import './room.css';
 
 type Presence = 'online' | 'offline' | 'gone';
@@ -65,6 +68,46 @@ function Members({ view }: { view: RoomView }) {
   );
 }
 
+/**
+ * PL-28 · the game itself for a member in it: the project of the room (the version the game began with) in the player, whose rules
+ * change the variables of the room on the server and whose texts show their values.
+ */
+function RoomGame({ code, onStatus }: { code: string; onStatus: (answer: RoomStateAnswer) => void }) {
+  const [view, setView] = useState<PlayOpen | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api<PlayOpen>(`/rooms/${encodeURIComponent(code)}/play`).then(
+      (v) => !cancelled && setView(v),
+      (e: unknown) => !cancelled && setError(errorText(e)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [code]);
+  if (error)
+    return (
+      <p role="alert" className="rm-error" data-testid="room-game-error">
+        {error}
+      </p>
+    );
+  if (blocked)
+    return (
+      <p className="rm-note" data-testid="room-game-blocked">
+        <strong>{blocked.title}.</strong> {blocked.text}
+      </p>
+    );
+  if (!view) return <p className="rm-note">Загружаем игру…</p>;
+  const fonts = Object.keys(view.fonts).length > 0 ? fontFaceCSS(view) : '';
+  return (
+    <div className="rm-game" data-testid="room-game">
+      {fonts && <style dangerouslySetInnerHTML={{ __html: fonts }} />}
+      <Player view={view} proof={{}} source={null} onBlocked={setBlocked} room={{ code, onStatus }} />
+    </div>
+  );
+}
+
 /** PL-27, PL-29 · the page `/g/{code}`: the entry with a nick and the consent, then the room with the others and «Покинуть игру». */
 export function RoomScreen({ code }: { code: string }) {
   const [view, setView] = useState<RoomView | null>(null);
@@ -74,6 +117,8 @@ export function RoomScreen({ code }: { code: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  /** While the game is on the page, the room's own state (PL-28) is asked every 3 s; the list of members then waits 15 s. */
+  const playing = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -87,7 +132,7 @@ export function RoomScreen({ code }: { code: string }) {
     let stopped = false;
     const tick = async () => {
       await refresh();
-      if (!stopped) timer.current = window.setTimeout(() => void tick(), document.visibilityState === 'visible' ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+      if (!stopped) timer.current = window.setTimeout(() => void tick(), document.visibilityState === 'visible' && !playing.current ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
     };
     void tick();
     // A tab that comes back into view asks at once instead of waiting out the slow pace of a hidden tab.
@@ -164,6 +209,40 @@ export function RoomScreen({ code }: { code: string }) {
 
   const me = view.me;
   const finished = view.status === 'FINISHED';
+  playing.current = me?.status === 'IN_GAME' && !finished;
+  if (playing.current && me) {
+    return (
+      <div className="rm-playing" data-testid="room-page">
+        <header className="rm-bar">
+          <div className="rm-bar-text">
+            <strong>{view.title}</strong>
+            <span>
+              <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{view.members} {plural(view.members, 'участник', 'участника', 'участников')}</span>
+            </span>
+          </div>
+          <button type="button" className="rm-btn rm-secondary rm-small" disabled={busy} onClick={() => void leave()} data-testid="room-leave">
+            Покинуть игру
+          </button>
+        </header>
+        {error && (
+          <p role="alert" className="rm-error" data-testid="room-error">
+            {error}
+          </p>
+        )}
+        <RoomGame
+          code={code}
+          onStatus={(answer) => {
+            // The game ended or the member was excluded: the page shows it at once instead of the game.
+            if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();
+          }}
+        />
+        <details className="rm-members" open>
+          <summary>Участники</summary>
+          <Members view={view} />
+        </details>
+      </div>
+    );
+  }
   return (
     <main className="rm-page" data-testid="room-page">
       <p className="rm-kicker">Совместная игра</p>

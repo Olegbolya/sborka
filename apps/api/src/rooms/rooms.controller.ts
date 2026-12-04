@@ -5,6 +5,7 @@ import type { RequestUser } from '../auth/session.service.js';
 import { type ApiConfig } from '../config.js';
 import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
+import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
 
 function cookieOf(req: Request, name: string): string | undefined {
@@ -27,6 +28,7 @@ function cookieOf(req: Request, name: string): string | undefined {
 export class RoomsController {
   constructor(
     private readonly rooms: RoomsService,
+    private readonly roomState: RoomStateService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -58,6 +60,27 @@ export class RoomsController {
     return this.rooms.leave(code, cookieOf(req, roomCookieName(code)));
   }
 
+  /** PL-28 · what changed in the room after the event `since`, as this member may see it; a private answer kept for a second. */
+  @Get(':code/state')
+  async state(@Param('code') code: string, @Query('since') since: string | undefined, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const answer = await this.roomState.state(code, cookieOf(req, roomCookieName(code)), since);
+    res.setHeader('Cache-Control', 'private, max-age=1');
+    return answer;
+  }
+
+  /** PL-28, VR-05 · a rule of the member's passage changes a room variable: only the place of the action is sent. */
+  @Post(':code/act')
+  @HttpCode(200)
+  act(@Param('code') code: string, @Body() body: { ruleId?: unknown; path?: unknown }, @Req() req: Request) {
+    return this.roomState.act(code, cookieOf(req, roomCookieName(code)), body ?? {});
+  }
+
+  /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
+  @Get(':code/play')
+  play(@Param('code') code: string, @Req() req: Request) {
+    return this.roomState.playOf(code, cookieOf(req, roomCookieName(code)));
+  }
+
   private secure(): boolean {
     return this.config.webUrl.startsWith('https://') || process.env.NODE_ENV === 'production';
   }
@@ -66,7 +89,23 @@ export class RoomsController {
 /** PL-27 · the organizer's side: start, watch the counter, the address and its QR, end the game. */
 @Controller('projects/:projectId/rooms')
 export class ProjectRoomsController {
-  constructor(private readonly rooms: RoomsService) {}
+  constructor(
+    private readonly rooms: RoomsService,
+    private readonly roomState: RoomStateService,
+  ) {}
+
+  /** VR-06 · the journal of the game: every change, «было → стало», who and «за что», hidden ones included. */
+  @Get(':code/journal')
+  journal(@Param('projectId') projectId: string, @Param('code') code: string, @Query('since') since: string | undefined, @CurrentUser() user: RequestUser) {
+    return this.roomState.journal(user.id, projectId, code, since);
+  }
+
+  /** VR-06 · the organizer sets a value of a room variable by hand; it is written in the journal as the organizer's. */
+  @Post(':code/vars')
+  @HttpCode(200)
+  setVariable(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown; memberId?: unknown; value?: unknown; note?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomState.setByOrganizer(user.id, projectId, code, body ?? {});
+  }
 
   @Get()
   list(@Param('projectId') projectId: string, @CurrentUser() user: RequestUser) {

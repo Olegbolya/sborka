@@ -9,6 +9,7 @@ import { PlaySessionsService } from './play-sessions.service.js';
 import { PlayService } from './play.service.js';
 import { PLAY_CAPTCHA, type PlayCaptcha, YandexSmartCaptcha } from './smart-captcha.js';
 import { ProjectRoomsController, RoomsController } from '../rooms/rooms.controller.js';
+import { RoomStateService } from '../rooms/room-state.service.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 
 @Module({})
@@ -18,7 +19,7 @@ export class PlayModule {
     return {
       module: PlayModule,
       controllers: [PlayController, RoomsController, ProjectRoomsController],
-      providers: [PlayService, PlaySessionsService, RoomsService, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
+      providers: [PlayService, PlaySessionsService, RoomsService, RoomStateService, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
       exports: [PlayService, PassageNoticesService, ScheduleNoticesService],
     };
   }

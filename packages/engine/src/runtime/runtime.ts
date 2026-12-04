@@ -24,6 +24,7 @@ import { type RandomSource, type Rng, createRng } from '../random.js';
 import { type BehaviorOf, applyEdge, behaviorOf, constrainDrag, fleeTarget, followShare, type PathTrack, pathTrack, pointAt, spinWheel, startVelocity } from './behaviors.js';
 import { easingFunction } from './easing.js';
 import { type Box, SpatialGrid } from './grid.js';
+import { type RoomActionRef, actionRefs } from '../room-refs.js';
 
 /** Width of the artboard in units (E-01): the screen area of moving and fleeing blocks. */
 const ARTBOARD_WIDTH = 390;
@@ -197,12 +198,12 @@ function numberOf(inst: Instance, prop: Animatable): number {
   }
 }
 
-type OpResult = { ok: true; value: VariableValue } | { ok: false; error: string };
+export type OpResult = { ok: true; value: VariableValue } | { ok: false; error: string };
 const ok = (value: VariableValue): OpResult => ({ ok: true, value });
 const err = (error: string): OpResult => ({ ok: false, error });
 
 /** Value of a variable after an AC-04 operation, or an error text. */
-function applyVariableOp(variable: Variable, current: VariableValue, a: SetVariable, rng: Rng, vars: Readonly<Record<string, VariableValue>>): OpResult {
+export function applyVariableOp(variable: Variable, current: VariableValue, a: SetVariable, rng: Rng, vars: Readonly<Record<string, VariableValue>>): OpResult {
   const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.replace(',', '.')) : Number.NaN);
   switch (variable.type) {
     case 'number': {
@@ -276,6 +277,8 @@ export class Runtime {
   private byTrigger = new Map<Trigger['kind'], RuleEntry[]>();
   private readonly vars: Record<string, VariableValue>;
   private readonly variableDefs: Map<string, Variable>;
+  /** VR-05 · where each «Изменить переменную» stands in the rules: a change of a room variable is sent by this place. */
+  private readonly actionRefs: Map<object, RoomActionRef>;
   private answers: Record<string, AnswerValue> = {};
   private readonly verdicts = new Map<string, { correct: boolean | null; score: number }>();
   /** CN-04 counters and «один раз» flags live for the whole passage. */
@@ -322,6 +325,7 @@ export class Runtime {
     this.startedAt = options.startedAt ?? 0;
     this.vars = Object.fromEntries(doc.variables.map((v) => [v.id, structuredClone(v.initial)]));
     this.variableDefs = new Map(doc.variables.map((v) => [v.id, v]));
+    this.actionRefs = actionRefs(doc);
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────
@@ -1169,6 +1173,12 @@ export class Runtime {
     const def = this.variableDefs.get(a.variableId);
     if (!def) {
       this.warn(job.entry.rule.id, 'Изменить переменную: переменная удалена');
+      return;
+    }
+    // VR-05 · a variable of a room is changed only on the server: the new value comes back with the state of the room.
+    if (def.room) {
+      const ref = this.actionRefs.get(a);
+      if (ref) this.out.effects.push({ type: 'roomVariable', variableId: def.id, ref: { ruleId: ref.ruleId, path: [...ref.path] } });
       return;
     }
     const current = this.vars[a.variableId]!;

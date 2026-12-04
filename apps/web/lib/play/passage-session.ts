@@ -6,7 +6,11 @@ import {
   type RuntimeEffect,
   type ValueParser,
   type ScoreTotals,
+  type RoomActionRef,
+  type RoomState,
   answerQuestion,
+  applyRoomAction,
+  emptyRoomState,
   computeResult,
   createRng,
   createRuntime,
@@ -63,6 +67,8 @@ export interface PassageHooks {
   branch?: (screenId: string) => Promise<{ to: string | null }>;
   /** B-24 · the end was refused because a place was taken: the counts of free places are asked again. */
   optionTaken?: () => void;
+  /** PL-28, VR-05 · a rule changes a variable of the room: the server does it, the new value comes back with the state of the room. */
+  roomVariable?: (ref: RoomActionRef) => void;
 }
 
 /** Where a passage continues from after a reload (PL-11). */
@@ -184,7 +190,36 @@ export class PassageSession {
       else if (e.type === 'record') this.hooks.values?.([{ label: e.label, value: e.value }]);
       else if (e.type === 'openLink') this.hooks.openLink?.(e.url);
       else if (e.type === 'copyText') this.hooks.copyText?.(e.text);
+      else if (e.type === 'roomVariable') {
+        if (this.hooks.roomVariable) this.hooks.roomVariable(e.ref);
+        else this.previewRoomChange(e.ref);
+      }
     }
+  }
+
+  /**
+   * VR-05 · the preview of the editor has no room on a server: the change is worked out by the same rule of the engine as on the
+   * server, for one member, so the creator sees the game move.
+   */
+  private previewRoom: RoomState = emptyRoomState();
+  private previewRoomChange(ref: RoomActionRef): void {
+    const r = applyRoomAction(this.doc, this.previewRoom, ref, 'preview', this.rng);
+    if (!r.ok || !r.change) return;
+    this.previewRoom = r.state;
+    const { variableId, after } = r.change;
+    // After the step that asked for it: the variable changes as a separate step, its «переменная изменилась» rules run then.
+    queueMicrotask(() => this.setVariable(variableId, after));
+  }
+
+  /** PL-28 · the values of the room the server sent: the shared ones and the member's own; each change runs its rules. */
+  applyRoomValues(values: Record<string, unknown>): void {
+    const current = this.runtime.variables;
+    let changed = false;
+    for (const [id, value] of Object.entries(values)) {
+      if (JSON.stringify(current[id]) === JSON.stringify(value)) continue;
+      changed = this.store.setVariable(id, value as never) || changed;
+    }
+    if (changed) this.publish();
   }
 
   /** Feedback «правильно / неверно» and score for the block that shows them (L-03). */

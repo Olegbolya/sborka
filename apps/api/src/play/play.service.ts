@@ -595,8 +595,15 @@ export class PlayService {
    * PL-06…PL-11 · the start of a passage: the checks of §10.3 in their order, then the admission under a lock so that a
    * flood of starts never goes over a limit (the project's own limits and the monthly limit of the tariff).
    */
-  async start(projectId: string, body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown; captchaToken?: unknown }, userAgent: string | undefined, ip: string, now = new Date()): Promise<{ sessionId: string; versionId: string }> {
+  async start(projectId: string, body: { deviceToken?: unknown; source?: unknown; unlock?: unknown; age18?: unknown; captchaToken?: unknown; room?: unknown }, userAgent: string | undefined, ip: string, now = new Date()): Promise<{ sessionId: string; versionId: string }> {
     const p = await this.published({ projectId });
+    // PL-28 · a passage inside a room plays the version the game began with, not a later publication.
+    let versionId = p.versionId;
+    if (typeof body.room === 'string') {
+      const [room] = await this.db.select({ versionId: schema.rooms.versionId }).from(schema.rooms).where(and(eq(schema.rooms.code, body.room), eq(schema.rooms.projectId, p.id), eq(schema.rooms.status, 'ACTIVE')));
+      if (!room) throw fail(403, 'ROOM_FINISHED', 'Игра завершена — войти в неё уже нельзя.');
+      versionId = room.versionId;
+    }
     // TS-13: starts are limited by the hash of the address (rotating every day; the address itself is not kept).
     const ipHash = hashIp(ip, now, 64);
     const [recent] = await this.db.select({ n: count() }).from(schema.participantSessions).where(and(eq(schema.participantSessions.ipHash, ipHash), gte(schema.participantSessions.startedAt, new Date(now.getTime() - 3_600_000))));
@@ -672,14 +679,14 @@ export class PlayService {
         accessPointId = ap?.id ?? null;
       }
       const sessionId = createId();
-      await tx.insert(schema.participantSessions).values({ id: sessionId, projectId: p.id, versionId: p.versionId, accessPointId, deviceTokenHash: device, ipHash, deviceType: deviceTypeOf(userAgent), startedAt: now, lastActivityAt: now });
+      await tx.insert(schema.participantSessions).values({ id: sessionId, projectId: p.id, versionId, accessPointId, deviceTokenHash: device, ipHash, deviceType: deviceTypeOf(userAgent), startedAt: now, lastActivityAt: now });
       await tx
         .insert(schema.limitCounters)
         .values({ projectId: p.id, kind: 'STARTS', value: 1 })
         .onConflictDoUpdate({ target: [schema.limitCounters.projectId, schema.limitCounters.kind], set: { value: sql`${schema.limitCounters.value} + 1` } });
       // D-07 · PL-06: this start fills the creator's own limit of starts — counted under the lock of the project, so once.
       creator = creatorLimitNotice('starts', starts + 1, p.settings, p.title);
-      return { sessionId, versionId: p.versionId };
+      return { sessionId, versionId };
     });
     // The message is a courtesy to the creator: its failure must not undo the passage that has begun.
     const notice = usage as UsageNotice | null;

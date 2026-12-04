@@ -19,6 +19,25 @@ interface Room {
   startedAt: string;
   finishedAt: string | null;
 }
+interface JournalEvent {
+  seq: number;
+  at: string;
+  variableId: string;
+  memberId: string | null;
+  before: unknown;
+  after: unknown;
+  note: string | null;
+  noteHidden: boolean;
+  actor: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string | null };
+}
+interface Journal {
+  seq: number;
+  variables: Array<{ id: string; name: string; scope: 'shared' | 'member'; hidden: boolean }>;
+  values: { shared: Record<string, unknown>; members: Record<string, Record<string, unknown>> };
+  members: Array<{ id: string; name: string }>;
+  events: JournalEvent[];
+  truncated: boolean;
+}
 interface Rooms {
   rooms: Room[];
   enabled: boolean;
@@ -48,9 +67,60 @@ function plural(n: number, one: string, few: string, many: string): string {
   return many;
 }
 
+const show = (v: unknown): string => {
+  if (Array.isArray(v)) return v.join(', ');
+  if (typeof v === 'boolean') return v ? 'да' : 'нет';
+  if (typeof v === 'number' || typeof v === 'string') return String(v);
+  return '—';
+};
+const ACTOR: Record<JournalEvent['actor']['kind'], string> = { MEMBER: 'участник', ORGANIZER: 'организатор', SERVICE: 'служебный участник', SYSTEM: 'система' };
+
+/** VR-06 · the journal of the game for its organizer: the values now and every change — who, when, «было → стало», «за что». */
+function RoomJournal({ journal }: { journal: Journal }) {
+  const name = (id: string) => journal.variables.find((v) => v.id === id)?.name ?? id;
+  const member = (id: string | null) => journal.members.find((m) => m.id === id)?.name ?? '';
+  if (journal.variables.length === 0) return <p style={note}>В сборке нет переменных совместной игры — журналу нечего показывать.</p>;
+  return (
+    <div data-testid="room-journal" style={{ marginTop: 12 }}>
+      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Переменные игры</h4>
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14 }}>
+        {journal.variables.map((v) =>
+          v.scope === 'shared' ? (
+            <li key={v.id} data-testid={`room-value-${v.id}`}>
+              {v.name}: <strong>{show(journal.values.shared[v.id])}</strong>
+              {v.hidden ? ' (скрыта от участников)' : ''}
+            </li>
+          ) : (
+            <li key={v.id}>
+              {v.name} (у каждого своя{v.hidden ? ', скрыта от участников' : ''}):{' '}
+              {Object.entries(journal.values.members)
+                .filter(([, vals]) => v.id in vals)
+                .map(([id, vals]) => `${member(id)} — ${show(vals[v.id])}`)
+                .join('; ') || 'пока никто'}
+            </li>
+          ),
+        )}
+      </ul>
+      <h4 style={{ margin: '12px 0 6px', fontSize: 14 }}>Журнал изменений</h4>
+      {journal.events.length === 0 && <p style={note}>Изменений пока не было.</p>}
+      {journal.truncated && <p style={note}>Показаны последние изменения.</p>}
+      <ol style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 13 }} data-testid="room-journal-events">
+        {[...journal.events].reverse().map((e) => (
+          <li key={e.seq} style={{ padding: '6px 0', borderTop: '1px solid var(--border, #eee)', overflowWrap: 'anywhere' }}>
+            <span style={{ color: 'var(--muted)' }}>{new Date(e.at).toLocaleTimeString('ru-RU')}</span> · {e.actor.name ? `${e.actor.name} (${ACTOR[e.actor.kind]})` : ACTOR[e.actor.kind]} · {name(e.variableId)}
+            {e.memberId ? ` у «${member(e.memberId)}»` : ''}: {show(e.before)} → <strong>{show(e.after)}</strong>
+            {e.note ? ` · за что: ${e.note}${e.noteHidden ? ' (скрыто от участников)' : ''}` : ''}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 /** PL-27 · one game: the live counter, the address and its QR, the members with «в сети» (PL-29), «Завершить игру». */
 function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; setError: (e: string) => void }) {
   const [members, setMembers] = useState<Member[] | null>(null);
+  const [journal, setJournal] = useState<Journal | null>(null);
   const [live, setLive] = useState<Room>(room);
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -62,7 +132,8 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
     const d = await request<Room & { list: Member[] }>('GET', `/projects/${projectId}/rooms/${room.code}`);
     setLive(d);
     setMembers(d.list);
-  }, [projectId, room.code]);
+    if (open) setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
+  }, [projectId, room.code, open]);
 
   // The counter moves while people scan the QR: an open game is asked again every 3 s (15 s in a hidden tab).
   useEffect(() => {
@@ -173,6 +244,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
           ))}
         </ul>
       )}
+      {open && journal && <RoomJournal journal={journal} />}
     </section>
   );
 }

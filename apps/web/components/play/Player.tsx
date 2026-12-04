@@ -9,12 +9,14 @@ import { type PassageResume, PassageSession } from '../../lib/play/passage-sessi
 import { ServerDraws } from '../../lib/play/draws';
 import { directHref, outHref } from '../../lib/play/out';
 import { PlayClient, type PlayTransport } from '../../lib/play/play-client';
+import { RoomSync, type RoomStateAnswer } from '../../lib/play/room-sync';
 import { AdBanner, PlayFooter, boardHref, buildSimilarHref, copyHref } from './PlayFooter';
 import './player.css';
 
 const REFUSALS: Record<string, string> = { ALREADY_PLAYED: 'Вы уже проходили', TEMPORARILY_UNAVAILABLE: 'Временно недоступно', CLOSED: 'Сборка закрыта', NOT_OPEN: 'Пока закрыто', TOO_MANY_REQUESTS: 'Слишком часто', CAPTCHA_REQUIRED: 'Проверка не пройдена' };
 
-const sessionKey = (projectId: string) => `bk:session:${projectId}`;
+/** A passage in a room is kept apart from a passage of the same project outside it (PL-28). */
+const sessionKey = (projectId: string, room?: string) => `bk:session:${projectId}${room ? `:room:${room}` : ''}`;
 const outboxKey = (sessionId: string) => `bk:outbox:${sessionId}`;
 
 const transport: PlayTransport = {
@@ -30,6 +32,14 @@ interface Boot {
   setSession: (id: string) => void;
   /** B-24, PL-25 · the places of limited options: kept here, refreshed from the server, read by the screen. */
   places: PlacesBox;
+  /** PL-28 · the channel to the room, for a passage inside «Совместная игра». */
+  room: RoomSync | null;
+}
+
+/** PL-28 · the passage inside a room: its code, and what the page does when the room says the game ended or the member is out. */
+export interface PlayerRoom {
+  code: string;
+  onStatus?: (answer: RoomStateAnswer) => void;
 }
 
 type Places = Record<string, { taken: boolean; left: number | null }>;
@@ -69,9 +79,9 @@ class PlacesBox {
   }
 }
 
-function makeBoot(view: PlayOpen, resume?: PassageResume): Boot {
+function makeBoot(view: PlayOpen, resume?: PassageResume, roomOf?: PlayerRoom): Boot {
   let key: string | null = null;
-  const holder: { session: PassageSession | null } = { session: null };
+  const holder: { session: PassageSession | null; room: RoomSync | null } = { session: null, room: null };
   const client = new PlayClient({
     transport,
     storage: {
@@ -113,6 +123,7 @@ function makeBoot(view: PlayOpen, resume?: PassageResume): Boot {
       state: (s) => client.state(s),
       complete: () => client.complete(),
       optionTaken: () => void places.refresh(),
+      ...(roomOf ? { roomVariable: (ref: Parameters<RoomSync['act']>[0]) => holder.room?.act(ref) } : {}),
       branch: (screenId) => client.branch(screenId),
       values: (v) => client.values(v),
       random: { drawWheel: draws.drawWheel, next: draws.next },
@@ -125,7 +136,15 @@ function makeBoot(view: PlayOpen, resume?: PassageResume): Boot {
     },
   });
   holder.session = session;
-  return { view, session, client, places, setSession: (id) => ((key = outboxKey(id)), client.attach(id), draws.attach(id), places.attach(id)) };
+  const room = roomOf
+    ? new RoomSync(roomOf.code, {
+        values: (values) => session.applyRoomValues(values),
+        refused: (message) => session.say(message),
+        ...(roomOf.onStatus ? { status: roomOf.onStatus } : {}),
+      })
+    : null;
+  holder.room = room;
+  return { view, session, client, places, room, setSession: (id) => ((key = outboxKey(id)), client.attach(id), draws.attach(id), places.attach(id)) };
 }
 
 /**
@@ -133,8 +152,8 @@ function makeBoot(view: PlayOpen, resume?: PassageResume): Boot {
  * screens are drawn without a reload. The passage lives on the server: it begins there, goes on after a reload, and the answers
  * reach it through a queue that survives a lost network. Scoring is the server's (PL-15): the player works out no result.
  */
-export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; proof: Proof; source: string | null; onBlocked: (b: { title: string; text: string }) => void }) {
-  const [boot, setBoot] = useState<Boot>(() => makeBoot(view));
+export function Player({ view, proof, source, onBlocked, room }: { view: PlayOpen; proof: Proof; source: string | null; onBlocked: (b: { title: string; text: string }) => void; room?: PlayerRoom }) {
+  const [boot, setBoot] = useState<Boot>(() => makeBoot(view, undefined, room));
   const passage = useSyncExternalStore(boot.session.subscribe, boot.session.getSnapshot, boot.session.getSnapshot);
   const media = useMemo(() => playMediaResolver(boot.view), [boot.view]);
   const places = useSyncExternalStore(boot.places.subscribe, boot.places.get, boot.places.get);
@@ -151,8 +170,8 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
   }, [boot]);
   const bootRef = useRef(boot);
   bootRef.current = boot;
-  const latest = useRef({ source, proof, onBlocked });
-  latest.current = { source, proof, onBlocked };
+  const latest = useRef({ source, proof, onBlocked, room });
+  latest.current = { source, proof, onBlocked, room };
 
   // PL-11: begin the passage on the server, or go on with the one this browser has begun (a reload, a closed tab).
   const started = useRef(false);
@@ -163,7 +182,7 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
     void (async () => {
       const kept = (() => {
         try {
-          return window.localStorage.getItem(sessionKey(view.projectId));
+          return window.localStorage.getItem(sessionKey(view.projectId, latest.current.room?.code));
         } catch {
           return null;
         }
@@ -181,15 +200,16 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
           const outdated = Boolean(view.versionId) && Boolean(saved.view?.versionId) && saved.view.versionId !== view.versionId;
           if (outdated || (saved.restartOnReload && saved.status === 'IN_PROGRESS')) {
             try {
-              window.localStorage.removeItem(sessionKey(view.projectId));
+              window.localStorage.removeItem(sessionKey(view.projectId, latest.current.room?.code));
             } catch {
               // Nothing to remove.
             }
           } else if (saved.status === 'IN_PROGRESS' || saved.status === 'COMPLETED') {
-            const next = makeBoot(saved.view, { ...(saved.runtimeState ?? {}), ...(saved.answers ? { answers: saved.answers } : {}) });
+            const next = makeBoot(saved.view, { ...(saved.runtimeState ?? {}), ...(saved.answers ? { answers: saved.answers } : {}) }, latest.current.room);
             next.setSession(kept);
             bootRef.current.session.dispose();
             bootRef.current.client.dispose();
+            bootRef.current.room?.stop();
             bootRef.current = next;
             setBoot(next);
             if (saved.status === 'COMPLETED') next.session.finishAgain();
@@ -199,14 +219,14 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
           if (!isApiError(e)) throw e;
         }
       }
-      const res = await startSession(view.projectId, { source: latest.current.source, proof: latest.current.proof }, { stopped: () => gone.current });
+      const res = await startSession(view.projectId, { source: latest.current.source, proof: latest.current.proof, ...(latest.current.room ? { room: latest.current.room.code } : {}) }, { stopped: () => gone.current });
       if (!res.ok) {
         if (res.code === 'STOPPED') return;
         latest.current.onBlocked({ title: REFUSALS[res.code] ?? 'Недоступно', text: res.message });
         return;
       }
       try {
-        window.localStorage.setItem(sessionKey(view.projectId), res.session.sessionId);
+        window.localStorage.setItem(sessionKey(view.projectId, latest.current.room?.code), res.session.sessionId);
       } catch {
         // The browser does not keep it: a reload starts anew.
       }
@@ -233,6 +253,13 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
     };
   }, [boot]);
 
+  // PL-28 · the passage in a room asks the room for its state while it is on the page.
+  useEffect(() => {
+    if (!boot.room) return;
+    boot.room.start();
+    return () => boot.room?.stop();
+  }, [boot]);
+
   // The page is closed: a start still waiting for the network stops trying.
   useEffect(() => {
     gone.current = false;
@@ -249,7 +276,7 @@ export function Player({ view, proof, source, onBlocked }: { view: PlayOpen; pro
 
   const again = () => {
     try {
-      window.localStorage.removeItem(sessionKey(view.projectId));
+      window.localStorage.removeItem(sessionKey(view.projectId, room?.code));
     } catch {
       // Nothing was kept.
     }

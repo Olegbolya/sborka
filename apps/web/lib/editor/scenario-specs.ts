@@ -270,6 +270,8 @@ export const ACTIONS: readonly PartSpec[] = [
       { t: 'scalar', key: 'value', label: 'Значение', optional: true },
       { t: 'number', key: 'min', label: 'Не меньше', optional: true },
       { t: 'number', key: 'max', label: 'Не больше', optional: true },
+      { t: 'text', key: 'note', label: 'За что (для журнала совместной игры)', max: 200, optional: true },
+      { t: 'bool', key: 'noteHidden', label: 'Скрыть «за что» от участников' },
     ],
     make: (c) => ({ kind: 'setVariable', variableId: firstVariable(c), op: 'add', value: 1 }),
   },

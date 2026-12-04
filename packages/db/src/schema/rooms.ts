@@ -1,4 +1,4 @@
-import { boolean, index, integer, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './columns.js';
 import { projectVersions, projects } from './projects.js';
 import { users } from './users.js';
@@ -26,6 +26,16 @@ export const rooms = pgTable(
     status: text('status').notNull().default('ACTIVE'),
     /** The places of the room, fixed when it begins: the setting of the project within the limit of the tariff. */
     maxMembers: integer('max_members').notNull(),
+    /**
+     * VR-05, PL-28 · the values of the variables of the room: `shared` — one for the room, `members` — each member's own, by the id
+     * of the member. Changed only under `SELECT … FOR UPDATE` of this row, together with `seq` and a line of `room_events`.
+     */
+    state: jsonb('state')
+      .$type<{ shared: Record<string, unknown>; members: Record<string, Record<string, unknown>> }>()
+      .notNull()
+      .default({ shared: {}, members: {} }),
+    /** The number of the last event of the room: `GET /rooms/{код}/state?since=` gives what came after it. */
+    seq: integer('seq').notNull().default(0),
     startedAt: ts('started_at').notNull().defaultNow(),
     finishedAt: ts('finished_at'),
     createdAt: createdAt(),
@@ -63,4 +73,34 @@ export const roomMembers = pgTable(
     index('room_members_room_idx').on(t.roomId, t.joinedAt),
     index('room_members_ip_idx').on(t.ipHash, t.joinedAt),
   ],
+);
+
+/**
+ * VR-06 · the journal of a room: every change of a room variable — who (a member by a rule, the organizer, a service member and whose
+ * key), when, «было → стало», «за что» and whether it is hidden from the members. Numbered by `seq` within the room.
+ * `kind`: 'VARIABLE' (other kinds — entries, votes, messages — come with P13.3…P13.7).
+ * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
+ */
+export const roomEvents = pgTable(
+  'room_events',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    kind: text('kind').notNull(),
+    actorKind: text('actor_kind').notNull(),
+    actorMemberId: text('actor_member_id'),
+    ruleId: text('rule_id'),
+    variableId: text('variable_id'),
+    /** Whose value changed: the member for «у каждого своя», null for a shared variable. */
+    memberId: text('member_id'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    note: text('note'),
+    noteHidden: boolean('note_hidden').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_events_seq_uq').on(t.roomId, t.seq), index('room_events_actor_idx').on(t.actorMemberId, t.createdAt)],
 );

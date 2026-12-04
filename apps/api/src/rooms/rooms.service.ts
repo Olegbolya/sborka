@@ -63,8 +63,8 @@ export interface RoomPublicView {
   list: RoomMemberView[];
 }
 
-type RoomRow = typeof schema.rooms.$inferSelect;
-type MemberRow = typeof schema.roomMembers.$inferSelect;
+export type RoomRow = typeof schema.rooms.$inferSelect;
+export type MemberRow = typeof schema.roomMembers.$inferSelect;
 
 /** The cookie that keeps the key of the member of one room: read only by the API of this room. */
 export const roomCookieName = (code: string): string => `bk_room_${code}`;
@@ -261,14 +261,14 @@ export class RoomsService {
     return p;
   }
 
-  private async roomOfOwner(userId: string, projectId: string, code: string): Promise<RoomRow> {
+  async roomOfOwner(userId: string, projectId: string, code: string): Promise<RoomRow> {
     await this.owned(userId, projectId);
     const [room] = await this.db.select().from(schema.rooms).where(and(eq(schema.rooms.code, String(code)), eq(schema.rooms.projectId, projectId)));
     if (!room) throw fail(404, 'NOT_FOUND', 'Игра не найдена.');
     return room;
   }
 
-  private async roomByCode(code: string): Promise<RoomRow> {
+  async roomByCode(code: string): Promise<RoomRow> {
     if (!/^[a-z0-9]{6,20}$/.test(code)) throw fail(404, 'NOT_FOUND', 'Такой игры нет.');
     const [room] = await this.db
       .select({ room: schema.rooms })
@@ -280,7 +280,7 @@ export class RoomsService {
   }
 
   /** The member whose key the browser holds — of this room only: a key of another room, or a forged one, is nobody. */
-  private async memberByCookie(room: RoomRow, cookie: string | undefined): Promise<MemberRow | null> {
+  async memberByCookie(room: RoomRow, cookie: string | undefined): Promise<MemberRow | null> {
     if (!cookie || cookie.length > 200) return null;
     const dot = cookie.indexOf('.');
     if (dot <= 0) return null;
@@ -293,7 +293,7 @@ export class RoomsService {
     return given.length === kept.length && timingSafeEqual(given, kept) ? m : null;
   }
 
-  private async membersOf(roomId: string): Promise<MemberRow[]> {
+  async membersOf(roomId: string): Promise<MemberRow[]> {
     return this.db.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, roomId)).orderBy(asc(schema.roomMembers.joinedAt), asc(schema.roomMembers.id));
   }
 
