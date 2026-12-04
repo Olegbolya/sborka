@@ -137,10 +137,12 @@ test.describe('E-21 · Перо и редактирование узлов', () 
     p = at(0.05, 0.5);
     await page.mouse.move(p.x, p.y);
     await page.mouse.down();
-    for (let i = 1; i <= 1200; i++) {
-      p = at(0.05 + (0.9 * i) / 1200, i % 2 ? 0.2 : 0.8);
-      await page.mouse.move(p.x, p.y);
-    }
+    // 1 200 steps of a real mouse take longer than the test on a slow CI machine: the moves of the pressed pointer are sent
+    // inside the page (the pencil listens to pointermove on the stage), the press and the release stay real.
+    const zigzag = Array.from({ length: 1200 }, (_, k) => at(0.05 + (0.9 * (k + 1)) / 1200, k % 2 ? 0.8 : 0.2));
+    await stage.evaluate((el, points) => {
+      for (const q of points) el.dispatchEvent(new PointerEvent('pointermove', { clientX: q.x, clientY: q.y, pointerId: 1, pointerType: 'mouse', buttons: 1, bubbles: true }));
+    }, zigzag);
     await page.mouse.up();
     await expect(page.getByTestId('editor-message')).toHaveText(/Штрих слишком длинный/);
     await expect(page.getByTestId('editor-message')).toHaveAttribute('role', 'alert');
