@@ -28,8 +28,12 @@ export function extractIds(text) {
   return [...ids];
 }
 
-/** Parses docs/03-PLAN.md into tasks: { id, title, opus, covers, hasAcceptance }. */
-export function parsePlan(text = read('docs/03-PLAN.md')) {
+/** The plan is two files since 04.12.2026 (ADR-177): the first part, finished and then closed, and the current part 2. */
+export const PLAN_FILES = ['docs/03-PLAN.md', 'docs/03-PLAN-2.md'];
+const planText = () => PLAN_FILES.filter(exists).map(read).join('\n');
+
+/** Parses the plan (docs/03-PLAN.md, docs/03-PLAN-2.md) into tasks: { id, title, opus, covers, hasAcceptance }. */
+export function parsePlan(text = planText()) {
   const tasks = [];
   const lines = text.split(/\r?\n/);
   let current = null;
