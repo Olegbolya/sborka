@@ -55,6 +55,7 @@ fi
 pnpm db:migrate
 # Все участники e2e приходят с одного адреса: лимит стартов по адресу (TS-13) для них отодвинут; его проверяет тест API.
 export PLAY_STARTS_PER_HOUR_PER_IP="${PLAY_STARTS_PER_HOUR_PER_IP:-1000000}"
+export ROOM_JOINS_PER_HOUR_PER_IP="${ROOM_JOINS_PER_HOUR_PER_IP:-1000000}"
 # То же для жалоб (TS-11): их ограничение по адресу проверяет тест API.
 export REPORTS_PER_HOUR_PER_IP="${REPORTS_PER_HOUR_PER_IP:-1000000}"
 # Один тестовый аккаунт публикует много сборок: ограничения новичков (TS-06) в e2e выключены; ограничения проверяет тест API.

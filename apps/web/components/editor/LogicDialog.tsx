@@ -1,5 +1,5 @@
 'use client';
-import { type BranchRule, type ProjectDocument, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type RoomSettings, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
@@ -247,6 +247,7 @@ function ResultsTab({ doc }: { doc: ProjectDocument }) {
         </button>
       </div>
       <SettingsBlock doc={doc} />
+      <RoomSettingsBlock doc={doc} />
     </div>
   );
 }
@@ -289,6 +290,47 @@ function SettingsBlock({ doc }: { doc: ProjectDocument }) {
         value={st.audience === 'children'}
         onChange={(v) => set({ audience: v ? 'children' : 'general' }, 'Аудитория')}
       />
+    </div>
+  );
+}
+
+/** PL-27 · «Совместная игра» (§17): the project can be started as a room from the cabinet; the places and who reads the journal. */
+function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
+  const apply = useEditor((s) => s.apply);
+  const room = doc.settings.room ?? { enabled: false, journal: 'organizer' as const };
+  const set = (change: Partial<RoomSettings>, label: string) => apply(setSettings((s) => ({ ...s, room: { ...room, ...change } })), { label });
+  return (
+    <div className="ed-section" data-testid="room-settings">
+      <h2>Совместная игра</h2>
+      <Toggle control="settings.room" label="Совместная игра: участники входят в одну комнату по ссылке или QR и играют вместе" value={room.enabled} onChange={(v) => set({ enabled: v }, 'Совместная игра')} />
+      {room.enabled && (
+        <>
+          <p className="ed-hint">Игру начинает организатор в кабинете сборки после публикации: вкладка «Совместная игра» → «Начать игру».</p>
+          <Toggle
+            control="settings.room.limit"
+            label="Ограничить число участников (иначе — сколько позволяет тариф)"
+            value={room.maxMembers !== undefined}
+            onChange={(v) => {
+              const { maxMembers: _drop, ...rest } = room;
+              apply(setSettings((s) => ({ ...s, room: v ? { ...rest, maxMembers: 10 } : rest })), { label: 'Число участников' });
+            }}
+          />
+          {room.maxMembers !== undefined && (
+            <NumberInput control="settings.room.max" label="Участников в комнате, не больше" value={room.maxMembers} min={2} max={ROOM_MEMBERS_MAX} step={1} onChange={(n) => set({ maxMembers: Math.max(2, Math.min(ROOM_MEMBERS_MAX, Math.round(n))) }, 'Число участников')} />
+          )}
+          <SelectInput<RoomSettings['journal']>
+            control="settings.room.journal"
+            label="Кто видит журнал игры"
+            value={room.journal}
+            options={[
+              ['organizer', 'Только организатор'],
+              ['keys', 'Организатор и те, кому выдан ключ служебного участника'],
+              ['all', 'Все участники'],
+            ]}
+            onChange={(v) => set({ journal: v }, 'Журнал игры')}
+          />
+        </>
+      )}
     </div>
   );
 }

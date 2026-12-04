@@ -14,10 +14,8 @@ import { LocalStorageService, servedKey } from '../media/storage.js';
 import { type ProjectSettings } from '../projects/projects.service.js';
 import { checkUnlockToken, deviceHash, unlockToken, verifyPassword } from './secrets.js';
 import { type CreatorLimitNotice, creatorLimitNotice } from './creator-limits.js';
-import { PLAY_CAPTCHA, type PlayCaptcha } from './smart-captcha.js';
+import { PLAY_CAPTCHA, type PlayCaptcha, admitByAddress } from './smart-captcha.js';
 
-/** With the captcha, an address may start up to this many hourly limits; past that even a solved captcha is refused (a farm of solvers). */
-const CAPTCHA_CEILING = 10;
 
 /** The first state a participant meets (docs/01-PRODUCT-SPEC.md §10.3). */
 export type PlayView = PlayOpen | PlayBlocked;
@@ -174,12 +172,13 @@ export class PlayService {
    * let in one by one, a script is not. Without the keys of SmartCaptcha, and over ten limits an hour in any case, the start is refused.
    */
   private async admitAddress(recent: number, token: unknown, ip: string): Promise<void> {
-    const limit = this.config.playLimits?.startsPerHourPerIp ?? 120;
-    if (recent < limit) return;
-    const refused = fail(429, 'TOO_MANY_REQUESTS', 'Слишком много запусков с вашего адреса. Попробуйте позже.');
-    if (!this.captcha || recent >= limit * CAPTCHA_CEILING) throw refused;
-    if (typeof token === 'string' && token && (await this.captcha.verify(token, ip))) return;
-    throw new HttpException({ error: { code: 'CAPTCHA_REQUIRED', message: 'Подтвердите, что вы не робот.', captchaKey: this.captcha.clientKey } }, 429);
+    await admitByAddress(this.captcha ?? null, { recent, limit: this.config.playLimits?.startsPerHourPerIp ?? 120, token, ip, refused: 'Слишком много запусков с вашего адреса. Попробуйте позже.' });
+  }
+
+  /** PL-27 · the published version of a project that plays now (player on, not blocked); `Недоступно` otherwise. Used by rooms. */
+  async playable(projectId: string): Promise<{ id: string; ownerId: string; title: string; versionId: string; doc: ProjectDocument }> {
+    const p = await this.published({ projectId });
+    return { id: p.id, ownerId: p.ownerId, title: p.title, versionId: p.versionId, doc: p.doc };
   }
 
   private async published(by: { slug: string } | { projectId: string }) {
@@ -212,9 +211,10 @@ export class PlayService {
    * creator's details (operator), the purpose and term they named and the personal data the published project actually asks for.
    * `null` when the project asks for no personal data or the creator has not filled the details (then it cannot be published either).
    */
-  async consentText(projectId: string): Promise<{ title: string; version: number; markdown: string } | null> {
+  async consentText(projectId: string, opts: { room?: boolean } = {}): Promise<{ title: string; version: number; markdown: string } | null> {
     const p = await this.published({ projectId });
-    const fields = pdFieldsOf(p.doc);
+    // PL-27 · B-20 · a member of a room gives a name to be seen by the others, so the consent of a room always names it.
+    const fields = opts.room ? [...new Set(['name' as const, ...pdFieldsOf(p.doc)])] : pdFieldsOf(p.doc);
     if (fields.length === 0) return null;
     const [row] = await this.db.select({ operatorInfo: schema.projects.operatorInfo }).from(schema.projects).where(eq(schema.projects.id, p.id));
     const info = (row?.operatorInfo ?? null) as { name?: string; inn?: string; email?: string; purpose?: string; retentionPeriod?: string } | null;

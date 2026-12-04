@@ -683,3 +683,5 @@
 | AD-10 | P12.4 | `apps/api/src/admin/library-admin.service.ts#parseCsv` | `apps/api/test/library.test.ts` |
 | TH-04 | P12.4 | `apps/api/src/fonts/fonts.service.ts#delete`; `apps/api/src/fonts/fonts.service.ts#freeFiles` | `apps/api/test/fonts.test.ts` |
 | E-21 | P12.4 | `apps/web/components/editor/PenTool.tsx#PencilOverlay` | `e2e/pen-tool.spec.ts` |
+| PL-27 | P13.1 | `packages/schema/src/document.ts#RoomSettings`; `packages/db/src/schema/rooms.ts`; `apps/api/src/rooms/rooms.service.ts`; `apps/api/src/rooms/rooms.controller.ts`; `apps/api/src/entitlements/entitlements.service.ts#roomMembersLimit`; `apps/web/components/room/RoomScreen.tsx`; `apps/web/components/cabinet/RoomsTab.tsx`; `apps/web/components/editor/LogicDialog.tsx#RoomSettingsBlock`; `apps/web/app/g/[code]/page.tsx`; `apps/web/app/g/[code]/consent/page.tsx` | `apps/api/test/rooms.test.ts`; `e2e/room-join.spec.ts` |
+| PL-29 | P13.1 | `apps/api/src/rooms/rooms.service.ts#presenceOf`; `apps/api/src/rooms/rooms.service.ts#view`; `apps/web/components/room/RoomScreen.tsx` | `apps/api/test/rooms.test.ts`; `e2e/room-join.spec.ts` |

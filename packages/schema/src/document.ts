@@ -51,6 +51,20 @@ export const ResultRule = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('variable'), id: Id, key: z.string().min(1).max(60), screenId: Id, if: Condition }),
 ]);
 
+/** Who reads the journal of a room (B-29, VR-06): the organizer only, also the holders of a key of a service member, or everybody in it. */
+export const ROOM_JOURNAL_READERS = ['organizer', 'keys', 'all'] as const;
+/** The most members a room may ever be asked for; the tariff (`Entitlements`) usually allows fewer. */
+export const ROOM_MEMBERS_MAX = 500;
+
+/** PL-27 · the settings of «Совместная игра»: switched on, the members a room takes at most (within the tariff), who reads the journal. */
+export const RoomSettings = z.strictObject({
+  enabled: z.boolean().default(false),
+  /** Absent — as many as the tariff allows. */
+  maxMembers: int(2, ROOM_MEMBERS_MAX).optional(),
+  journal: z.enum(ROOM_JOURNAL_READERS).default('organizer'),
+});
+export type RoomSettings = z.infer<typeof RoomSettings>;
+
 export const Settings = z.strictObject({
   allowBack: z.boolean().default(true),
   showProgress: z.boolean().default(false),
@@ -62,6 +76,8 @@ export const Settings = z.strictObject({
   tieBreak: z.enum(['first', 'random']).default('first'),
   /** PL-26 · hours a started but unfinished passage keeps the option it chose when the option has a limit (B-24). */
   choiceHoldHours: z.number().int().min(1).max(720).default(24),
+  /** PL-27 · «Совместная игра» (§17): the project can be started as a room; absent — a project played alone, as before. */
+  room: RoomSettings.optional(),
 });
 
 export const ProjectDocument = z

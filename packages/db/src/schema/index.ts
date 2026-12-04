@@ -6,3 +6,4 @@ export * from './projects.js';
 export * from './play.js';
 export * from './billing.js';
 export * from './moderation.js';
+export * from './rooms.js';

@@ -43,6 +43,9 @@ const OWN_SESSION = new Set([
 const BY_ID = new Set([
   'GET /projects/:projectId/board', 'PUT /projects/:projectId/board', 'GET /projects/:projectId/board/rows', 'GET /projects/:projectId/board/qr.svg', 'GET /projects/:projectId/board/qr.png', 'POST /projects/:projectId/board/freeze', 'POST /projects/:projectId/board/reset', 'POST /projects/:projectId/board/hide',
   'GET /projects/:projectId/choice-limits', 'POST /projects/:projectId/choice-limits/release',
+  // PL-27 · комнаты «Совместной игры»: только владелец сборки; чужой организатор и чужая комната — 404 (apps/api/test/rooms.test.ts).
+  'GET /projects/:projectId/rooms', 'POST /projects/:projectId/rooms', 'GET /projects/:projectId/rooms/:code', 'POST /projects/:projectId/rooms/:code/finish',
+  'GET /projects/:projectId/rooms/:code/qr.png', 'GET /projects/:projectId/rooms/:code/qr.svg', 'GET /projects/:projectId/rooms/:code/qr.pdf',
   // ADR-156 · подтверждение запроса о ПД: только аккаунт, которого спросили (чужой — 404, apps/api/test/legal-requests.test.ts).
   'POST /auth/account/data-requests/:id/confirm',
   // D-07 · вебхук сборки: только владелец (чужой — 404, apps/api/test/webhooks.test.ts).
@@ -164,7 +167,7 @@ describe('P9.4 · N-04 · роли и доступ к чужим объекта�
 
   it('N-04 · все маршруты админки закрыты ролью, а маршруты кабинета и аккаунта — сеансом; открыты только перечисленные', () => {
     const open = routes.filter((r) => r.isPublic).map((r) => r.key).sort();
-    const prefixes = ['/health', '/auth/otp/', '/auth/oauth/', '/auth/admin/login', '/legal/', '/auth/account/email/verify', '/dev/oauth/', '/flags/public', '/templates/by-slug/', '/board/', '/vk/callback', '/play/', '/reports', '/plans', '/payments/yookassa/notify', '/payments/robokassa/result'];
+    const prefixes = ['/health', '/auth/otp/', '/auth/oauth/', '/auth/admin/login', '/legal/', '/auth/account/email/verify', '/dev/oauth/', '/flags/public', '/templates/by-slug/', '/board/', '/rooms/', '/vk/callback', '/play/', '/reports', '/plans', '/payments/yookassa/notify', '/payments/robokassa/result'];
     expect(open.filter((k) => !prefixes.some((p) => k.split(' ')[1]!.startsWith(p)))).toEqual([]);
     for (const r of routes.filter((x) => x.path.startsWith('/admin'))) expect(r.roles.length, r.key).toBeGreaterThan(0);
     for (const r of routes.filter((x) => x.path.startsWith('/projects') || x.path.startsWith('/themes') || x.path.startsWith('/media'))) expect(r.isPublic, r.key).toBe(false);

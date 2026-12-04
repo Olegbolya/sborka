@@ -75,6 +75,9 @@ export type BooleanFeature = {
 const FREE_CODE = 'FREE';
 const PASS_FEATURE = 'PASS';
 
+/** PL-27 · участников в комнате, пока у тарифа нет своего значения `roomMembers` (решение владельца — P13.13). */
+export const ROOM_MEMBERS_DEFAULT = 30;
+
 /**
  * P7.1 · ЕДИНСТВЕННОЕ место, где решается, какой тариф у человека и что ему доступно. Все лимиты (файлы, хранилище, темы,
  * водяной знак, прохождения…) спрашивают тариф здесь. Источник цен и лимитов — таблица `plans`; если строки там нет
@@ -191,6 +194,15 @@ export class EntitlementsService {
    */
   async scoreboardAllowed(ownerId: string, projectId: string, now: Date = new Date()): Promise<boolean> {
     return (await this.limitsOfProject(ownerId, projectId, now)).plan.code !== FREE_CODE;
+  }
+
+  /**
+   * PL-27 · сколько участников вмещает одна комната «Совместной игры» на тарифе сборки (тариф владельца, поднятый пропуском). Пока
+   * владелец не назначил значения по тарифам (P13.13), действует `ROOM_MEMBERS_DEFAULT`.
+   */
+  async roomMembersLimit(ownerId: string, projectId: string, now: Date = new Date()): Promise<number> {
+    const { plan } = await this.limitsOfProject(ownerId, projectId, now);
+    return plan.limits.roomMembers ?? ROOM_MEMBERS_DEFAULT;
   }
 
   /** Включена ли возможность у человека. */
