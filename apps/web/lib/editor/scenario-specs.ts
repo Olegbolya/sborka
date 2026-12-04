@@ -44,7 +44,13 @@ export type SField =
   /** Zones that a dragged block snaps to (BH-01). */
   | { t: 'zones'; key: string; label: string }
   /** The path of a motion (BH-04): drawn with the pen. */
-  | { t: 'pathText'; key: string; label: string; optional?: boolean };
+  | { t: 'pathText'; key: string; label: string; optional?: boolean }
+  /** PL-31 · a service member of the game (AC-23: who speaks). */
+  | { t: 'serviceMember'; key: string; label: string; optional?: boolean }
+  /** TR-19 · a date and a time on the clock of the game. */
+  | { t: 'moment'; key: string; label: string; optional?: boolean }
+  /** TR-19 · a time of the day, ЧЧ:ММ. */
+  | { t: 'clock'; key: string; label: string; optional?: boolean };
 
 export interface MakeContext {
   doc: ProjectDocument;
@@ -83,7 +89,33 @@ const PHASE_ENTER: ReadonlyArray<readonly [string, string]> = [
   ['leave', 'убрали'],
 ];
 
-// ── TR-01…TR-16 ───────────────────────────────────────────────────────────────
+/** TR-17 · the events of a room in the order the editor offers them. */
+const ROOM_EVENT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
+  ['joined', 'участник вошёл в игру'],
+  ['left', 'участник вышел из игры'],
+  ['gathered', 'собралось N участников'],
+  ['allOnline', 'все участники в сети'],
+  ['profileView', 'открыли карточку участника'],
+  ['variableChange', 'изменилась переменная комнаты'],
+];
+const firstRoomVariable = (ctx: MakeContext) => ctx.doc.variables.find((v) => v.room)?.id;
+/** TR-17 · a room event needs its count («собралось N») or keeps its variable; the other fields go. */
+const roomEventFields = (v: Record<string, unknown>, ctx: MakeContext): Record<string, unknown> => {
+  const { count, variableId, ...rest } = v as { event?: string; count?: number; variableId?: string };
+  if (rest.event === 'gathered') return { ...rest, count: count ?? 3 };
+  if (rest.event === 'variableChange' && v.kind === 'room') {
+    const id = variableId ?? firstRoomVariable(ctx);
+    return id ? { ...rest, variableId: id } : rest;
+  }
+  return rest;
+};
+/** Today plus a day at 18:00, on the clock of the game: a moment the creator then moves. */
+const tomorrowAt18 = () => {
+  const d = new Date(Date.now() + 86_400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T18:00`;
+};
+
+// ── TR-01…TR-19 ───────────────────────────────────────────────────────────────
 export const TRIGGERS: readonly PartSpec[] = [
   { kind: 'tap', title: 'Нажали', hint: 'Нажатие или щелчок по блоку', fields: [{ t: 'source', key: 'source', label: 'На что нажали' }], make: (c) => ({ kind: 'tap', source: own(c) }) },
   { kind: 'doubleTap', title: 'Нажали дважды', hint: 'Два быстрых нажатия', fields: [{ t: 'source', key: 'source', label: 'На что нажали' }], make: (c) => ({ kind: 'doubleTap', source: own(c) }) },
@@ -192,6 +224,44 @@ export const TRIGGERS: readonly PartSpec[] = [
     make: () => ({ kind: 'deviceMotion', motion: 'shake' }),
   },
   { kind: 'key', title: 'Нажали клавишу', hint: 'Клавиша на клавиатуре компьютера', fields: [{ t: 'text', key: 'key', label: 'Какая клавиша', max: 20 }], make: () => ({ kind: 'key', key: 'Enter' }) },
+  {
+    kind: 'room',
+    title: 'Событие в игре',
+    hint: 'Совместная игра: срабатывает на сервере один раз для всей комнаты',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'event', label: 'Что произошло', options: ROOM_EVENT_OPTIONS },
+      { t: 'num', key: 'count', label: 'Сколько участников собралось', min: 2, max: 500 },
+      { t: 'variable', key: 'variableId', label: 'Какая переменная комнаты' },
+    ],
+    make: () => ({ kind: 'room', event: 'joined' }),
+    normalize: roomEventFields,
+  },
+  {
+    kind: 'roomTime',
+    title: 'Время игры',
+    hint: 'Совместная игра: в момент, через время или каждый день — даже если ни у кого не открыта страница',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'mode', label: 'Как считать время', options: [['at', 'в момент'], ['afterStart', 'через время после начала игры'], ['afterEvent', 'через время после события'], ['daily', 'каждый день в']] },
+      { t: 'moment', key: 'at', label: 'Дата и время по часам игры' },
+      { t: 'num', key: 'amount', label: 'Через сколько', min: 1, max: 10000 },
+      { t: 'select', key: 'unit', label: 'Чего', options: [['minutes', 'минут'], ['hours', 'часов']] },
+      { t: 'select', key: 'event', label: 'После какого события', options: ROOM_EVENT_OPTIONS.filter(([k]) => k !== 'variableChange') },
+      { t: 'num', key: 'count', label: 'Сколько участников собралось', min: 2, max: 500 },
+      { t: 'clock', key: 'time', label: 'Время дня по часам игры' },
+    ],
+    make: () => ({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' }),
+    // Each «когда» keeps exactly the fields it needs: a moment, a span (and an event), or a time of the day.
+    normalize: (v, c) => {
+      const { at, amount, unit, event, count, time, ...rest } = v as { mode?: string; at?: string; amount?: number; unit?: string; event?: string; count?: number; time?: string };
+      if (rest.mode === 'at') return { ...rest, at: at ?? tomorrowAt18() };
+      if (rest.mode === 'daily') return { ...rest, time: time ?? '09:00' };
+      const spanOf = { ...rest, amount: amount ?? 1, unit: unit ?? 'minutes' };
+      if (rest.mode !== 'afterEvent') return spanOf;
+      return roomEventFields({ ...spanOf, event: event ?? 'joined', ...(count !== undefined ? { count } : {}) }, c);
+    },
+  },
 ];
 
 /** What «Плавно изменить число» can move (AC-02); typed by the schema's list, so a new property must get a name. */
@@ -339,6 +409,29 @@ export const ACTIONS: readonly PartSpec[] = [
   },
   { kind: 'shuffle', title: 'Перемешать блоки', hint: 'Поменять блоки местами случайно', fields: [{ t: 'blocks', key: 'blockIds', label: 'Какие блоки (не меньше двух)' }], make: (c) => ({ kind: 'shuffle', blockIds: [c.self, c.self] }) },
   { kind: 'playSound', title: 'Сыграть звук', hint: 'Звук из медиатеки без блока на экране', fields: [{ t: 'media', key: 'media', label: 'Звук', kinds: ['AUDIO'] }], make: () => ({ kind: 'playSound', media: { source: 'media', id: 'media_unset' } }) },
+  {
+    kind: 'sendMessage',
+    title: 'Отправить сообщение в игре',
+    hint: 'Совместная игра: в ленту или лично, от служебного участника, организатора или «Системы». В тексте: {{кто}}, {{о_ком}}, {{участников}} и имена переменных комнаты',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'to', label: 'Кому', options: [['feed', 'всем, в ленту'], ['actor', 'лично тому, кто это сделал'], ['subject', 'лично тому, о ком событие']] },
+      { t: 'select', key: 'from', label: 'От кого', options: [['service', 'от служебного участника'], ['organizer', 'от организатора'], ['system', 'от «Системы»']] },
+      { t: 'serviceMember', key: 'serviceId', label: 'Служебный участник' },
+      { t: 'text', key: 'text', label: 'Текст сообщения', max: 1000 },
+    ],
+    make: (c) => {
+      const first = c.doc.settings.room?.serviceMembers?.[0]?.id;
+      return first ? { kind: 'sendMessage', to: 'feed', from: 'service', serviceId: first, text: 'Нас уже {{участников}}!' } : { kind: 'sendMessage', to: 'feed', from: 'system', text: 'Нас уже {{участников}}!' };
+    },
+    // Only a message from a service member names one.
+    normalize: (v, c) => {
+      const { serviceId, ...rest } = v as { from?: string; serviceId?: string };
+      if (rest.from !== 'service') return rest;
+      const id = serviceId ?? c.doc.settings.room?.serviceMembers?.[0]?.id;
+      return id ? { ...rest, serviceId: id } : rest;
+    },
+  },
   {
     kind: 'if',
     title: 'Если … то … иначе',

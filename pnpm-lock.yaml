@@ -256,6 +256,9 @@ importers:
       '@blokum/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@blokum/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@blokum/observability':
         specifier: workspace:*
         version: link:../../packages/observability
@@ -339,6 +342,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@blokum/engine':
+        specifier: workspace:*
+        version: link:../engine
       '@blokum/schema':
         specifier: workspace:*
         version: link:../schema

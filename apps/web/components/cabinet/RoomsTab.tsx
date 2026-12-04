@@ -19,16 +19,23 @@ interface Room {
   startedAt: string;
   finishedAt: string | null;
 }
-interface JournalEvent {
+type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
+/** AC-23 · a message of a rule; ALARM — the rules were stopped (a loop); RULE_PROBLEM — what a rule could not do. */
+type JournalNotice =
+  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string }
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM'; text: string };
+type JournalEvent = JournalChange | JournalNotice;
+interface JournalChange {
   seq: number;
   at: string;
+  kind: 'VARIABLE';
   variableId: string;
   memberId: string | null;
   before: unknown;
   after: unknown;
   note: string | null;
   noteHidden: boolean;
-  actor: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string | null };
+  actor: { kind: ActorKind; memberId: string | null; name: string | null };
 }
 interface Journal {
   seq: number;
@@ -73,16 +80,23 @@ const show = (v: unknown): string => {
   if (typeof v === 'number' || typeof v === 'string') return String(v);
   return '—';
 };
-const ACTOR: Record<JournalEvent['actor']['kind'], string> = { MEMBER: 'участник', ORGANIZER: 'организатор', SERVICE: 'служебный участник', SYSTEM: 'система' };
+const ACTOR: Record<ActorKind, string> = { MEMBER: 'участник', ORGANIZER: 'организатор', SERVICE: 'служебный участник', SYSTEM: 'система' };
 
 /** VR-06 · the journal of the game for its organizer: the values now and every change — who, when, «было → стало», «за что». */
 function RoomJournal({ journal }: { journal: Journal }) {
   const name = (id: string) => journal.variables.find((v) => v.id === id)?.name ?? id;
   const member = (id: string | null) => journal.members.find((m) => m.id === id)?.name ?? '';
-  if (journal.variables.length === 0) return <p style={note}>В сборке нет переменных совместной игры — журналу нечего показывать.</p>;
+  if (journal.variables.length === 0 && journal.events.length === 0) return <p style={note}>Журнал пуст: в сборке нет переменных совместной игры, а правила игры ещё ничего не отправили.</p>;
+  // TR-17 · the rules were stopped by the limit of runs: the organizer sees it first.
+  const alarm = [...journal.events].reverse().find((e) => e.kind === 'ALARM');
   return (
     <div data-testid="room-journal" style={{ marginTop: 12 }}>
-      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Переменные игры</h4>
+      {alarm && alarm.kind === 'ALARM' && (
+        <p role="alert" data-testid="room-alarm" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: 'color-mix(in srgb, #dc2626 12%, transparent)', fontSize: 14, lineHeight: 1.5 }}>
+          <strong>Тревога, {new Date(alarm.at).toLocaleTimeString('ru-RU')}.</strong> {alarm.text}
+        </p>
+      )}
+      {journal.variables.length > 0 && <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Переменные игры</h4>}
       <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14 }}>
         {journal.variables.map((v) =>
           v.scope === 'shared' ? (
@@ -101,15 +115,28 @@ function RoomJournal({ journal }: { journal: Journal }) {
           ),
         )}
       </ul>
-      <h4 style={{ margin: '12px 0 6px', fontSize: 14 }}>Журнал изменений</h4>
-      {journal.events.length === 0 && <p style={note}>Изменений пока не было.</p>}
+      <h4 style={{ margin: '12px 0 6px', fontSize: 14 }}>Журнал изменений и сообщений</h4>
+      {journal.events.length === 0 && <p style={note}>Изменений и сообщений пока не было.</p>}
       {journal.truncated && <p style={note}>Показаны последние изменения.</p>}
       <ol style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 13 }} data-testid="room-journal-events">
         {[...journal.events].reverse().map((e) => (
-          <li key={e.seq} style={{ padding: '6px 0', borderTop: '1px solid var(--border, #eee)', overflowWrap: 'anywhere' }}>
-            <span style={{ color: 'var(--muted)' }}>{new Date(e.at).toLocaleTimeString('ru-RU')}</span> · {e.actor.name ? `${e.actor.name} (${ACTOR[e.actor.kind]})` : ACTOR[e.actor.kind]} · {name(e.variableId)}
-            {e.memberId ? ` у «${member(e.memberId)}»` : ''}: {show(e.before)} → <strong>{show(e.after)}</strong>
-            {e.note ? ` · за что: ${e.note}${e.noteHidden ? ' (скрыто от участников)' : ''}` : ''}
+          <li key={e.seq} data-kind={e.kind} style={{ padding: '6px 0', borderTop: '1px solid var(--border, #eee)', overflowWrap: 'anywhere' }}>
+            <span style={{ color: 'var(--muted)' }}>{new Date(e.at).toLocaleTimeString('ru-RU')}</span> ·{' '}
+            {e.kind === 'VARIABLE' ? (
+              <>
+                {e.actor.name ? `${e.actor.name} (${ACTOR[e.actor.kind]})` : e.actor.kind === 'SYSTEM' ? 'правило игры' : ACTOR[e.actor.kind]} · {name(e.variableId)}
+                {e.memberId ? ` у «${member(e.memberId)}»` : ''}: {show(e.before)} → <strong>{show(e.after)}</strong>
+                {e.note ? ` · за что: ${e.note}${e.noteHidden ? ' (скрыто от участников)' : ''}` : ''}
+              </>
+            ) : e.kind === 'MESSAGE' ? (
+              <>
+                сообщение от {e.from.kind === 'SERVICE' ? `«${e.from.name}» (служебный участник)` : e.from.kind === 'ORGANIZER' ? 'организатора' : '«Системы»'} {e.to ? `лично «${member(e.to)}»` : 'всем'}: <strong>{e.text}</strong>
+              </>
+            ) : e.kind === 'ALARM' ? (
+              <strong>Тревога: {e.text}</strong>
+            ) : (
+              <>правило не выполнено: {e.text}</>
+            )}
           </li>
         ))}
       </ol>

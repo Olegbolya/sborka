@@ -5,6 +5,7 @@ import { loadWorkerConfig } from './config.js';
 import { startHeartbeat } from './heartbeat.js';
 import { startBackupWatch, startDiskWatch } from './monitoring.js';
 import { startMediaProcessor } from './media/processor.js';
+import { startRoomScheduler } from './rooms/schedule.js';
 
 const config = loadWorkerConfig();
 const logger = createLogger({ service: 'blokum-worker' });
@@ -38,6 +39,8 @@ const mediaWorker = startMediaProcessor({
   logger,
   alerts,
 });
+// TR-17, TR-19 · the rules of the rooms by time and by presence (ADR-183).
+const roomScheduler = startRoomScheduler({ connection: redisConnection, db: dbHandle.db, logger });
 
 // Keep the process alive between timers (the timers themselves are unref'd so tests can exit).
 const keepAlive = setInterval(() => undefined, 60_000);
@@ -49,6 +52,7 @@ const shutdown = async (): Promise<void> => {
   backups.stop();
   await heartbeat.stop();
   await mediaWorker.close();
+  await roomScheduler.close();
   await dbHandle.close();
   await redis.quit();
   process.exit(0);

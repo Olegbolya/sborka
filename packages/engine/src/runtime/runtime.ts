@@ -1090,6 +1090,9 @@ export class Runtime {
       case 'playSound':
         this.out.effects.push({ type: 'playSound', media: a.media });
         return true;
+      case 'sendMessage':
+        // AC-23 · a message of a room is sent by the server in a rule of the room (TR-17, TR-19); a browser sends nothing.
+        return true;
       case 'effect': {
         const at = a.at ? this.targets(a.at, job)[0] : undefined;
         const box = at ? this.absBox(at) : undefined;

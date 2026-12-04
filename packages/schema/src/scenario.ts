@@ -24,7 +24,18 @@ export const Target = z.discriminatedUnion('kind', [
 ]);
 export type Target = z.infer<typeof Target>;
 
-// ── TR-01…TR-16 Triggers ──────────────────────────────────────────────────────
+/**
+ * TR-17 · the events of a room («Совместная игра», §17) a rule can wait for. «Голос подан» and «сообщение в ленте» come with the vote
+ * (P13.7) and the feed (P13.5), which make them.
+ */
+export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'variableChange'] as const;
+export type RoomEventKind = (typeof ROOM_EVENTS)[number];
+/** TR-19 · «в момент»: a date and a time on the clock of the time zone of the game, `ГГГГ-ММ-ДДTЧЧ:ММ` or with seconds. */
+export const ROOM_MOMENT = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+/** TR-19 · «каждый день в …»: `ЧЧ:ММ`. */
+export const ROOM_CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// ── TR-01…TR-19 Triggers ──────────────────────────────────────────────────────
 export const Trigger = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('tap'), source: Source }), // TR-01
   z.strictObject({ kind: z.literal('doubleTap'), source: Source }), // TR-02
@@ -54,6 +65,26 @@ export const Trigger = z.discriminatedUnion('kind', [
     motion: z.enum(['shake', 'tiltLeft', 'tiltRight', 'tiltForward', 'tiltBack']),
   }), // TR-15
   z.strictObject({ kind: z.literal('key'), key: z.string().min(1).max(20) }), // TR-16
+  /**
+   * TR-17 · an event of a room: it happens on the server and the rule runs there, for the whole room. `count` — «собралось N
+   * участников»; `variableId` — the room variable that changed.
+   */
+  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional() }),
+  /**
+   * TR-19 · by the time of a room, on the server, even if nobody has the page open: `at` — at a moment on the clock of the time zone of
+   * the game; `afterStart` / `afterEvent` — `amount` minutes or hours after the start of the game or after an event of the room;
+   * `daily` — every day at `time`.
+   */
+  z.strictObject({
+    kind: z.literal('roomTime'),
+    mode: z.enum(['at', 'afterStart', 'afterEvent', 'daily']),
+    at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
+    amount: int(1, 10000).optional(),
+    unit: z.enum(['minutes', 'hours']).optional(),
+    event: z.enum(ROOM_EVENTS).optional(),
+    count: int(2, 500).optional(),
+    time: z.string().regex(ROOM_CLOCK, 'Время — в виде ЧЧ:ММ').optional(),
+  }),
 ]);
 export type Trigger = z.infer<typeof Trigger>;
 export type TriggerKind = Trigger['kind'];
@@ -202,6 +233,17 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('answer'), questionBlockId: Id, command: z.enum(['select', 'reset']), optionId: Id.optional() }), // AC-19
   z.strictObject({ kind: z.literal('shuffle'), blockIds: z.array(Id).min(2).max(100) }), // AC-20
   z.strictObject({ kind: z.literal('playSound'), media: MediaRef }), // AC-06 for sounds without a block
+  /**
+   * AC-23 · a message of a room, sent by the server: to the feed (all), or personally to the member who did it (`actor`) or about whom
+   * the event is (`subject`); from a service member (`serviceId`), the organizer or «Система». `{{…}}` in the text are filled on the server.
+   */
+  z.strictObject({
+    kind: z.literal('sendMessage'),
+    to: z.enum(['feed', 'actor', 'subject']),
+    from: z.enum(['service', 'organizer', 'system']),
+    serviceId: Id.optional(),
+    text: z.string().trim().min(1).max(1000),
+  }),
 ]);
 
 export type ActionLeaf = z.infer<typeof ActionLeaf>;

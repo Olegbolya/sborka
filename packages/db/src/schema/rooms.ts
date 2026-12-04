@@ -36,6 +36,8 @@ export const rooms = pgTable(
       .default({ shared: {}, members: {} }),
     /** The number of the last event of the room: `GET /rooms/{код}/state?since=` gives what came after it. */
     seq: integer('seq').notNull().default(0),
+    /** TR-17 · «все в сети» was told to the rules and nobody has gone quiet since: the event comes again only after someone does. */
+    allOnline: boolean('all_online').notNull().default(false),
     startedAt: ts('started_at').notNull().defaultNow(),
     finishedAt: ts('finished_at'),
     createdAt: createdAt(),
@@ -74,6 +76,8 @@ export const roomMembers = pgTable(
     joinedAt: ts('joined_at').notNull().defaultNow(),
     lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
     leftAt: ts('left_at'),
+    /** TR-17 · «вышел из игры» by silence (no poll for 2 min) was told to the rules; the next poll clears it. */
+    awayNotedAt: ts('away_noted_at'),
   },
   (t) => [
     uniqueIndex('room_members_key_uq').on(t.keyHash),
@@ -86,7 +90,9 @@ export const roomMembers = pgTable(
  * VR-06 · the journal of a room: every change of a room variable — who (a member by a rule, the organizer, a service member and whose
  * key), when, «было → стало», «за что» and whether it is hidden from the members. Numbered by `seq` within the room.
  * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
- * the own photo (PL-30). Other kinds — entries, votes, messages — come with P13.4…P13.7.
+ * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
+ * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
+ * rule could not do, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(
@@ -108,7 +114,27 @@ export const roomEvents = pgTable(
     after: jsonb('after'),
     note: text('note'),
     noteHidden: boolean('note_hidden').notNull().default(false),
+    /** AC-23 · the text of a message, of an alarm or of a problem of a rule. */
+    text: text('text'),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('room_events_seq_uq').on(t.roomId, t.seq), index('room_events_actor_idx').on(t.actorMemberId, t.createdAt)],
+);
+
+/**
+ * TR-17, TR-19 · every run of a rule of a room (ADR-183): the limit of runs a minute counts these, and `key` makes a run happen once —
+ * a rule of time once a moment (`t:{ms}`), «собралось N» and «только один раз» once a room. A run without a key may repeat.
+ */
+export const roomRuleRuns = pgTable(
+  'room_rule_runs',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    ruleId: text('rule_id').notNull(),
+    key: text('key'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_rule_runs_key_uq').on(t.roomId, t.ruleId, t.key), index('room_rule_runs_room_idx').on(t.roomId, t.createdAt)],
 );

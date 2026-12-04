@@ -7,6 +7,7 @@ import { type ProjectDocument, type Variable, createId } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 import { PlayService } from '../play/play.service.js';
 import { DB } from '../tokens.js';
+import { RoomRulesService } from './room-rules.service.js';
 import { type MemberRow, type RoomRow, RoomsService } from './rooms.service.js';
 
 /** PL-28 · the answer of `state` is cut to this size: the oldest events go first, the values always stay. */
@@ -24,12 +25,35 @@ const CACHE_KEPT = 2000;
 /** Who changed a value, as the journal shows it (VR-06). */
 export type RoomActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
 
-export interface RoomEventView extends RoomChangeView {
+export interface RoomVariableEventView extends RoomChangeView {
   seq: number;
   at: string;
   kind: 'VARIABLE';
   actor: { kind: RoomActorKind; memberId: string | null; name: string | null };
 }
+
+/** AC-23 · a message of a rule: to the feed (`to` null) — seen by all; personal — by its addressee and the organizer only. */
+export interface RoomMessageView {
+  seq: number;
+  at: string;
+  kind: 'MESSAGE';
+  from: { kind: RoomActorKind; memberId: string | null; name: string };
+  to: string | null;
+  text: string;
+}
+
+/** For the organizer only: the rules were stopped (too many runs — a loop) or a rule could not do something. */
+export interface RoomNoticeView {
+  seq: number;
+  at: string;
+  kind: 'ALARM' | 'RULE_PROBLEM';
+  text: string;
+}
+
+export type RoomEventView = RoomVariableEventView | RoomMessageView | RoomNoticeView;
+
+/** Who speaks in a message, as the members see it. */
+const SPEAKER: Record<RoomActorKind, string> = { MEMBER: 'Участник', ORGANIZER: 'Организатор', SERVICE: 'Служебный участник', SYSTEM: 'Система' };
 
 export interface RoomStateAnswer {
   seq: number;
@@ -90,6 +114,7 @@ export class RoomStateService {
     @Inject(DB) private readonly db: Db,
     private readonly rooms: RoomsService,
     private readonly play: PlayService,
+    private readonly rules: RoomRulesService,
   ) {}
 
   /**
@@ -121,7 +146,9 @@ export class RoomStateService {
       await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'VARIABLE', actorKind: 'MEMBER', actorMemberId: me.id, ruleId: ref.ruleId, variableId: c.variableId, memberId: c.memberId, before: c.before, after: c.after, note: c.note, noteHidden: c.noteHidden, createdAt: now });
       return { seq, change: c };
     });
-    await this.db.update(schema.roomMembers).set({ lastSeenAt: now }).where(eq(schema.roomMembers.id, me.id));
+    await this.db.update(schema.roomMembers).set({ lastSeenAt: now, awayNotedAt: null }).where(eq(schema.roomMembers.id, me.id));
+    // TR-17 · «переменная комнаты изменилась»: the member changed it; for «у каждого своя» it is about the member whose value it is.
+    if (result.change) await this.rules.fire(room.id, { kind: 'variableChange', actor: me.id, subject: result.change.memberId, variableId: result.change.variableId }, now);
     const def = doc.variables.find((v) => v.id === result.change?.variableId);
     return { seq: result.seq, change: result.change ? roomChangeFor(def, result.change, { kind: 'member', memberId: me.id }) : null };
   }
@@ -136,7 +163,8 @@ export class RoomStateService {
     if (!me) throw fail(403, 'NOT_A_MEMBER', 'Вы не участник этой игры.');
     const since = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(Number(sinceRaw) || 0)));
     // PL-29 · every poll keeps the member «в сети», also one answered from the cache.
-    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now }).where(eq(schema.roomMembers.id, me.id));
+    // TR-17 · a member back after a silence may be «вышел» again later: the mark of the silence is cleared.
+    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now, awayNotedAt: null }).where(eq(schema.roomMembers.id, me.id));
     const key = `${room.id}:${me.id}:${since}`;
     const hit = this.cache.get(key);
     if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return hit.answer;
@@ -169,7 +197,7 @@ export class RoomStateService {
    * VR-06 · the organizer sets a value by hand (a correction, a transfer «от организатора»): it goes through the same lock and the
    * same journal as a change by a rule.
    */
-  async setByOrganizer(userId: string, projectId: string, code: string, body: { variableId?: unknown; memberId?: unknown; value?: unknown; note?: unknown }, now = new Date()): Promise<RoomEventView> {
+  async setByOrganizer(userId: string, projectId: string, code: string, body: { variableId?: unknown; memberId?: unknown; value?: unknown; note?: unknown }, now = new Date()): Promise<RoomVariableEventView> {
     const room = await this.rooms.roomOfOwner(userId, projectId, code);
     if (room.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — изменить уже ничего нельзя.');
     const doc = await this.doc(room.versionId);
@@ -196,7 +224,8 @@ export class RoomStateService {
       const [inserted] = await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'VARIABLE', actorKind: 'ORGANIZER', variableId: def.id, memberId: target, before, after: value, note, noteHidden: false, createdAt: now }).returning();
       return inserted!;
     });
-    return this.eventView(row, def, { kind: 'organizer' }, new Map())!;
+    await this.rules.fire(room.id, { kind: 'variableChange', actor: null, subject: target, variableId: def.id }, now);
+    return this.eventView(row, def, { kind: 'organizer' }, new Map()) as RoomVariableEventView;
   }
 
   // ── Inside ──────────────────────────────────────────────────────────────
@@ -240,9 +269,17 @@ export class RoomStateService {
   }
 
   private eventView(r: EventRow, def: Variable | undefined, viewer: RoomViewer, names: Map<string, string>): RoomEventView | null {
+    const base = { seq: r.seq, at: r.createdAt.toISOString() };
+    if (r.kind === 'MESSAGE') {
+      if (viewer.kind === 'member' && r.memberId !== null && r.memberId !== viewer.memberId) return null;
+      const kind = r.actorKind as RoomActorKind;
+      return { ...base, kind: 'MESSAGE', from: { kind, memberId: r.actorMemberId, name: (r.actorMemberId ? names.get(r.actorMemberId) : undefined) ?? SPEAKER[kind] }, to: r.memberId, text: r.text ?? '' };
+    }
+    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.text ?? '' } : null;
+    if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
     if (!change) return null;
-    return { seq: r.seq, at: r.createdAt.toISOString(), kind: 'VARIABLE', actor: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: r.actorMemberId ? (names.get(r.actorMemberId) ?? null) : null }, ...change };
+    return { ...base, kind: 'VARIABLE', actor: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: r.actorMemberId ? (names.get(r.actorMemberId) ?? null) : null }, ...change };
   }
 
   /** The document of the version the room plays: versions never change, so it is kept after the first read. */

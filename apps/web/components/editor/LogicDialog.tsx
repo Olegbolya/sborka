@@ -1,5 +1,5 @@
 'use client';
-import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type RoomSettings, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
@@ -296,6 +296,21 @@ function SettingsBlock({ doc }: { doc: ProjectDocument }) {
   );
 }
 
+/** TR-19 · the time zones of Russia, named as people know them. */
+const ROOM_TIME_ZONE_TITLES: ReadonlyArray<readonly [(typeof ROOM_TIME_ZONES)[number], string]> = [
+  ['Europe/Kaliningrad', 'Калининград (МСК−1)'],
+  ['Europe/Moscow', 'Москва (МСК)'],
+  ['Europe/Samara', 'Самара (МСК+1)'],
+  ['Asia/Yekaterinburg', 'Екатеринбург (МСК+2)'],
+  ['Asia/Omsk', 'Омск (МСК+3)'],
+  ['Asia/Krasnoyarsk', 'Красноярск (МСК+4)'],
+  ['Asia/Irkutsk', 'Иркутск (МСК+5)'],
+  ['Asia/Yakutsk', 'Якутск (МСК+6)'],
+  ['Asia/Vladivostok', 'Владивосток (МСК+7)'],
+  ['Asia/Magadan', 'Магадан (МСК+8)'],
+  ['Asia/Kamchatka', 'Камчатка (МСК+9)'],
+];
+
 /** PL-27 · «Совместная игра» (§17): the project can be started as a room from the cabinet; the places and who reads the journal. */
 function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
   const apply = useEditor((s) => s.apply);
@@ -330,6 +345,13 @@ function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
               ['all', 'Все участники'],
             ]}
             onChange={(v) => set({ journal: v }, 'Журнал игры')}
+          />
+          <SelectInput<NonNullable<RoomSettings['timeZone']>>
+            control="settings.room.timeZone"
+            label="Часы игры (для правил «Время игры»)"
+            value={room.timeZone ?? 'Europe/Moscow'}
+            options={ROOM_TIME_ZONE_TITLES}
+            onChange={(v) => set({ timeZone: v }, 'Часы игры')}
           />
           <ServiceMembersBlock members={room.serviceMembers ?? []} />
         </>

@@ -309,6 +309,13 @@
       "when": 1796419984639,
       "tag": "0043_curvy_goliath",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796422150400,
+      "tag": "0044_dazzling_zombie",
+      "breakpoints": true
     }
   ]
 }

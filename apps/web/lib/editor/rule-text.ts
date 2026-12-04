@@ -6,6 +6,8 @@ export interface Names {
   blocks: Map<string, string>;
   variables: Map<string, string>;
   screens: Map<string, string>;
+  /** PL-31 · the service members of the game, who speak in the messages of the rules (AC-23). */
+  services?: Map<string, string>;
 }
 
 export function namesOf(doc: ProjectDocument): Names {
@@ -13,6 +15,7 @@ export function namesOf(doc: ProjectDocument): Names {
     blocks: new Map(allBlocks(doc).map(({ block }) => [block.id, block.name])),
     variables: new Map(doc.variables.map((v) => [v.id, v.name])),
     screens: new Map(doc.screens.map((s) => [s.id, s.name])),
+    services: new Map((doc.settings.room?.serviceMembers ?? []).map((m) => [m.id, m.name])),
   };
 }
 
@@ -68,8 +71,46 @@ export function describeTrigger(t: Trigger, n: Names): string {
       return MOTIONS[t.motion]!;
     case 'key':
       return `нажали клавишу ${q(t.key)}`;
+    case 'room':
+      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n)}`;
+    case 'roomTime':
+      if (t.mode === 'at') return `в игре наступило ${t.at ? t.at.replace('T', ' в ') : 'время'}`;
+      if (t.mode === 'afterStart') return `через ${span(t.amount, t.unit)} после начала игры`;
+      if (t.mode === 'afterEvent') return `через ${span(t.amount, t.unit)} после события «${t.event ? roomEvent(t.event, t.count, undefined, n) : 'событие не выбрано'}»`;
+      return `каждый день в ${t.time ?? '—'}`;
   }
 }
+
+/** TR-17 · the events of a room, as a rule tells them. */
+export const ROOM_EVENT_TITLES: Record<string, string> = {
+  joined: 'участник вошёл в игру',
+  left: 'участник вышел из игры',
+  gathered: 'собралось участников',
+  allOnline: 'все участники в сети',
+  profileView: 'открыли карточку участника',
+  variableChange: 'изменилась переменная комнаты',
+};
+
+function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names): string {
+  if (event === 'gathered') return `собралось ${count ?? 2} ${plural(count ?? 2, 'участник', 'участника', 'участников')}`;
+  if (event === 'variableChange') return variableId ? `изменилась переменная комнаты ${variable(n, variableId)}` : 'изменилась любая переменная комнаты';
+  return ROOM_EVENT_TITLES[event] ?? event;
+}
+
+function plural(k: number, one: string, few: string, many: string): string {
+  const m10 = k % 10;
+  const m100 = k % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+const UNITS = { minutes: ['минуту', 'минуты', 'минут'], hours: ['час', 'часа', 'часов'] } as const;
+const span = (amount: number | undefined, unit: 'minutes' | 'hours' | undefined) => {
+  const k = amount ?? 1;
+  const [one, few, many] = UNITS[unit ?? 'minutes'];
+  return `${k} ${plural(k, one, few, many)}`;
+};
 
 const OPS: Record<string, string> = { eq: '=', ne: '≠', gt: '>', lt: '<', gte: '≥', lte: '≤', contains: 'содержит', empty: 'пусто' };
 
@@ -139,6 +180,11 @@ export function describeAction(a: Action, n: Names): string {
       return `перемешать ${a.blockIds.length} блоков`;
     case 'playSound':
       return 'сыграть звук';
+    case 'sendMessage': {
+      const from = a.from === 'service' ? q(n.services?.get(a.serviceId ?? '') ?? 'служебный участник не выбран') : a.from === 'organizer' ? 'организатора' : 'Системы';
+      const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : 'лично тому, о ком событие';
+      return `сообщение ${to} от ${from}: ${q(a.text.length > 40 ? `${a.text.slice(0, 40)}…` : a.text)}`;
+    }
     case 'if':
       return `если ${describeCondition(a.if, n)}`;
     case 'repeat':

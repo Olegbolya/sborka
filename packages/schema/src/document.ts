@@ -73,6 +73,21 @@ export const ServiceMember = z.strictObject({
 });
 export type ServiceMember = z.infer<typeof ServiceMember>;
 
+/** TR-19 · the time zones of Russia the clock of a game may be set to (the creator's one). */
+export const ROOM_TIME_ZONES = [
+  'Europe/Kaliningrad',
+  'Europe/Moscow',
+  'Europe/Samara',
+  'Asia/Yekaterinburg',
+  'Asia/Omsk',
+  'Asia/Krasnoyarsk',
+  'Asia/Irkutsk',
+  'Asia/Yakutsk',
+  'Asia/Vladivostok',
+  'Asia/Magadan',
+  'Asia/Kamchatka',
+] as const;
+
 /** PL-27 · the settings of «Совместная игра»: switched on, the members a room takes at most (within the tariff), who reads the journal. */
 export const RoomSettings = z.strictObject({
   enabled: z.boolean().default(false),
@@ -81,6 +96,8 @@ export const RoomSettings = z.strictObject({
   journal: z.enum(ROOM_JOURNAL_READERS).default('organizer'),
   /** PL-31 · the characters every room of the project has from its start. */
   serviceMembers: z.array(ServiceMember).max(SERVICE_MEMBERS_MAX).optional(),
+  /** TR-19 · the clock of «в момент» and «каждый день в …»: the time zone of the creator; absent — Moscow. */
+  timeZone: z.enum(ROOM_TIME_ZONES).optional(),
 });
 export type RoomSettings = z.infer<typeof RoomSettings>;
 

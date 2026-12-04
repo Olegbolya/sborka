@@ -470,6 +470,41 @@ function Field({ field, value, onChange, place, ctx }: { field: SField; value: V
       const body = <TextInput control={`text:${field.label}`} label={field.label} value={str(value[field.key], '')} max={4000} onChange={(t) => set(field.key, t || undefined)} />;
       return field.optional ? optionalToggle(field.key, field.label, () => 'M0 0 L100 0', value[field.key] !== undefined, body) : body;
     }
+    case 'serviceMember': {
+      // PL-31 · the characters the creator added in «Логика → Совместная игра».
+      const services = ctx.doc.settings.room?.serviceMembers ?? [];
+      const current = str(value[field.key], '');
+      return (
+        <SelectInput<string>
+          control={`service:${field.label}`}
+          label={field.label}
+          value={current || NONE}
+          options={[[NONE, services.length === 0 ? 'Добавьте служебного участника в «Логика → Результаты»' : current ? 'Участник удалён — выберите другого' : 'Выберите участника'], ...services.map((m) => [m.id, m.name] as const)]}
+          onChange={(v) => set(field.key, v === NONE ? undefined : v)}
+        />
+      );
+    }
+    case 'moment':
+    case 'clock': {
+      // TR-19 · the date and time (or the time of the day) on the clock of the game; the schema keeps ГГГГ-ММ-ДДTЧЧ:ММ and ЧЧ:ММ.
+      const moment = field.t === 'moment';
+      return (
+        <label className="ed-field" data-control={`${field.t}:${field.label}`}>
+          <span>{field.label}</span>
+          <input
+            type={moment ? 'datetime-local' : 'time'}
+            aria-label={field.label}
+            step={moment ? 1 : 60}
+            value={str(value[field.key], '')}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') return;
+              set(field.key, moment ? raw.slice(0, 19) : raw.slice(0, 5));
+            }}
+          />
+        </label>
+      );
+    }
     case 'select':
       return (
         <SelectInput<string>
@@ -571,6 +606,19 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
       if (f.key === 'timerBlockId') return value.mode === 'timerEnd';
     }
     if (spec.kind === 'goTo' && f.key === 'screenId') return value.to === 'screen';
+    // TR-17, TR-19, AC-23 · the fields of a room part follow its choice: the count of «собралось», the variable, the moment, the span.
+    if (spec.kind === 'room') {
+      if (f.key === 'count') return value.event === 'gathered';
+      if (f.key === 'variableId') return value.event === 'variableChange';
+    }
+    if (spec.kind === 'roomTime') {
+      if (f.key === 'at') return value.mode === 'at';
+      if (f.key === 'time') return value.mode === 'daily';
+      if (f.key === 'amount' || f.key === 'unit') return value.mode === 'afterStart' || value.mode === 'afterEvent';
+      if (f.key === 'event') return value.mode === 'afterEvent';
+      if (f.key === 'count') return value.mode === 'afterEvent' && value.event === 'gathered';
+    }
+    if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
     return true;
   };
   return (

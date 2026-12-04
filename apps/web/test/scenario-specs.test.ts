@@ -24,10 +24,10 @@ function context(): MakeContext {
 }
 
 describe('P3.8 · SC-02 · схема ⊆ интерфейс: всё, что есть в схеме сценариев, можно выбрать и настроить в редакторе', () => {
-  it('SC-02 · триггеры TR-01…TR-16: список редактора равен списку схемы, поля покрывают все ключи', () => {
+  it('SC-02 · триггеры TR-01…TR-17, TR-19: список редактора равен списку схемы, поля покрывают все ключи', () => {
     expect(TRIGGERS.map((s) => s.kind).sort()).toEqual(kindsOf(Trigger as never).sort());
     for (const spec of TRIGGERS) expect(keysOf(spec.fields).sort(), spec.kind).toEqual(shapeOf(Trigger as never, spec.kind).sort());
-    expect(TRIGGERS).toHaveLength(16);
+    expect(TRIGGERS).toHaveLength(18);
   });
 
   it('SC-02 · условия CN-01…CN-06: редактор условий знает пять видов схемы и группу, и каждый новый вид проходит схему', () => {
@@ -37,7 +37,7 @@ describe('P3.8 · SC-02 · схема ⊆ интерфейс: всё, что е�
     for (const kind of CONDITION_KINDS) expect(() => Condition.parse(newCondition(kind, ctx)), kind).not.toThrow();
   });
 
-  it('SC-02 · действия AC-01…AC-20: все виды схемы плюс «Если» и «Повторить», поля покрывают ключи', () => {
+  it('SC-02 · действия AC-01…AC-20, AC-23: все виды схемы плюс «Если» и «Повторить», поля покрывают ключи', () => {
     const leaves = ACTIONS.filter((s) => s.kind !== 'if' && s.kind !== 'repeat');
     expect(leaves.map((s) => s.kind).sort()).toEqual(kindsOf(ActionLeaf as never).sort());
     for (const spec of leaves) expect(keysOf(spec.fields).sort(), spec.kind).toEqual(shapeOf(ActionLeaf as never, spec.kind).sort());

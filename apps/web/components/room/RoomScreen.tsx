@@ -3,7 +3,7 @@ import { type RoomRenderState } from '@blokum/renderer';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
-import { type RoomStateAnswer } from '../../lib/play/room-sync';
+import { type RoomMessage, type RoomStateAnswer } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
 import { Player } from '../play/Player';
 import './room.css';
@@ -119,10 +119,45 @@ function RoomGame({ code, onStatus, cards }: { code: string; onStatus: (answer: 
   );
 }
 
+/** AC-23 · the messages of the game the member sees: the last ones, newest first. */
+const MESSAGES_KEPT = 30;
+const MESSAGES_SHOWN = 3;
+
+/**
+ * AC-23 · the messages the rules of the room send (from a service member, the organizer or «Система»): to all, or to this member
+ * personally. They come with the poll of the state; a reader of the screen hears each new one.
+ */
+function RoomMessages({ messages, meId }: { messages: RoomMessage[]; meId: string }) {
+  const [all, setAll] = useState(false);
+  if (messages.length === 0) return null;
+  const shown = all ? messages : messages.slice(0, MESSAGES_SHOWN);
+  return (
+    <section className="rm-messages" aria-label="Сообщения игры" data-testid="room-messages">
+      <h2>Сообщения игры</h2>
+      <ol role="log" aria-live="polite">
+        {shown.map((m) => (
+          <li key={m.seq} className={m.to ? 'rm-message rm-personal' : 'rm-message'} data-testid="room-message">
+            <strong className="rm-message-from">{m.from.name}</strong>
+            {m.to === meId && <span className="rm-message-tag">лично вам</span>}
+            <span className="rm-message-time">{new Date(m.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>
+            <p className="rm-message-text">{m.text}</p>
+          </li>
+        ))}
+      </ol>
+      {messages.length > MESSAGES_SHOWN && (
+        <button type="button" className="rm-btn rm-secondary rm-small" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Свернуть' : `Все сообщения (${messages.length})`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** PL-27, PL-29 · the page `/g/{code}`: the entry with a nick and the consent, then the room with the others and «Покинуть игру». */
 export function RoomScreen({ code }: { code: string }) {
   const [view, setView] = useState<RoomView | null>(null);
   const [missing, setMissing] = useState(false);
+  const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [name, setName] = useState('');
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -267,12 +302,19 @@ export function RoomScreen({ code }: { code: string }) {
             {error}
           </p>
         )}
+        <RoomMessages messages={messages} meId={me.id} />
         <RoomGame
           code={code}
           cards={cards}
           onStatus={(answer) => {
             // The game ended or the member was excluded: the page shows it at once instead of the game.
             if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();
+            const fresh = answer.events.filter((e): e is RoomMessage => e.kind === 'MESSAGE');
+            if (fresh.length > 0)
+              setMessages((old) => {
+                const known = new Set(old.map((m) => m.seq));
+                return [...fresh.filter((m) => !known.has(m.seq)).reverse(), ...old].slice(0, MESSAGES_KEPT);
+              });
           }}
         />
         <details className="rm-members" open>

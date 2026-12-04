@@ -5,6 +5,7 @@ import { type Db } from '@blokum/db';
 import { type ApiConfig } from './config.js';
 import { HealthController, type HealthProbes } from './health/health.controller.js';
 import { AllExceptionsFilter } from './observability/exception.filter.js';
+import type { RoomJobSink } from '@blokum/db';
 import { ALERTS, API_CONFIG, CAPTCHA_VERIFIER, EMAIL_SENDER, HEALTH_PROBES, LOGGER, OAUTH_STATE_STORE, OTP_SENDER } from './tokens.js';
 import { DatabaseModule } from './database.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -69,6 +70,8 @@ export interface AppDeps {
   emailSender?: EmailSender | null;
   /** P4.1: override the BullMQ queue (no-op stub in tests). */
   mediaQueue?: IMediaQueue;
+  /** TR-19 · override of the queue of the jobs of time of the rooms (tests record the jobs). */
+  roomSchedule?: RoomJobSink;
   /** Extra controllers (used by tests to exercise error handling). */
   extraControllers?: DynamicModule['controllers'];
   extraProviders?: Provider[];
@@ -91,7 +94,7 @@ export class AppModule {
     const emailSender: EmailSender | null = deps.emailSender !== undefined ? deps.emailSender : production ? null : new DevEmailSender();
     return {
       module: AppModule,
-      imports: [DatabaseModule.forRoot(deps.db), AdminModule.register({ alerts: deps.alerts, emailSender, config, probes: deps.probes, linkReputation: deps.linkReputation !== undefined ? deps.linkReputation : config.safeBrowsingKey ? new YandexSafeBrowsing(config.safeBrowsingKey) : null }), AuthModule, MailModule, MediaModule.register(config, deps.mediaQueue), ProjectsModule.register(config.webUrl, config.requireAgeRating === true, config.mediaDir, config.exportsDir), ThemesModule.register(config), PlayModule.register(config, deps.captchaFetch), ReportsModule.register(config), FontsModule.register(config), PaymentsModule.register(config, deps.paymentProvider), LibraryModule.register(config), EditorModule, VkModule.register(config, deps.vkFetch), WebhooksModule.register(config, deps.webhookSender), BoardModule],
+      imports: [DatabaseModule.forRoot(deps.db), AdminModule.register({ alerts: deps.alerts, emailSender, config, probes: deps.probes, linkReputation: deps.linkReputation !== undefined ? deps.linkReputation : config.safeBrowsingKey ? new YandexSafeBrowsing(config.safeBrowsingKey) : null }), AuthModule, MailModule, MediaModule.register(config, deps.mediaQueue), ProjectsModule.register(config.webUrl, config.requireAgeRating === true, config.mediaDir, config.exportsDir), ThemesModule.register(config), PlayModule.register(config, deps.captchaFetch, { logger: deps.logger, ...(deps.roomSchedule ? { schedule: deps.roomSchedule } : {}) }), ReportsModule.register(config), FontsModule.register(config), PaymentsModule.register(config, deps.paymentProvider), LibraryModule.register(config), EditorModule, VkModule.register(config, deps.vkFetch), WebhooksModule.register(config, deps.webhookSender), BoardModule],
       controllers: [
         HealthController,
         ...(config.phoneLogin ? [OtpController] : []),

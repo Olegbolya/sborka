@@ -11,8 +11,23 @@ export interface RoomStateAnswer {
   status: 'ACTIVE' | 'FINISHED';
   me: { id: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED' };
   values: { shared: Record<string, unknown>; mine: Record<string, unknown>; members: Record<string, Record<string, unknown>> };
-  events: Array<{ seq: number; variableId: string; before: unknown; after: unknown; valueHidden: boolean; note: string | null; noteHidden: boolean }>;
+  events: RoomStateEvent[];
   truncated: boolean;
+}
+
+/** A change of a room variable (VR-06) or a message of a rule (AC-23) in the answer of `state`. */
+export type RoomStateEvent =
+  | { seq: number; at: string; kind: 'VARIABLE'; variableId: string; before: unknown; after: unknown; valueHidden: boolean; note: string | null; noteHidden: boolean }
+  | RoomMessage;
+
+/** AC-23 · a message of the game: to all (`to` null) or to this member personally. */
+export interface RoomMessage {
+  seq: number;
+  at: string;
+  kind: 'MESSAGE';
+  from: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string };
+  to: string | null;
+  text: string;
 }
 
 export interface RoomSyncHooks {

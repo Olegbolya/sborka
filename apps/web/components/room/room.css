@@ -217,6 +217,7 @@ img.rm-avatar {
   padding-top: 30px;
 }
 .rm-playing > .rm-error,
+.rm-messages,
 .rm-members {
   position: relative;
   z-index: 5;
@@ -239,4 +240,58 @@ img.rm-avatar {
   cursor: pointer;
   font-weight: 600;
   padding: 8px 0;
+}
+
+/* AC-23 · the messages of the rules of the game: to all, or personally to this member. */
+.rm-messages {
+  /* Above the fixed background layers of the player's page, like the bar and the list of members. */
+  width: calc(100% - 32px);
+  max-width: 528px;
+  margin: 12px auto;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.rm-messages h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.rm-messages ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.rm-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  overflow-wrap: anywhere;
+}
+.rm-message.rm-personal {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.rm-message-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.rm-message-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rm-message-text {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
 }

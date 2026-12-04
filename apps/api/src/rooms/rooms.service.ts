@@ -13,6 +13,7 @@ import { PlayService } from '../play/play.service.js';
 import { operatorInfoProblem } from '../projects/projects.service.js';
 import { buildSvg, DEFAULT_QR_STYLE, type PrintLayout, renderPdf, renderPng } from '../projects/qr-render.js';
 import { API_CONFIG, DB } from '../tokens.js';
+import { RoomRulesService } from './room-rules.service.js';
 
 const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 /** PL-29 · «в сети» — the page asked within these 15 s; no question for 2 min — «вышел из игры». */
@@ -110,6 +111,7 @@ export class RoomsService {
     @Inject(API_CONFIG) private readonly config: ApiConfig,
     private readonly play: PlayService,
     private readonly entitlements: EntitlementsService,
+    private readonly rules: RoomRulesService,
     @Optional() private readonly safety?: SafetyService,
     @Optional() @Inject(PLAY_CAPTCHA) private readonly captcha?: PlayCaptcha | null,
   ) {}
@@ -156,6 +158,8 @@ export class RoomsService {
       const members = service.length ? await tx.insert(schema.roomMembers).values(service).returning() : [];
       return { row: row!, members };
     });
+    // TR-19 · the jobs of time of the room: «в момент», «через N от начала», «каждый день».
+    await this.rules.scheduleStart(roomId, p.doc, now);
     return this.summaryOf(created.row, created.members, now);
   }
 
@@ -219,7 +223,9 @@ export class RoomsService {
     const known = await this.memberByCookie(room, cookie);
     if (known) {
       if (known.status === 'EXCLUDED') throw fail(403, 'EXCLUDED', 'Вас исключили из этой игры.');
-      await this.db.update(schema.roomMembers).set({ status: 'IN_GAME', lastSeenAt: now, leftAt: null }).where(eq(schema.roomMembers.id, known.id));
+      await this.db.update(schema.roomMembers).set({ status: 'IN_GAME', lastSeenAt: now, leftAt: null, awayNotedAt: null }).where(eq(schema.roomMembers.id, known.id));
+      // TR-17 · «вошёл» is also a member who left by «Покинуть игру» and came back.
+      if (known.status === 'LEFT') await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
       return { view: await this.view(code, cookie, now), key: null };
     }
     // The project may have been blocked or unpublished since the game began: nobody new comes in then.
@@ -257,6 +263,7 @@ export class RoomsService {
       });
     });
     const token = `${memberId}.${key}`;
+    await this.rules.fire(room.id, { kind: 'joined', actor: memberId, subject: memberId }, now);
     return { view: await this.view(code, token, now), key: token };
   }
 
@@ -265,7 +272,10 @@ export class RoomsService {
     const room = await this.roomByCode(code);
     const me = await this.memberByCookie(room, cookie);
     if (!me) throw fail(403, 'NOT_A_MEMBER', 'Вы не участник этой игры.');
-    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ status: 'LEFT', leftAt: now }).where(eq(schema.roomMembers.id, me.id));
+    if (room.status === 'ACTIVE' && me.status === 'IN_GAME') {
+      await this.db.update(schema.roomMembers).set({ status: 'LEFT', leftAt: now }).where(eq(schema.roomMembers.id, me.id));
+      await this.rules.fire(room.id, { kind: 'left', actor: me.id, subject: me.id }, now);
+    }
     return this.publicView(room, await this.memberByCookie(room, cookie), now);
   }
 

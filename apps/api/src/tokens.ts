@@ -16,3 +16,5 @@ export const LINK_REPUTATION = Symbol('LINK_REPUTATION');
 export const VK_FETCH = Symbol('VK_FETCH');
 /** D-07 · replaces the HTTP call of the webhook (tests). */
 export const WEBHOOK_SENDER = Symbol('WEBHOOK_SENDER');
+/** TR-19 · where the jobs of time of the rooms go (the BullMQ queue `room-schedule`; a recording sink in tests). */
+export const ROOM_SCHEDULE = Symbol('ROOM_SCHEDULE');

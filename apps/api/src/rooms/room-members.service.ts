@@ -9,6 +9,7 @@ import { SignatureError, checkSignature } from '../media/signatures.js';
 import { LocalStorageService, servedKey } from '../media/storage.js';
 import { DB } from '../tokens.js';
 import { type MemberRow, type RoomPublicView, type RoomRow, RoomsService } from './rooms.service.js';
+import { RoomRulesService } from './room-rules.service.js';
 
 /** PL-30 · the photo of a member: at most this size, and at most so many changes an hour. */
 export const AVATAR_MAX_BYTES = 10 * 1024 * 1024;
@@ -35,6 +36,7 @@ export class RoomMembersService {
     private readonly rooms: RoomsService,
     private readonly media: MediaService,
     private readonly storage: LocalStorageService,
+    private readonly rules: RoomRulesService,
   ) {}
 
   /**
@@ -49,7 +51,7 @@ export class RoomMembersService {
     const [whose] = await this.db.select({ id: schema.roomMembers.id }).from(schema.roomMembers).where(and(eq(schema.roomMembers.id, target), eq(schema.roomMembers.roomId, room.id)));
     if (!whose) throw fail(404, 'NOT_FOUND', 'Такого участника в игре нет.');
     if (target === me.id) return { recorded: false };
-    return this.db.transaction(async (tx) => {
+    const out = await this.db.transaction(async (tx) => {
       const [locked] = await tx.select({ seq: schema.rooms.seq, status: schema.rooms.status }).from(schema.rooms).where(eq(schema.rooms.id, room.id)).for('update');
       if (locked?.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена.');
       const views = and(eq(schema.roomEvents.roomId, room.id), eq(schema.roomEvents.kind, 'PROFILE_VIEW'), eq(schema.roomEvents.actorMemberId, me.id));
@@ -62,6 +64,9 @@ export class RoomMembersService {
       await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'PROFILE_VIEW', actorKind: 'MEMBER', actorMemberId: me.id, memberId: target, createdAt: now });
       return { recorded: true };
     });
+    // TR-17 · «открыл карточку»: who opened it did it, whose card it is — the event is about that member.
+    if (out.recorded) await this.rules.fire(room.id, { kind: 'profileView', actor: me.id, subject: target }, now);
+    return out;
   }
 
   /**

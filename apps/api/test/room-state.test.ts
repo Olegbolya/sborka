@@ -6,7 +6,7 @@ import { type ProjectDocument, type Variable, createBlock } from '@blokum/schema
 import { API_PREFIX } from '../src/app.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
-import { ACTS_PER_WINDOW, STATE_MAX_BYTES, type RoomEventView, type RoomJournal, type RoomStateAnswer } from '../src/rooms/room-state.service.js';
+import { type RoomVariableEventView, ACTS_PER_WINDOW, STATE_MAX_BYTES, type RoomEventView, type RoomJournal, type RoomStateAnswer } from '../src/rooms/room-state.service.js';
 import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
 
 const OPERATOR = { name: 'ИП Петрова Анна Сергеевна', email: 'anna@studio.ru', inn: '123456789012', purpose: 'Проведение игры', retentionPeriod: '1 месяц' };
@@ -23,6 +23,8 @@ const VARIABLES: Variable[] = [
 ];
 /** The places of the actions in the rule «pravilo_igry» (its order below). */
 const AT = { plus: [0], tainaya: [1], lichnyi: [2], otkrytyi: [3], spisok: [4], mestnyi: [5] };
+
+const onlyVariables = (events: RoomEventView[]): RoomVariableEventView[] => events.filter((e): e is RoomVariableEventView => e.kind === 'VARIABLE');
 
 describe('PL-28 · VR-05 · VR-06 · общее состояние комнаты: переменные, журнал, что видит каждый', () => {
   const pg = pgSkipGuard();
@@ -126,10 +128,10 @@ describe('PL-28 · VR-05 · VR-06 · общее состояние комнат�
     expect(seen.seq).toBe(10);
 
     const journal = (await call(owner.cookie, 'get', `/projects/${id}/rooms/${code}/journal`).expect(200)).body as RoomJournal;
-    expect(journal.events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    journal.events.forEach((e, i) => expect(e).toMatchObject({ kind: 'VARIABLE', variableId: 'balans', memberId: null, before: i, after: i + 1, note: 'за ход', actor: { kind: 'MEMBER' } }));
+    expect(onlyVariables(journal.events).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    onlyVariables(journal.events).forEach((e, i) => expect(e).toMatchObject({ kind: 'VARIABLE', variableId: 'balans', memberId: null, before: i, after: i + 1, note: 'за ход', actor: { kind: 'MEMBER' } }));
     // Кто: каждый из десяти — по одному разу, с именем.
-    expect(new Set(journal.events.map((e) => e.actor.name))).toEqual(new Set(['Аня', 'Борис', 'Вера', 'Глеб', 'Даша', 'Егор', 'Женя', 'Зоя', 'Илья', 'Катя']));
+    expect(new Set(onlyVariables(journal.events).map((e) => e.actor.name))).toEqual(new Set(['Аня', 'Борис', 'Вера', 'Глеб', 'Даша', 'Егор', 'Женя', 'Зоя', 'Илья', 'Катя']));
     const [row] = await db.db.select({ state: schema.rooms.state, seq: schema.rooms.seq }).from(schema.rooms).where(eq(schema.rooms.code, code));
     expect(row).toMatchObject({ seq: 10, state: { shared: { balans: 10 } } });
   });
@@ -148,14 +150,14 @@ describe('PL-28 · VR-05 · VR-06 · общее состояние комнат�
     expect(forBoris.values.mine).toEqual({ lichnyi: 0, otkrytyi: 0 });
     expect(forBoris.values.members).toEqual({ [anna.id]: { otkrytyi: 2 } });
     // «+15, за что: скрыто»: изменение тайного счёта видно как событие без значения и без подписи; чужие личные баллы — не видны вовсе.
-    const hidden = forBoris.events.find((e) => e.variableId === 'tainaya')!;
+    const hidden = onlyVariables(forBoris.events).find((e) => e.variableId === 'tainaya')!;
     expect(hidden).toMatchObject({ before: null, after: null, valueHidden: true, note: null, noteHidden: true, actor: { kind: 'MEMBER', name: 'Аня' } });
-    expect(forBoris.events.some((e) => e.variableId === 'lichnyi')).toBe(false);
+    expect(onlyVariables(forBoris.events).some((e) => e.variableId === 'lichnyi')).toBe(false);
     expect(text).not.toMatch(/"correct"|"score"|"resultTags"|"weight"/);
 
     const forAnna = await state(code, anna.key);
     expect(forAnna.values.mine).toEqual({ lichnyi: 5, otkrytyi: 2 });
-    expect(forAnna.events.find((e) => e.variableId === 'lichnyi')).toMatchObject({ before: 0, after: 5, memberId: anna.id });
+    expect(onlyVariables(forAnna.events).find((e) => e.variableId === 'lichnyi')).toMatchObject({ before: 0, after: 5, memberId: anna.id });
     expect(JSON.stringify(forAnna)).not.toContain(HIDDEN_NOTE);
     expect(forAnna.values.shared).not.toHaveProperty('tainaya');
 
@@ -169,7 +171,7 @@ describe('PL-28 · VR-05 · VR-06 · общее состояние комнат�
     const journal = (await call(owner.cookie, 'get', `/projects/${id}/rooms/${code}/journal`).expect(200)).body as RoomJournal;
     expect(journal.values.shared).toMatchObject({ balans: 1, tainaya: 15 });
     expect(journal.values.members[anna.id]).toEqual({ lichnyi: 5, otkrytyi: 2 });
-    expect(journal.events.find((e) => e.variableId === 'tainaya')).toMatchObject({ before: 0, after: 15, note: HIDDEN_NOTE, noteHidden: true, valueHidden: false });
+    expect(onlyVariables(journal.events).find((e) => e.variableId === 'tainaya')).toMatchObject({ before: 0, after: 15, note: HIDDEN_NOTE, noteHidden: true, valueHidden: false });
     expect(journal.variables.map((v) => v.id)).toEqual(['balans', 'tainaya', 'lichnyi', 'otkrytyi', 'spisokk']);
   });
 
@@ -189,7 +191,7 @@ describe('PL-28 · VR-05 · VR-06 · общее состояние комнат�
     expect((await state(code, boris.key, seq)).events).toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const next = await state(code, boris.key, seq);
-    expect(next.events.map((e) => [e.variableId, e.after])).toEqual([
+    expect(onlyVariables(next.events).map((e) => [e.variableId, e.after])).toEqual([
       ['otkrytyi', 2],
       ['balans', 2],
     ]);
@@ -254,7 +256,7 @@ describe('PL-28 · VR-05 · VR-06 · общее состояние комнат�
 
     const seen = await state(code, anna.key);
     expect(seen.values).toMatchObject({ shared: { balans: 500 }, mine: { lichnyi: 3 } });
-    expect(seen.events.map((e) => e.actor.kind)).toEqual(['ORGANIZER', 'ORGANIZER']);
+    expect(onlyVariables(seen.events).map((e) => e.actor.kind)).toEqual(['ORGANIZER', 'ORGANIZER']);
 
     const stranger = await login();
     expect((await call(stranger.cookie, 'get', `/projects/${id}/rooms/${code}/journal`).expect(404)).body.error.code).toBe('NOT_FOUND');
