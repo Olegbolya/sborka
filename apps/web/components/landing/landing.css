@@ -14,11 +14,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
 @media (max-width: 559px) { .lp-nav { display: none; } .lp-logo { margin-right: auto; } }
 .lp-nav a[aria-current="page"] { color: var(--fg); background: rgba(127, 127, 127, 0.14); }
 .lp-btn[aria-current="page"] { box-shadow: 0 0 0 3px rgba(194, 61, 23, 0.35); }
-/* D-01 · in the cabinet the sections stay on a phone: a second row that scrolls sideways instead of hiding. */
+/* D-01 · in the cabinet the sections stay on a phone: below the logo, two per row, every title whole (review P11.7-3, М-7:
+   a row that scrolled sideways without a scrollbar cut «Тариф и оплата» to «Тари…»). */
 .lp-header-cabinet { flex-wrap: wrap; row-gap: 4px; }
 @media (max-width: 559px) {
-  .lp-header-cabinet .lp-nav { display: flex; order: 3; width: 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
-  .lp-header-cabinet .lp-nav a { white-space: nowrap; padding: 10px 10px; }
+  .lp-header-cabinet .lp-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; order: 3; width: 100%; margin-left: 0; }
+  .lp-header-cabinet .lp-nav a { padding: 10px 8px; text-align: center; min-height: 44px; display: flex; align-items: center; justify-content: center; }
 }
 
 .lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 12px; background: #c23d17; color: #fff; font-weight: 700; font-size: 16px; text-decoration: none; border: 2px solid #c23d17; cursor: pointer; font-family: inherit; }

@@ -67,8 +67,8 @@
 - Только российские внешние сервисы (`02-ARCHITECTURE.md` §1). Google, Cloudflare, Resend, Stripe, Sentry, иностранные CDN и шрифты запрещены (`scripts/check-foreign-services.mjs`).
 - Ассеты (шрифты, стикеры, звуки, мемы-реакции) — только с лицензией в `packages/themes/assets/LICENSES.json`; чужие мемы и картинки из интернета не скачивать.
 
-## Сервер (общий с BST!)
-- Домашний сервер `95.105.7.135`, пользователь `deploy`. Прямого доступа из облачной сессии нет — только через `deploy.yml` и `server-diagnostics.yml` (`gh workflow run server-diagnostics.yml -R Olegbolya/sborka`).
+## Сервер
+- С 19.11.2026 Блоккер работает на своём VPS immers.cloud `195.209.215.79` (ADR-115), пользователь `deploy`; BST там нет. Домашний сервер `95.105.7.135` — сервер BST, на нём лежит только запасная копия файлов Блоккера (процессы остановлены). Прямого доступа из облачной сессии нет — только через `deploy.yml` и `server-diagnostics.yml` (`gh workflow run server-diagnostics.yml -R Olegbolya/sborka`).
 - Блоккер: `~/blokum`, порты 3100 (api) / 3110 (web), PM2 `blokum-*`, база `blokum_db`, Redis БД 3 (префикс `bk:`), nginx `blokum.conf`, домен `blokker.ru`.
 - **Запрещено:** трогать `~/bst`, его nginx-конфиг, базу, Redis-БД, процессы; `pm2 restart all|delete all|kill`; перезапускать PostgreSQL/Redis/nginx без `nginx -t`.
 - Секреты не печатать и не коммитить; `.env.prod` живёт только на сервере.

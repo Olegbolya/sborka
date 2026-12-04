@@ -110,27 +110,6 @@ const formatText = (a: Alert): string =>
     .filter(Boolean)
     .join('\n');
 
-type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
-
-/** Administrator's Telegram bot (optional, docs/00-OWNER-DECISIONS.md решение 13). Texts contain no personal data. */
-export class TelegramChannel implements AlertChannel {
-  readonly name = 'telegram';
-  constructor(
-    private readonly token: string,
-    private readonly chatId: string,
-    private readonly fetchFn: FetchLike = fetch,
-  ) {}
-
-  async send(alert: Alert): Promise<void> {
-    const res = await this.fetchFn(`https://api.telegram.org/bot${this.token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: this.chatId, text: formatText(alert), disable_web_page_preview: true }),
-    });
-    if (!res.ok) throw new Error(`Telegram ответил ${res.status}`);
-  }
-}
-
 type FormFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /**
@@ -188,16 +167,16 @@ export class EmailChannel implements AlertChannel {
   }
 }
 
-/** Builds alerts from environment: VK if the community key and the recipients are given, Telegram if both bot settings are set, e-mail if a mailer and address exist. */
+/**
+ * Builds alerts from environment: VK if the community key and the recipients are given, e-mail if a mailer and address exist.
+ * There is no Telegram channel: the owner chose VK (23.11.2026), and Telegram is a foreign service (review P11.7-3, М-3; ADR-178).
+ */
 export function createAlertsFromEnv(
   env: NodeJS.ProcessEnv,
-  deps: { logger?: AlertsLogger; mailer?: Mailer; fetchFn?: FetchLike; vkFetch?: FormFetch; vkAlertPeers?: () => Promise<string[]>; now?: () => number } = {},
+  deps: { logger?: AlertsLogger; mailer?: Mailer; vkFetch?: FormFetch; vkAlertPeers?: () => Promise<string[]>; now?: () => number } = {},
 ): Alerts {
   const channels: AlertChannel[] = [];
   if (env.VK_GROUP_TOKEN?.trim() && deps.vkAlertPeers) channels.push(new VkChannel(env.VK_GROUP_TOKEN.trim(), deps.vkAlertPeers, deps.vkFetch));
-  if (env.TELEGRAM_ALERT_BOT_TOKEN && env.TELEGRAM_ALERT_CHAT_ID) {
-    channels.push(new TelegramChannel(env.TELEGRAM_ALERT_BOT_TOKEN, env.TELEGRAM_ALERT_CHAT_ID, deps.fetchFn));
-  }
   if (env.ALERT_EMAIL && deps.mailer) channels.push(new EmailChannel(deps.mailer, env.ALERT_EMAIL));
   return new Alerts({ channels, logger: deps.logger, now: deps.now });
 }

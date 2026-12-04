@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type Alert, type AlertChannel, Alerts, EmailChannel, TelegramChannel, VkChannel, createAlertsFromEnv } from '../src/index.js';
+import { type Alert, type AlertChannel, Alerts, EmailChannel, VkChannel, createAlertsFromEnv } from '../src/index.js';
 
 const collector = () => {
   const sent: Alert[] = [];
@@ -79,21 +79,6 @@ describe('тревоги', () => {
 });
 
 describe('каналы', () => {
-  it('Telegram отправляет сообщение боту администратора', async () => {
-    const fetchFn = vi.fn(() => Promise.resolve({ ok: true, status: 200 }));
-    const ch = new TelegramChannel('TOKEN', '42', fetchFn);
-    await ch.send({ key: 'k', title: 'Тест', severity: 'critical', at: new Date(0), occurrences: 1 });
-    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, { body: string }];
-    expect(url).toBe('https://api.telegram.org/botTOKEN/sendMessage');
-    expect(JSON.parse(init.body)).toMatchObject({ chat_id: '42' });
-    expect((JSON.parse(init.body) as { text: string }).text).toContain('🔴 Блоккер: Тест');
-  });
-
-  it('Telegram с ошибкой ответа бросает исключение (его ловит Alerts)', async () => {
-    const ch = new TelegramChannel('T', '1', () => Promise.resolve({ ok: false, status: 401 }));
-    await expect(ch.send({ key: 'k', title: 'x', severity: 'warning', at: new Date(), occurrences: 1 })).rejects.toThrow('401');
-  });
-
   it('почта уходит администратору с темой', async () => {
     const send = vi.fn(() => Promise.resolve());
     await new EmailChannel({ send }, 'admin@example.ru').send({ key: 'k', title: 'Диск', severity: 'warning', at: new Date(0), occurrences: 2 });
@@ -101,19 +86,20 @@ describe('каналы', () => {
     expect((send.mock.calls[0] as unknown as [{ text: string }])[0].text).toContain('Повторов с прошлой тревоги: 2');
   });
 
-  it('каналы из окружения: только настроенные', async () => {
-    const fetchFn = vi.fn(() => Promise.resolve({ ok: true, status: 200 }));
+  it('каналы из окружения: только настроенные; Telegram (иностранный сервис) не подключается даже с настройками (ревью P11.7-3, М-3)', async () => {
+    const vkFetch = vi.fn((_url: string, _init: { body: string }) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: 1 }) }));
     const mailer = { send: vi.fn(() => Promise.resolve()) };
     const both = createAlertsFromEnv(
-      { TELEGRAM_ALERT_BOT_TOKEN: 't', TELEGRAM_ALERT_CHAT_ID: 'c', ALERT_EMAIL: 'a@b.ru' },
-      { mailer, fetchFn },
+      { VK_GROUP_TOKEN: 'k', ALERT_EMAIL: 'a@b.ru', TELEGRAM_ALERT_BOT_TOKEN: 't', TELEGRAM_ALERT_CHAT_ID: 'c' },
+      { mailer, vkFetch, vkAlertPeers: () => Promise.resolve(['111']) },
     );
     await both.raise('k', 'x');
-    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(vkFetch).toHaveBeenCalledOnce();
+    expect(vkFetch.mock.calls[0]![0]).toBe('https://api.vk.com/method/messages.send');
     expect(mailer.send).toHaveBeenCalledOnce();
-    const none = createAlertsFromEnv({ TELEGRAM_ALERT_BOT_TOKEN: 't' }, { fetchFn });
+    const none = createAlertsFromEnv({ TELEGRAM_ALERT_BOT_TOKEN: 't', TELEGRAM_ALERT_CHAT_ID: 'c', VK_GROUP_TOKEN: 'k' }, { vkFetch });
     await none.raise('k', 'x');
-    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(vkFetch).toHaveBeenCalledOnce();
   });
 
   it('ВКонтакте: тревога уходит каждому администратору сообщением от сообщества, с ключом сообщества', async () => {
