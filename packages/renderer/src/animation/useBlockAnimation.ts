@@ -29,7 +29,7 @@ export function runPlan(el: Element, plan: AnimationPlan): Controls {
 export const ANIMATED_TRANSFORM =
   'translate(calc(var(--bk-ax, 0) * var(--u)), calc(var(--bk-ay, 0) * var(--u))) rotate(calc(var(--bk-ar, 0) * 1deg)) rotateX(calc(var(--bk-arx, 0) * 1deg)) rotateY(calc(var(--bk-ary, 0) * 1deg)) scale(var(--bk-as, 1))';
 export const ANIMATED_FILTER =
-  'blur(calc(var(--bk-ablur, 0) * var(--u))) brightness(var(--bk-abri, 1)) contrast(var(--bk-acon, 1)) saturate(var(--bk-asat, 1)) grayscale(var(--bk-agray, 0)) hue-rotate(calc(var(--bk-ahue, 0) * 1deg))';
+  'blur(calc(var(--bk-ablur, 0) * var(--u))) brightness(var(--bk-abri, 1)) contrast(var(--bk-acon, 1)) saturate(var(--bk-asat, 1)) grayscale(var(--bk-agray, 0)) sepia(var(--bk-asep, 0)) hue-rotate(calc(var(--bk-ahue, 0) * 1deg)) invert(var(--bk-ainv, 0))';
 
 export function animatedLayerStyle(animation: BlockAnimation, glowColor: string): CSSProperties {
   const usesReveal = animation.enter?.kind === 'typewriter';

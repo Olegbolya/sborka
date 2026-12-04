@@ -677,3 +677,9 @@
 | AC-02 | P1.3 | `packages/schema/src/settable-values.ts`; `packages/engine/src/runtime/runtime.ts`; `packages/renderer/src/components/BlockView.tsx#withRuntimeBlock`; `apps/web/components/editor/ScenarioForm.tsx` | `packages/engine/test/runtime.scenarios.test.ts`; `packages/renderer/test/states.test.tsx`; `e2e/rules-layer.spec.ts` |
 | TS-22 | P4.5 | `apps/worker/src/media/processor.ts#applyNsfw`; `apps/worker/src/media/video.ts#extractFrames` | `apps/worker/test/processor-nsfw.test.ts` |
 | TS-23 | P4.5 | `apps/worker/src/media/processor.ts#blockIfStopListed` | `apps/worker/test/processor-nsfw.test.ts` |
+| E-14 | P12.4 | `apps/web/components/editor/AddPanel.tsx#SearchEverywhere`; `apps/web/components/editor/templateScreens.ts`; `apps/api/src/library/library.service.ts#search`; `apps/api/src/library/library.controller.ts` | `e2e/blocks.spec.ts`; `apps/api/test/library.test.ts` |
+| S-12 | P12.4 | `packages/schema/src/style.ts#ANIMATABLE`; `packages/renderer/src/animation/plan.ts#ANIM_VARS`; `packages/renderer/src/animation/useBlockAnimation.ts#ANIMATED_FILTER`; `packages/renderer/src/style/apply-view.ts`; `packages/engine/src/runtime/runtime.ts`; `apps/web/components/editor/KeyframesEditor.tsx` | `packages/renderer/test/animation-plan.test.ts`; `packages/renderer/test/apply-view.test.tsx` |
+| LB-04 | P12.4 | `apps/api/src/admin/library-admin.service.ts#notifyCreatorsUsingItem` | `apps/api/test/library.test.ts` |
+| AD-10 | P12.4 | `apps/api/src/admin/library-admin.service.ts#parseCsv` | `apps/api/test/library.test.ts` |
+| TH-04 | P12.4 | `apps/api/src/fonts/fonts.service.ts#delete`; `apps/api/src/fonts/fonts.service.ts#freeFiles` | `apps/api/test/fonts.test.ts` |
+| E-21 | P12.4 | `apps/web/components/editor/PenTool.tsx#PencilOverlay` | `e2e/pen-tool.spec.ts` |

@@ -110,11 +110,14 @@ export class FontsService {
     if (existing) {
       fontId = existing.id;
       // Обновляем стили: добавляем/перезаписываем данный стиль
+      const replaced = existing.styles[styleKey]?.mediaId;
       styles = { ...existing.styles, [styleKey]: { mediaId } };
       await this.db
         .update(schema.fonts)
         .set({ styles, hasCyrillic: existing.hasCyrillic || hasCyrillic, license })
         .where(eq(schema.fonts.id, fontId));
+      // М-7 · файл заменённого начертания больше никому не нужен — его место в квоте освобождается.
+      if (replaced && replaced !== mediaId) await this.freeFiles(ownerId, [replaced]);
     } else {
       fontId = createId();
       styles = { [styleKey]: { mediaId } };
@@ -145,14 +148,29 @@ export class FontsService {
     return rows.map(toDto);
   }
 
-  /** Мягкое удаление шрифта. */
+  /**
+   * Удаление шрифта. Ревью P11.7-2, М-7: вместе с записью уходят файлы WOFF2 его начертаний, и место в квоте освобождается
+   * (файлы начертаний помечаются удалёнными и стираются с диска).
+   */
   async delete(ownerId: string, fontId: string): Promise<void> {
     const [row] = await this.db
-      .select({ id: schema.fonts.id })
+      .select({ id: schema.fonts.id, styles: schema.fonts.styles })
       .from(schema.fonts)
       .where(and(eq(schema.fonts.id, fontId), eq(schema.fonts.ownerId, ownerId), isNull(schema.fonts.deletedAt)));
     if (!row) throw new NotFoundException({ error: { code: 'FONT_NOT_FOUND', message: 'Шрифт не найден' } });
     await this.db.update(schema.fonts).set({ deletedAt: new Date() }).where(eq(schema.fonts.id, fontId));
+    await this.freeFiles(ownerId, Object.values(row.styles ?? {}).map((s) => s.mediaId));
+  }
+
+  /** Файлы начертаний, которые больше не нужны: запись медиа — удалённой (квота считает только живые), файл — с диска. */
+  private async freeFiles(ownerId: string, mediaIds: string[]): Promise<void> {
+    if (mediaIds.length === 0) return;
+    const gone = await this.db
+      .update(schema.media)
+      .set({ deletedAt: new Date() })
+      .where(and(inArray(schema.media.id, mediaIds), eq(schema.media.ownerId, ownerId), eq(schema.media.kind, 'FONT_SOURCE'), isNull(schema.media.deletedAt)))
+      .returning({ id: schema.media.id });
+    for (const m of gone) await this.storage.delete(`${ownerId}/${m.id}`);
   }
 
   /** Получить шрифты по списку ID (для плеера). */

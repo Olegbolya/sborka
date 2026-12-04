@@ -1,11 +1,11 @@
 'use client';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { type BlockStyle, normalizePath, parsePath, serializePath } from '@blokum/schema';
+import { type BlockStyle, MAX_PATH_LENGTH, MAX_PATH_SEGMENTS, PathError, normalizePath, parsePath, serializePath } from '@blokum/schema';
 import { addBlock } from '../../lib/editor/commands';
 import { absoluteFrames } from '../../lib/editor/geometry';
 import { effectiveStyle, setStyleGroup } from '../../lib/editor/style-edit';
 import { findBlock } from '../../lib/editor/tree';
-import { useControlEnv, useEditor } from './context';
+import { useControlEnv, useEditor, useEnv } from './context';
 
 const ARTBOARD = 390;
 const CLOSE_SNAP_PX = 10;
@@ -24,6 +24,37 @@ function buildPolyPath(pts: Pt[], close: boolean): string {
   return 'M' + pts[0]!.x + ',' + pts[0]!.y +
     pts.slice(1).map(p => ` L${p.x},${p.y}`).join('') +
     (close ? ' Z' : '');
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Review P11.7-2, M-8 · a freehand stroke is smoothed: the points of the simplified line are joined by cubic curves (C)
+ * through them (Catmull–Rom turned into Bézier), so the drawing has no corners at each point.
+ */
+function buildSmoothPath(pts: Pt[]): string {
+  if (pts.length < 2) return '';
+  if (pts.length === 2) return `M${r2(pts[0]!.x)},${r2(pts[0]!.y)} L${r2(pts[1]!.x)},${r2(pts[1]!.y)}`;
+  let d = `M${r2(pts[0]!.x)},${r2(pts[0]!.y)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i]!, p1 = pts[i]!, p2 = pts[i + 1]!, p3 = pts[i + 2] ?? p2;
+    const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+    const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+    d += ` C${r2(c1.x)},${r2(c1.y)} ${r2(c2.x)},${r2(c2.y)} ${r2(p2.x)},${r2(p2.y)}`;
+  }
+  return d;
+}
+
+/** The box of a contour with its control points — the same one normalizePath maps to 0…100. */
+function pathBox(d: string): { x: number; y: number; w: number; h: number } {
+  const xs: number[] = [], ys: number[] = [];
+  for (const s of parsePath(d)) {
+    if (s.c === 'Z') continue;
+    xs.push(s.x); ys.push(s.y);
+    if (s.c === 'C') { xs.push(s.x1, s.x2); ys.push(s.y1, s.y2); }
+  }
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
 /** Douglas–Peucker path simplification. */
@@ -196,7 +227,7 @@ export function PencilOverlay({
   /** The contour is drawn and selected: the editor goes back to «Выбор», so the new shape can be edited at once. */
   onDone?: () => void;
 }) {
-  const { store } = useControlEnv();
+  const { store, flash } = useEnv();
   const [pts, setPts] = useState<Pt[]>([]);
   const drawing = useRef(false);
 
@@ -204,25 +235,30 @@ export function PencilOverlay({
     if (raw.length < 2) return;
     const simplified = simplify(raw, 2 / unit);
     if (simplified.length < 2) return;
-    const d = buildPolyPath(simplified, false);
+    const d = buildSmoothPath(simplified);
+    // Review P11.7-2, M-8 · a stroke that does not fit the contour limits is not lost silently: the person is told why.
+    if (d.length > MAX_PATH_LENGTH || simplified.length - 1 > MAX_PATH_SEGMENTS) {
+      flash('Штрих слишком длинный и извилистый — такой контур не сохранить. Нарисуйте его несколькими частями.', 'error');
+      return;
+    }
     try {
       const normalised = normalizePath(d);
-      const xs = simplified.map(p => p.x), ys = simplified.map(p => p.y);
-      const x0 = Math.min(...xs), y0 = Math.min(...ys);
-      const w = Math.max(1, Math.max(...xs) - x0);
-      const h = Math.max(1, Math.max(...ys) - y0);
+      const b = pathBox(d);
       let createdId: string | undefined;
       store.getState().apply(
         addBlock(screenId, 'shape', null, (ids) => { createdId = ids[0]; }, {
-          frame: { x: Math.round(x0), y: Math.round(y0), w: Math.round(w), h: Math.round(h) },
+          frame: { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) },
           style: { shape: { kind: 'path', d: normalised, closed: false } },
         }),
         { label: 'Нарисовать карандашом' },
       );
       if (createdId) store.getState().select(screenId, [createdId]);
       onDone?.();
-    } catch { /* flat stroke — discard */ }
-  }, [screenId, store, unit, onDone]);
+    } catch (e) {
+      // A straight horizontal or vertical stroke is flat (no height or width): the schema's Russian text explains it.
+      flash(e instanceof PathError ? `Штрих не сохранён. ${e.message}.` : 'Штрих не сохранён: контур не получился. Попробуйте нарисовать ещё раз.', 'error');
+    }
+  }, [screenId, store, unit, onDone, flash]);
 
   useEffect(() => {
     const stage = stageRef.current;

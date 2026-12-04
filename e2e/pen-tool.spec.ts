@@ -101,4 +101,50 @@ test.describe('E-21 · Перо и редактирование узлов', () 
     expect(styled.stroke?.width).toBe(4);
     expect(styled.shape.d).toBe(edited.shape.d);
   });
+
+  test('E-21 · карандаш сглаживает штрих кривыми C; слишком длинный штрих — сообщение по-русски, а не молчаливая потеря (ревью P11.7-2, М-8)', async ({ page }) => {
+    const { id } = await seedProject(page, undefined, 'Тест карандаша');
+    await openEditor(page, id);
+    await page.getByTestId('tool-pencil').click();
+    await expect(page.getByTestId('tool-pencil')).toHaveAttribute('aria-pressed', 'true');
+    await collapsePanels(page);
+    const stage = page.getByTestId('stage');
+    const box = (await stage.boundingBox())!;
+    const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
+
+    // A wave: the stroke becomes an open contour of cubic curves, with no straight pieces.
+    let p = at(0.15, 0.3);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 40; i++) {
+      p = at(0.15 + (0.7 * i) / 40, 0.3 + 0.08 * Math.sin((i / 40) * Math.PI * 3));
+      await page.mouse.move(p.x, p.y);
+    }
+    await page.mouse.up();
+    await expect(page.getByTestId('pencil-overlay')).toHaveCount(0);
+    await expect(saveStatus(page)).toHaveText('Сохранено');
+    const blocks = (await serverDraft(page, id)).doc.screens[0]!.blocks as Array<{ type: string; style: { shape: { kind: string; d: string; closed: boolean } } }>;
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.style.shape).toMatchObject({ kind: 'path', closed: false });
+    const d = blocks[0]!.style.shape.d;
+    expect(d).toMatch(/^M[^A-Z]*C/);
+    expect((d.match(/C/g) ?? []).length).toBeGreaterThan(3);
+    expect(d).not.toMatch(/L/);
+
+    // A long zigzag over the screen: the contour would exceed the limit — the editor says so in Russian and adds nothing.
+    await page.getByTestId('tool-pencil').click();
+    await collapsePanels(page);
+    p = at(0.05, 0.5);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 1200; i++) {
+      p = at(0.05 + (0.9 * i) / 1200, i % 2 ? 0.2 : 0.8);
+      await page.mouse.move(p.x, p.y);
+    }
+    await page.mouse.up();
+    await expect(page.getByTestId('editor-message')).toHaveText(/Штрих слишком длинный/);
+    await expect(page.getByTestId('editor-message')).toHaveAttribute('role', 'alert');
+    await expect(saveStatus(page)).toHaveText('Сохранено');
+    expect((await serverDraft(page, id)).doc.screens[0]!.blocks).toHaveLength(1);
+  });
 });

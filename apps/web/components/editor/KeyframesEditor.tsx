@@ -24,7 +24,9 @@ export const FRAME_PROPS: Array<{ key: keyof typeof ANIM_VARS; label: string; mi
   { key: 'contrast', label: 'Контрастность', min: 0, max: 5, step: 0.05, neutral: 1 },
   { key: 'saturate', label: 'Насыщенность', min: 0, max: 5, step: 0.05, neutral: 1 },
   { key: 'grayscale', label: 'Чёрно-белое (0…1)', min: 0, max: 1, step: 0.05, neutral: 0 },
+  { key: 'sepia', label: 'Сепия (0…1)', min: 0, max: 1, step: 0.05, neutral: 0 },
   { key: 'hueRotate', label: 'Сдвиг оттенка, °', min: -360, max: 360, step: 1, neutral: 0 },
+  { key: 'invert', label: 'Негатив (0…1)', min: 0, max: 1, step: 0.05, neutral: 0 },
 ];
 
 /** What a block gets when «своя анимация» is chosen: a smooth appearance by size and opacity, which the person then edits. */

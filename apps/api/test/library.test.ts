@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { eq } from 'drizzle-orm';
 import { schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
+import { parseCsv } from '../src/admin/library-admin.service.js';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import { createTestDb, pgSkipGuard, startTestApp, testConfig, type TestApp, type TestDb } from './helpers.js';
@@ -278,6 +279,52 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
     expect((list.body as { id: string }[]).find((i) => i.id === itemId)).toBeUndefined();
   });
 
+  it('LB-04 · снятие единицы: владелец черновика с ней получает уведомление, владелец опубликованной — своё, остальные — нет (ревью P11.7-2, М-5)', async () => {
+    if (skip()) return;
+    const cookie = await loginAsAdmin();
+    const collectionId = ((await request(t.http()).post(`/${API_PREFIX}/admin/library/collections`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ kind: 'STICKERS', title: 'Стикеры М-5' }).expect(201)).body as { id: string }).id;
+    const [admin] = await db.db.select({ id: schema.users.id }).from(schema.users).limit(1);
+    const mediaId = createId();
+    await db.db.insert(schema.media).values({ id: mediaId, ownerId: admin!.id, kind: 'IMAGE', status: 'READY', mime: 'image/png', bytes: 100, sha256: 'c'.repeat(64), variants: {} });
+    const itemId = ((await request(t.http()).post(`/${API_PREFIX}/admin/library/items`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ collectionId, mediaId, title: 'Ёлка', license: 'OWN', author: 'Авт', source: 'src' }).expect(201)).body as { id: string }).id;
+
+    const project = async (name: string, kind: 'draft' | 'published' | 'none', deleted = false) => {
+      const [u] = await db.db.insert(schema.users).values({ displayName: name }).returning({ id: schema.users.id });
+      const [p] = await db.db.insert(schema.projects).values({ ownerId: u!.id, title: name, slug: `m5-${createId()}`, deletedAt: deleted ? new Date() : null }).returning({ id: schema.projects.id });
+      const document = { schemaVersion: 1, screens: [{ blocks: [{ media: { source: 'library', id: kind === 'none' ? 'drugoy' : itemId } }] }] };
+      const [v] = await db.db.insert(schema.projectVersions).values({ projectId: p!.id, number: 1, document: document as never, schemaVersion: 1, sha256: createId(), kind: kind === 'published' ? 'PUBLISHED' : 'DRAFT_SNAPSHOT' }).returning({ id: schema.projectVersions.id });
+      await db.db.update(schema.projects).set(kind === 'published' ? { publishedVersionId: v!.id, draftVersionId: v!.id } : { draftVersionId: v!.id }).where(eq(schema.projects.id, p!.id));
+      return { userId: u!.id, projectId: p!.id };
+    };
+    const draft = await project('Черновик с ёлкой', 'draft');
+    const published = await project('Опубликованная с ёлкой', 'published');
+    const other = await project('Без ёлки', 'none');
+    const removed = await project('Удалённая с ёлкой', 'draft', true);
+
+    await request(t.http()).delete(`/${API_PREFIX}/admin/library/items/${itemId}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ reason: 'Нет прав' }).expect(204);
+
+    const notes = async (userId: string) => db.db.select().from(schema.notifications).where(eq(schema.notifications.userId, userId));
+    const [d] = await notes(draft.userId);
+    expect(d).toMatchObject({ kind: 'LIBRARY_ITEM_WITHDRAWN', projectId: draft.projectId });
+    expect(d!.body).toContain('«Ёлка»');
+    expect(d!.body).toContain('Нет прав');
+    expect(d!.body).toContain('в черновике');
+    const pub = await notes(published.userId);
+    expect(pub).toHaveLength(1); // черновик и опубликованная версия одного проекта — одно уведомление
+    expect(pub[0]!.body).toContain('опубликованных сборках');
+    expect(await notes(other.userId)).toHaveLength(0);
+    expect(await notes(removed.userId)).toHaveLength(0);
+  });
+
+  it('AD-10 · LB-05 · разбор CSV: перенос строки, запятая и кавычка внутри кавычек, \\r\\n и пустые строки (ревью P11.7-2, М-4)', () => {
+    expect(parseCsv('\uFEFFa,b\r\n"строка 1\r\nстрока 2","с ""кавычкой"", и запятой"\r\n\r\nx,\n')).toEqual([
+      ['a', 'b'],
+      ['строка 1\nстрока 2', 'с "кавычкой", и запятой'],
+      ['x', ''],
+    ]);
+    expect(parseCsv('')).toEqual([]);
+  });
+
   it('AD-10 · GET /admin/library/licenses — манифест лицензий', async () => {
     if (skip()) return;
     const cookie = await loginAsAdmin();
@@ -313,6 +360,37 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
 
     const empty = await request(t.http()).get(`/${API_PREFIX}/library/collections/${collectionId}/items?search=несуществует`).set('Cookie', userCookie).expect(200);
     expect((empty.body as unknown[]).length).toBe(0);
+  });
+
+  it('E-14 · LB-02 · GET /library/search?q= — поиск по всем открытым коллекциям: по словам в названии и тегах; снятые, закрытые коллекции и анонимный — нет (ревью P11.7-2, М-2)', async () => {
+    if (skip()) return;
+    const adminCookie = await loginAsAdmin();
+    const [admin] = await db.db.select({ id: schema.users.id }).from(schema.users).limit(1);
+    const collection = async (title: string) => ((await request(t.http()).post(`/${API_PREFIX}/admin/library/collections`).set('Cookie', adminCookie).set('X-Blokum-CSRF', '1').send({ kind: 'STICKERS', title }).expect(201)).body as { id: string }).id;
+    const item = async (collectionId: string, title: string, tags: string[]) => {
+      const mediaId = createId();
+      await db.db.insert(schema.media).values({ id: mediaId, ownerId: admin!.id, kind: 'IMAGE', status: 'READY', mime: 'image/png', bytes: 100, sha256: 'd'.repeat(64), variants: {} });
+      return ((await request(t.http()).post(`/${API_PREFIX}/admin/library/items`).set('Cookie', adminCookie).set('X-Blokum-CSRF', '1').send({ collectionId, mediaId, title, license: 'CC0', author: 'Авт', source: 'src', tags }).expect(201)).body as { id: string }).id;
+    };
+    const a = await collection('Поиск везде А');
+    const b = await collection('Поиск везде Б');
+    const snowman = await item(a, 'Снеговик-м2 весёлый', ['зима']);
+    const byTag = await item(b, 'Шапка-м2', ['снеговик-м2', 'зима']);
+    const withdrawn = await item(b, 'Снеговик-м2 снятый', []);
+    await request(t.http()).delete(`/${API_PREFIX}/admin/library/items/${withdrawn}`).set('Cookie', adminCookie).set('X-Blokum-CSRF', '1').send({ reason: 'Снят' }).expect(204);
+    const closed = await collection('Поиск везде закрытая');
+    await item(closed, 'Снеговик-м2 из закрытой', []);
+    await db.db.update(schema.libraryCollections).set({ active: false }).where(eq(schema.libraryCollections.id, closed));
+
+    const userCookie = await loginViaOtp();
+    const find = async (q: string) => ((await request(t.http()).get(`/${API_PREFIX}/library/search`).query({ q }).set('Cookie', userCookie).expect(200)).body as Array<{ id: string; kind: string | null }>);
+    const found = await find('СНЕГОВИК-м2');
+    expect(found.map((i) => i.id).sort()).toEqual([snowman, byTag].sort());
+    expect(found[0]!.kind).toBe('IMAGE');
+    expect((await find('снеговик-м2 весёлый')).map((i) => i.id)).toEqual([snowman]); // каждое слово должно найтись
+    expect(await find('   ')).toEqual([]);
+    expect(await find('100%_')).toEqual([]); // знаки шаблона LIKE — обычные символы
+    await request(t.http()).get(`/${API_PREFIX}/library/search?q=снеговик`).expect(401);
   });
 
   it('LB-02 · GET /library/items/:id/file — файл единицы для вошедшего; в списке есть тип и размер; снятая единица и анонимный — отказ', async () => {
@@ -381,7 +459,7 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
       .attach('file', zip.toBuffer(), { filename: 'import.zip', contentType: 'application/zip' }).expect(422);
   });
 
-  it('LB-05 · ADR-133 · ZIP-импорт: файл распознаётся по содержимому, сохраняется на диск и уходит в обработку; единица включена', async () => {
+  it('LB-05 · ADR-133 · ZIP-импорт (перенос строки внутри кавычек CSV): файл распознаётся по содержимому, сохраняется на диск и уходит в обработку; единица включена', async () => {
     if (skip()) return;
     const cookie = await loginAsAdmin();
     const admin = (await request(t.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', cookie).expect(200)).body as { id: string };
@@ -392,12 +470,14 @@ describe('LB-01, LB-04, AD-10 · Библиотека платформы', () =>
     const zip = new AdmZip();
     zip.addFile('zvezda.png', png);
     zip.addFile('fake.png', Buffer.from('<html><script>alert(1)</script></html>'));
-    zip.addFile('opis.csv', Buffer.from(`filename,collection_id,title,license,author,source,attribution,tags\nzvezda.png,${col.id},Звезда,OWN,Владелец,своя работа,,праздник\nfake.png,${col.id},Подделка,OWN,Владелец,своя работа,,\n`));
+    zip.addFile('opis.csv', Buffer.from(`filename,collection_id,title,license,author,source,attribution,tags\nzvezda.png,${col.id},Звезда,OWN,Владелец,своя работа,"Рисунок владельца,\nсделан для Блоккера",праздник\nfake.png,${col.id},Подделка,OWN,Владелец,своя работа,,\n`));
     const res = (await request(t.http()).post(`/${API_PREFIX}/admin/library/import`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').attach('file', zip.toBuffer(), { filename: 'import.zip', contentType: 'application/zip' }).expect(200)).body as { imported: number; errors: string[] };
     expect(res.imported).toBe(1);
     expect(res.errors).toEqual([expect.stringContaining('Строка 3: HTML-файлы запрещены')]);
     const [item] = await db.db.select().from(schema.libraryItems).where(eq(schema.libraryItems.title, 'Звезда'));
     expect(item).toMatchObject({ active: true, collectionId: col.id });
+    // Ревью P11.7-2, М-4: подпись с переносом строки внутри кавычек не разрывает строку манифеста.
+    expect(item!.attribution).toBe('Рисунок владельца,\nсделан для Блоккера');
     const [m] = await db.db.select().from(schema.media).where(eq(schema.media.id, item!.mediaId!));
     expect(m).toMatchObject({ kind: 'IMAGE', mime: 'image/png', status: 'UPLOADED', bytes: png.length, ownerId: admin.id });
     expect(m!.sha256).toMatch(/^[0-9a-f]{64}$/);

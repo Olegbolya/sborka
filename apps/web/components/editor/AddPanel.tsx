@@ -3,7 +3,7 @@ import { type BlockType, type MediaRef } from '@blokum/schema';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { addBlock } from '../../lib/editor/commands';
 import { type ClipboardPayload, type PasteChoice, type PastePlan, copyBlocks, pasteBlocks, planPaste } from '../../lib/editor/clipboard';
-import { type MediaKind } from '../../lib/editor/media';
+import { type LibraryItem, type MediaItem, type MediaKind, libraryUrl, mediaUrl } from '../../lib/editor/media';
 import { CATALOG, GROUP_TITLES, type CatalogEntry } from '../../lib/editor/props-specs';
 import { findBlock } from '../../lib/editor/tree';
 import { api, errorText } from '../../lib/api-browser';
@@ -11,6 +11,7 @@ import { CoverThumb } from './CoverThumb';
 import { MediaPicker } from './MediaPicker';
 import { PasteVariablesDialog } from './PasteVariablesDialog';
 import { useEditor, useEnv } from './context';
+import { type TemplateContent, type TemplateItem, useInsertTemplateScreen } from './templateScreens';
 import { usePlanLocks } from './planLimits';
 
 const GROUPS = Object.keys(GROUP_TITLES) as CatalogEntry['group'][];
@@ -80,8 +81,8 @@ export function AddPanel() {
     addPicked(ref);
   };
 
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (e: CatalogEntry) => words.every((w) => `${e.title} ${e.hint}`.toLowerCase().includes(w));
+  const words = searchWords(query);
+  const matches = (e: CatalogEntry) => hasWords(`${e.title} ${e.hint}`, words);
   const shown = CATALOG.filter(matches);
 
   return (
@@ -89,8 +90,8 @@ export function AddPanel() {
       <input
         type="search"
         className="ed-title"
-        aria-label="Найти блок"
-        placeholder="Найти блок"
+        aria-label="Найти блок, элемент, файл или шаблон"
+        placeholder="Найти блок, элемент, файл или шаблон"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
@@ -101,6 +102,7 @@ export function AddPanel() {
         </button>
       </div>
       {shown.length === 0 && <p className="ed-hint">Такого блока нет. Попробуйте другое слово.</p>}
+      {words.length > 0 && <SearchEverywhere words={words} onMedia={addMedia} />}
       {GROUPS.map((g) => {
         const entries = shown.filter((e) => e.group === g);
         if (entries.length === 0) return null;
@@ -130,7 +132,154 @@ export function AddPanel() {
           onPick={addMedia}
         />
       )}
-      <ElementsSection screenId={screen.id} selectedIds={selected} />
+      <ElementsSection screenId={screen.id} selectedIds={selected} words={words} />
+    </div>
+  );
+}
+
+/** E-14 · the words of a search: lower case, «ё» as «е», at most 8. */
+export function searchWords(query: string): string[] {
+  return query.trim().toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+/** Every word of the search is somewhere in the text. */
+export function hasWords(text: string, words: readonly string[]): boolean {
+  const t = text.toLowerCase().replace(/ё/g, 'е');
+  return words.every((w) => t.includes(w));
+}
+
+/** Files of my library have no names: they are found by their kind (the words people use for it) and size. */
+const MEDIA_WORDS: Record<MediaKind, string> = {
+  IMAGE: 'Фото картинка изображение',
+  GIF: 'GIF гиф анимация',
+  VIDEO: 'Видео ролик',
+  AUDIO: 'Звук аудио музыка',
+  LOTTIE: 'Анимация Lottie',
+  FONT_SOURCE: 'Шрифт',
+};
+const SEARCH_MEDIA_KINDS: MediaKind[] = ['IMAGE', 'GIF', 'VIDEO', 'AUDIO', 'LOTTIE'];
+const mediaTitle = (m: MediaItem) => `${MEDIA_WORDS[m.kind].split(' ')[0]}${m.width && m.height ? ` ${m.width}×${m.height}` : ''}`;
+
+/**
+ * E-14 · «Поиск по всему» (ревью P11.7-2, М-2): кроме блоков слово ищется в моей медиатеке, в библиотеке платформы (все
+ * открытые коллекции, `/library/search`) и в «Моих шаблонах» — найденный шаблон раскрывается, и любой его экран вставляется.
+ * «Мои элементы» фильтруются в своём разделе ниже.
+ */
+function SearchEverywhere({ words, onMedia }: { words: readonly string[]; onMedia: (ref: MediaRef) => void }) {
+  const { media, flash } = useEnv();
+  const insertScreen = useInsertTemplateScreen();
+  const [library, setLibrary] = useState<LibraryItem[] | null>(null);
+  const [templates, setTemplates] = useState<TemplateItem[] | null>(null);
+  const [opened, setOpened] = useState<TemplateContent | null>(null);
+  const key = words.join(' ');
+
+  useEffect(() => {
+    let active = true;
+    setLibrary(null);
+    // A short pause: the request goes once the person stops typing.
+    const timer = setTimeout(() => {
+      api<LibraryItem[]>(`/library/search?q=${encodeURIComponent(key)}`)
+        .then((items) => { if (active) setLibrary(items); })
+        .catch(() => { if (active) setLibrary([]); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [key]);
+
+  useEffect(() => {
+    let active = true;
+    api<{ templates: TemplateItem[] }>('/templates/mine')
+      .then((r) => { if (active) setTemplates(r.templates); })
+      .catch(() => { if (active) setTemplates([]); });
+    return () => { active = false; };
+  }, []);
+
+  const files = media.items(SEARCH_MEDIA_KINDS).filter((m) => m.status === 'READY' && hasWords(`${MEDIA_WORDS[m.kind]} ${m.width ?? ''}×${m.height ?? ''}`, words)).slice(0, 12);
+  const foundTemplates = (templates ?? []).filter((t) => hasWords(t.name, words) || (opened?.id === t.id && opened.screens.some((sc) => hasWords(sc.name, words))));
+
+  const insertLibrary = (item: LibraryItem) => {
+    media.addLibrary([item]);
+    onMedia({ source: 'library', id: item.id });
+  };
+  const toggleTemplate = async (id: string) => {
+    if (opened?.id === id) { setOpened(null); return; }
+    try {
+      setOpened(await api<TemplateContent>(`/templates/${id}`));
+    } catch (e) {
+      flash(errorText(e), 'error');
+    }
+  };
+
+  return (
+    <div data-testid="add-search-results">
+      <section aria-label="Найдено в медиатеке">
+        <h3 className="ed-addgroup">Моя медиатека</h3>
+        {files.length === 0 ? (
+          <p className="ed-hint">В медиатеке такого нет. Файлы ищутся по виду: «фото», «видео», «звук», «GIF», «анимация».</p>
+        ) : (
+          <ul className="ed-list ed-libgrid">
+            {files.map((m) => (
+              <li key={m.id}>
+                <button type="button" className="ed-libitem" data-testid={`search-media-${m.id}`} onClick={() => onMedia({ source: 'media', id: m.id })} title={`Вставить: ${mediaTitle(m)}`}>
+                  {m.kind === 'AUDIO' ? <span className="ed-libthumb ed-libsound" aria-hidden="true">♪</span> : m.kind === 'VIDEO' || m.kind === 'GIF' ? <video className="ed-libthumb" src={mediaUrl(m.id)} muted preload="metadata" aria-hidden="true" /> : m.kind === 'LOTTIE' ? <span className="ed-libthumb ed-libsound" aria-hidden="true">✦</span> : <img className="ed-libthumb" src={mediaUrl(m.id)} alt="" loading="lazy" />}
+                  <span className="name">{mediaTitle(m)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Найдено в библиотеке">
+        <h3 className="ed-addgroup">Библиотека платформы</h3>
+        {library === null ? (
+          <p className="ed-hint">Ищем в библиотеке…</p>
+        ) : library.length === 0 ? (
+          <p className="ed-hint">В библиотеке такого нет.</p>
+        ) : (
+          <ul className="ed-list ed-libgrid">
+            {library.map((it) => (
+              <li key={it.id}>
+                <button type="button" className="ed-libitem" data-testid={`search-library-${it.id}`} onClick={() => insertLibrary(it)} title={`Вставить «${it.title}»`}>
+                  {it.kind === 'AUDIO' ? <span className="ed-libthumb ed-libsound" aria-hidden="true">♪</span> : it.kind === 'VIDEO' ? <video className="ed-libthumb" src={libraryUrl(it.id)} muted preload="metadata" aria-hidden="true" /> : <img className="ed-libthumb" src={libraryUrl(it.id)} alt="" loading="lazy" />}
+                  <span className="name">{it.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section aria-label="Найдено в моих шаблонах">
+        <h3 className="ed-addgroup">Мои шаблоны экранов</h3>
+        {templates === null ? (
+          <p className="ed-hint">Ищем в шаблонах…</p>
+        ) : foundTemplates.length === 0 ? (
+          <p className="ed-hint">Среди моих шаблонов такого нет.</p>
+        ) : (
+          <ul className="ed-list">
+            {foundTemplates.map((t) => (
+              <li key={t.id}>
+                <button type="button" className="ed-item" data-testid={`search-template-${t.id}`} aria-expanded={opened?.id === t.id} onClick={() => void toggleTemplate(t.id)}>
+                  <span className="name">
+                    {t.name}
+                    <br />
+                    <small>{opened?.id === t.id ? 'Скрыть экраны' : 'Показать экраны'}</small>
+                  </span>
+                </button>
+                {opened?.id === t.id && (
+                  <ul className="ed-list" aria-label={`Экраны шаблона «${t.name}»`}>
+                    {opened.screens.map((sc) => (
+                      <li key={sc.id}>
+                        <button type="button" className="ed-item" data-testid={`search-template-screen-${sc.id}`} onClick={() => insertScreen(opened, sc.id)} title="Вставить экран после текущего">
+                          <span className="name">Вставить экран «{sc.name}»</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -138,7 +287,7 @@ export function AddPanel() {
 interface ElementSummary { id: string; name: string; coverMediaId: string | null }
 
 /** ME-01/ME-02 · «Мои элементы»: список сохранённых элементов и кнопка «Сохранить как элемент». */
-function ElementsSection({ screenId, selectedIds }: { screenId: string; selectedIds: readonly string[] }) {
+function ElementsSection({ screenId, selectedIds, words }: { screenId: string; selectedIds: readonly string[]; words: readonly string[] }) {
   const { flash } = useEnv();
   const apply = useEditor((s) => s.apply);
   const select = useEditor((s) => s.select);
@@ -151,6 +300,8 @@ function ElementsSection({ screenId, selectedIds }: { screenId: string; selected
   const [coverFor, setCoverFor] = useState<string | null>(null);
   // ME-02: the element's variables share names with the ones of this assembly — the creator chooses (as in SC-06).
   const [conflict, setConflict] = useState<{ payload: ClipboardPayload; plan: PastePlan } | null>(null);
+  // E-14 · the search of «Добавить» filters my elements by name too (review P11.7-2, M-2).
+  const shownElements = elements.filter((el) => hasWords(el.name, words));
 
   useEffect(() => {
     let active = true;
@@ -256,9 +407,11 @@ function ElementsSection({ screenId, selectedIds }: { screenId: string; selected
       )}
       {elements.length === 0 ? (
         <p className="ed-hint">Выделите блоки и нажмите «Сохранить как элемент».</p>
+      ) : shownElements.length === 0 ? (
+        <p className="ed-hint">Среди моих элементов такого нет.</p>
       ) : (
         <ul className="ed-list">
-          {elements.map((el) => (
+          {shownElements.map((el) => (
             <li key={el.id} data-testid={`element-row-${el.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {renaming?.id === el.id ? (
                 <div className="ed-actions">

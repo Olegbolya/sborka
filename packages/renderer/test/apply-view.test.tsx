@@ -36,6 +36,8 @@ describe('AC-02: изменения из сценариев попадают в 
     expect(s.effects).toMatchObject({ opacity: 0.3, blur: 2, backdropBlur: 4 });
     expect(s.filters).toMatchObject({ brightness: 1.5, hueRotate: 30, contrast: 1 });
     expect(s.transform3d).toMatchObject({ rotateX: 12, rotateY: -3 });
+    // Ревью P11.7-3, М-3: сепия и негатив из своих ключевых кадров тоже попадают в фильтры.
+    expect(applyRuntimeView(base, view({ anim: { sepia: 0.7, invert: 0.4 } })).filters).toMatchObject({ sepia: 0.7, invert: 0.4, brightness: 1 });
     expect(applyRuntimeView(base, undefined)).toBe(base);
     expect(applyRuntimeView(base, view({}))).toEqual(base);
   });

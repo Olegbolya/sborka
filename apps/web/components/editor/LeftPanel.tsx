@@ -1,7 +1,7 @@
 'use client';
 import { copyScreen, pasteScreen, readScreenClipboard, writeScreenClipboard } from '../../lib/editor/clipboard';
 import { Artboard, ScreenView } from '@blokum/renderer';
-import { type Block, type Screen, type Variable } from '@blokum/schema';
+import { type Block, type Screen } from '@blokum/schema';
 import { type ReactNode, memo, useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { withGroupMates } from '../../lib/editor/arrange';
 import { stackOf } from '../../lib/editor/tree';
@@ -16,6 +16,7 @@ import {
 import { api, errorText } from '../../lib/api-browser';
 import { AddPanel } from './AddPanel';
 import { LibraryPanel } from './LibraryPanel';
+import { type TemplateContent, type TemplateItem, useInsertTemplateScreen } from './templateScreens';
 import { CoverThumb } from './CoverThumb';
 import { MediaPicker } from './MediaPicker';
 import { useEditor, useEnv } from './context';
@@ -361,8 +362,6 @@ function LayersList() {
   );
 }
 
-interface TemplateItem { id: string; name: string; category: string | null; coverMediaId: string | null; isSystem: boolean }
-interface TemplateContent { id: string; name: string; screens: Screen[]; variables: Variable[] }
 
 /**
  * TPL-02/TPL-03 · вкладка «Шаблоны»: системная галерея (категории, поиск, пустое состояние) и «Мои шаблоны»
@@ -371,10 +370,6 @@ interface TemplateContent { id: string; name: string; screens: Screen[]; variabl
  */
 function TemplatesPanel() {
   const { flash } = useEnv();
-  const apply = useEditor((s) => s.apply);
-  const selectScreen = useEditor((s) => s.selectScreen);
-  const screenId = useEditor((s) => s.selection.screenId);
-  const doc = useEditor((s) => s.doc);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [system, setSystem] = useState<TemplateItem[]>([]);
@@ -431,16 +426,7 @@ function TemplatesPanel() {
     }
   };
 
-  const insertScreen = (content: TemplateContent, fromScreenId: string) => {
-    const payload = copyScreen({ ...doc, screens: content.screens, variables: content.variables }, fromScreenId);
-    if (!payload) return;
-    let created = '';
-    apply(pasteScreen(payload, screenId, (c) => (created = c.id)), { label: 'Вставить экран из шаблона' });
-    if (created) {
-      selectScreen(created);
-      flash('Экран вставлен после текущего.', 'ok');
-    } else flash('Не удалось вставить: в сборке уже 50 экранов или слишком много переменных.', 'error');
-  };
+  const insertScreen = useInsertTemplateScreen();
 
   const rename = async () => {
     if (!renaming || !renaming.name.trim()) return;

@@ -281,7 +281,9 @@ export const ANIMATABLE = [
   'contrast',
   'saturate',
   'grayscale',
+  'sepia',
   'hueRotate',
+  'invert',
 ] as const;
 export const Keyframe = z.strictObject({
   at: num(0, 1),

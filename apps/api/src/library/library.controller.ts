@@ -24,6 +24,15 @@ export class LibraryController {
     return this.library.listItems(id, { search, tags: tagArr });
   }
 
+  /**
+   * E-14 · «Поиск по всему» на вкладке «Добавить» (ревью P11.7-2, М-2): единицы всех открытых коллекций, у которых слово есть
+   * в названии или теге; шрифты не входят — они выбираются в свойствах текста.
+   */
+  @Get('search')
+  search(@Query('q') q?: string) {
+    return this.library.search(q ?? '');
+  }
+
   /** LB-02 · the fonts of the library (all, or ?ids=a,b): the editor offers them in «Шрифт». */
   @Get('fonts')
   fonts(@Query('ids') ids?: string) {
