@@ -16,6 +16,8 @@ const section = async (page: Page, id: string): Promise<Locator> => {
 };
 
 test.describe('E-21 · Перо и редактирование узлов', () => {
+  // Тест идёт около 25 с на быстрой машине; на своём раннере (ADR-188) с запасом.
+  test.describe.configure({ timeout: 90_000 });
   test.beforeEach(async ({ page }) => {
     await loginAndOnboard(page, freshUser('Автор'));
   });
