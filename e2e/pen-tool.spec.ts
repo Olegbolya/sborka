@@ -45,6 +45,8 @@ test.describe('E-21 · Перо и редактирование узлов', () 
       { x: 0.2, y: 0.6 },
     ];
     for (const { x, y } of nodes) {
+      // Шторка «Свойства» может раскрыться между кликами (на медленной машине позже) и закрыть холст — каждый раз проверяем.
+      await collapsePanels(page);
       await stage.click({ position: { x: stageBox!.width * x, y: stageBox!.height * y } });
     }
 
