@@ -16,7 +16,7 @@ permissions:
 jobs:
   diagnostics:
     name: Состояние Блокума на сервере
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

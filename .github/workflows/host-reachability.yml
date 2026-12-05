@@ -15,7 +15,7 @@ permissions:
 jobs:
   probe:
     name: Порты 22, 80, 443
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 5
     steps:
       - name: Проверка
