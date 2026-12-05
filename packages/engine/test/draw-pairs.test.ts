@@ -1,6 +1,6 @@
 import { ProjectDocument, type RuleInput, type Variable, validateDocument } from '@blokum/schema';
 import { describe, expect, it } from 'vitest';
-import { type DrawMember, type RoomMemberInfo, createRng, derangement, drawSites, emptyRoomState, runDraw, runRoomRule, swapPairs } from '../src/index.js';
+import { type DrawMember, type RoomMemberInfo, createRng, derangement, drawKey, drawLabels, drawSites, emptyRoomState, runDraw, runRoomRule, swapPairs } from '../src/index.js';
 import { num, rule, txt } from './runtime-helpers.js';
 
 /*
@@ -113,6 +113,43 @@ describe('AC-22 · пары в личной переменной, фильтр, 
     expect(one.changes).toEqual([]);
     const wrong = runDraw({ variables: [{ ...txt('obshvar'), room: { scope: 'shared', public: true, hidden: false } }], action: { variableId: 'obshvar', notify: true, text: 'x' }, state: emptyRoomState(), members: people(3), rng: createRng(1) });
     expect(wrong.problems[0]).toContain('у каждого своя');
+  });
+});
+
+describe('AC-22 · одинаковые имена', () => {
+  const vars = [pair()];
+  const twins: DrawMember[] = [
+    { id: 'm_anya1', name: 'Аня', status: 'IN_GAME', isService: false },
+    { id: 'm_anya2', name: 'Аня', status: 'IN_GAME', isService: false },
+    { id: 'm_boris', name: 'Борис', status: 'IN_GAME', isService: false },
+    { id: 'm_glebb', name: 'Глеб', status: 'IN_GAME', isService: false },
+  ];
+
+  it('AC-22: две «Ани» — в паре «Аня (1)» и «Аня (2)», никто не видит своего же имени; пары по id хранятся скрыто', () => {
+    expect([...drawLabels(twins).values()]).toEqual(['Аня (1)', 'Аня (2)', 'Борис', 'Глеб']);
+    const labels = drawLabels(twins);
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = runDraw({ variables: vars, action: { variableId: 'paravar', notify: true, text: 'Тебе выпал {{пара}}' }, state: emptyRoomState(), members: twins, rng: createRng(seed) });
+      for (const [giver, receiver] of r.pairs) {
+        expect(r.state.members[giver]?.paravar).toBe(labels.get(receiver));
+        expect(r.state.members[giver]?.paravar).not.toBe(labels.get(giver));
+      }
+      expect(r.state.shared[drawKey('paravar')]).toEqual(Object.fromEntries(r.pairs));
+    }
+  });
+
+  it('AC-22: обмен проверяет «вытянул себя» по участнику, а не по имени', () => {
+    // Аня(1) → Аня(2), Аня(2) → Борис, Борис → Глеб, Глеб → Аня(1).
+    const state = {
+      shared: { [drawKey('paravar')]: { m_anya1: 'm_anya2', m_anya2: 'm_boris', m_boris: 'm_glebb', m_glebb: 'm_anya1' } as never },
+      members: { m_anya1: { paravar: 'Аня (2)' }, m_anya2: { paravar: 'Борис' }, m_boris: { paravar: 'Глеб' }, m_glebb: { paravar: 'Аня (1)' } },
+    };
+    // Аня(1) ↔ Борис: Аня(1) gets Глеб, Борис gets Аня(2) — allowed, and the map by id follows.
+    const ok = swapPairs({ variables: vars, variableId: 'paravar', state, members: twins, a: 'm_anya1', b: 'm_boris', notify: false, text: '' });
+    if (!ok.ok) throw new Error(ok.error);
+    expect(ok.state.shared[drawKey('paravar')]).toEqual({ m_anya1: 'm_glebb', m_anya2: 'm_boris', m_boris: 'm_anya2', m_glebb: 'm_anya1' });
+    // Аня(1) ↔ Аня(2): Аня(2) would get herself.
+    expect(swapPairs({ variables: vars, variableId: 'paravar', state, members: twins, a: 'm_anya1', b: 'm_anya2', notify: false, text: '' })).toEqual({ ok: false, error: 'После замены участник вытянул бы сам себя' });
   });
 });
 

@@ -73,6 +73,32 @@ export interface DrawResult {
   problems: string[];
 }
 
+/**
+ * The names the draw writes: a name that two members of the draw share gets its number in the order they joined — «Аня (1)», «Аня (2)» —
+ * so a member who drew a namesake does not read their own name.
+ */
+export function drawLabels(members: readonly DrawMember[]): Map<string, string> {
+  const count = new Map<string, number>();
+  for (const m of members) count.set(m.name, (count.get(m.name) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(
+    members.map((m) => {
+      if ((count.get(m.name) ?? 0) < 2) return [m.id, m.name];
+      const n = (seen.get(m.name) ?? 0) + 1;
+      seen.set(m.name, n);
+      return [m.id, `${m.name} (${n})`];
+    }),
+  );
+}
+
+/** Who drew whom, by id: kept in the shared state under this key, which is no variable — nobody gets it in the answer. */
+export const drawKey = (variableId: string): string => `draw:${variableId}`;
+
+const pairsIn = (state: RoomState, variableId: string): Record<string, string> => {
+  const raw = state.shared[drawKey(variableId)];
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+};
+
 const setMember = (state: RoomState, memberId: string, variableId: string, value: VariableValue): RoomState => ({ shared: state.shared, members: { ...state.members, [memberId]: { ...(state.members[memberId] ?? {}), [variableId]: value } } });
 
 /**
@@ -97,7 +123,7 @@ export function runDraw(input: { variables: Variable[]; action: Pick<DrawPairs, 
     return out;
   }
   out.pairs = pairs;
-  const nameOf = new Map(members.map((m) => [m.id, m.name]));
+  const nameOf = drawLabels(taking);
   const write = (memberId: string, after: VariableValue) => {
     const before = roomValue(def, out.state, memberId);
     if (JSON.stringify(before) === JSON.stringify(after)) return;
@@ -114,6 +140,7 @@ export function runDraw(input: { variables: Variable[]; action: Pick<DrawPairs, 
     write(giver, name);
     if (action.notify) out.messages.push({ to: giver, text: action.text.replace(DRAW_PAIR_KEY, name).slice(0, 1000) });
   }
+  out.state = { shared: { ...out.state.shared, [drawKey(def.id)]: Object.fromEntries(pairs) as unknown as VariableValue }, members: out.state.members };
   return out;
 }
 
@@ -136,9 +163,15 @@ export function swapPairs(input: { variables: Variable[]; variableId: string; st
   const empty = (v: VariableValue) => typeof v !== 'string' || v.trim() === '';
   if (empty(pa) || empty(pb)) return { ok: false, error: 'У одного из участников ещё нет пары — сначала проведите жеребьёвку' };
   if (pa === pb) return { ok: false, error: 'У них одна и та же пара — менять нечего' };
-  if (pb === ma.name || pa === mb.name) return { ok: false, error: 'После замены участник вытянул бы сам себя' };
+  // Whom they drew is known by id (the names may repeat); a state of an older draw without it is checked by the name.
+  const ids = pairsIn(input.state, def.id);
+  const ra = ids[ma.id];
+  const rb = ids[mb.id];
+  const self = ra !== undefined && rb !== undefined ? rb === ma.id || ra === mb.id : pb === ma.name || pa === mb.name;
+  if (self) return { ok: false, error: 'После замены участник вытянул бы сам себя' };
   let state = setMember(input.state, ma.id, def.id, pb);
   state = setMember(state, mb.id, def.id, pa);
+  if (ra !== undefined && rb !== undefined) state = { shared: { ...state.shared, [drawKey(def.id)]: { ...ids, [ma.id]: rb, [mb.id]: ra } as unknown as VariableValue }, members: state.members };
   const changes: RoomChange[] = [
     { variableId: def.id, memberId: ma.id, before: pa, after: pb, note: SWAP_NOTE, noteHidden: false },
     { variableId: def.id, memberId: mb.id, before: pb, after: pa, note: SWAP_NOTE, noteHidden: false },
