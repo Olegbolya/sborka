@@ -329,7 +329,7 @@ test.describe('P3.4 · работа с контролами', () => {
     const layer = page.locator('[data-block-id="figura_1"] .bk-anim');
     await editor.getByTestId('keyframes-enter-play').click();
     await expect.poll(async () => layer.evaluate((el) => el.getAnimations().length > 0 || (el as HTMLElement).style.opacity !== ''), { timeout: 1500 }).toBe(true);
-    await expect.poll(async () => layer.evaluate((el) => el.getAnimations().length === 0 && (el as HTMLElement).style.opacity === ''), { timeout: 5000 }).toBe(true);
+    await expect.poll(async () => layer.evaluate((el) => ({ animations: el.getAnimations().length, opacity: (el as HTMLElement).style.opacity })), { timeout: 5000 }).toEqual({ animations: 0, opacity: '' });
     await page.screenshot({ path: `e2e/__screenshots__/keyframes-${info.project.name}.png` });
     // Other kinds drop the frames.
     await anim.getByLabel('Вид', { exact: true }).first().selectOption('fade');
