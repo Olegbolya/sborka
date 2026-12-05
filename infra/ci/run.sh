@@ -24,7 +24,7 @@ if ! docker image inspect "$TAG" >/dev/null 2>&1; then
 fi
 
 exec docker run --rm --init \
-  --shm-size=2g --cpu-shares=512 --memory=10g \
+  --shm-size=2g --cpu-shares=512 --memory=10g --stop-timeout=30 --security-opt no-new-privileges \
   -v "$ROOT":/work -w /work \
   -v blokum-ci-pnpm:/root/.local/share/pnpm \
   -v blokum-ci-pw:/root/.cache/ms-playwright \
@@ -33,4 +33,4 @@ exec docker run --rm --init \
   -e DATABASE_URL -e REDIS_URL \
   -e NEXT_TELEMETRY_DISABLED -e TURBO_TELEMETRY_DISABLED \
   -e PLAYWRIGHT_HTML_OUTPUT_DIR -e PW_CHROMIUM_PATH \
-  "$TAG" bash -euo pipefail -c 'trap '\''chown -R "$HOST_UID:$HOST_GID" /work'\'' EXIT; '"$1"
+  "$TAG" bash -euo pipefail -c 'trap '\''chown -R "$HOST_UID:$HOST_GID" /work'\'' EXIT; git config --global --add safe.directory /work; '"$1"

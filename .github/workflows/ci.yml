@@ -24,12 +24,15 @@ env:
 jobs:
   verify:
     name: Проверки (lint, typecheck, test, правила репозитория)
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # ADR-188: проверки идут на своём сервере (раннер GitHub), каждая — в контейнере со своими PostgreSQL и Redis (infra/ci).
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Скрипты репозитория разбираются
         run: bash infra/ci/run.sh 'for f in .claude/hooks/*.mjs scripts/*.mjs scripts/lib/*.mjs; do node --check "$f"; done'
@@ -42,6 +45,8 @@ jobs:
   # ADR-171 (разрешение владельца 24.11.2026): машины CI стали медленнее — E2E компьютера 27 мин плюс замеры не влезали в 30.
   e2e:
     name: E2E (Playwright) · ${{ matrix.part }}
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     strategy:
@@ -58,6 +63,8 @@ jobs:
             perf: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Установка зависимостей, браузер и сборка
         run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
       - name: E2E
@@ -83,10 +90,14 @@ jobs:
 
   infra:
     name: Серверные скрипты (shellcheck, dry-run, nginx -t)
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: shellcheck
         run: bash infra/ci/run.sh 'shellcheck -x infra/*.sh infra/test/*.sh infra/ci/*.sh scripts/*.sh'
       - name: Пробный прогон server-setup.sh в чистой Ubuntu 24.04
@@ -104,11 +115,14 @@ jobs:
 
   secrets:
     name: Поиск секретов (gitleaks)
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
         env:
