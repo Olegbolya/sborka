@@ -1,6 +1,7 @@
 import { type Action, type Condition, type RoomEventKind, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
 import { type VariableValue, evaluateCondition } from './flow/conditions.js';
 import { formatValue } from './flow/substitute.js';
+import { runDraw } from './draw-pairs.js';
 import { type Rng } from './random.js';
 import { type RoomChange, type RoomState, roomValue } from './room.js';
 import { type RulesDoc, allRules } from './room-refs.js';
@@ -216,7 +217,7 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
 
 /**
  * One run of a rule of a room: its condition, then its actions in order — «Изменить переменную» of the room, «Отправить сообщение»,
- * «Если» and «Повторить» (SC-04 limits the steps). Other actions change a screen of one member and are refused before publishing.
+ * «Жеребьёвка пар» (AC-22), «Если» and «Повторить» (SC-04 limits the steps). Other actions change a screen of one member and are refused before publishing.
  */
 export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const { doc, rule, event, members, rng } = input;
@@ -245,6 +246,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
         }
       } else if (a.kind === 'setVariable') setVariable(a);
       else if (a.kind === 'sendMessage') sendMessage(a);
+      else if (a.kind === 'drawPairs') drawPairs(a);
       else out.problems.push('Это действие правило комнаты не выполняет');
     }
     return true;
@@ -297,6 +299,17 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       return;
     }
     out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text });
+  };
+  // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
+  const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {
+    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members, rng });
+    out.problems.push(...result.problems);
+    out.state = result.state;
+    for (const c of result.changes) {
+      out.changes.push({ ruleId: rule.id, ...c });
+      out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
+    }
+    for (const m of result.messages) out.messages.push({ ruleId: rule.id, from: 'system', speakerId: null, to: m.to, text: m.text });
   };
   walk(rule.do, 0);
   return out;

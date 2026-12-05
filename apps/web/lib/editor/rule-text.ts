@@ -186,6 +186,8 @@ export function describeAction(a: Action, n: Names): string {
       const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : 'лично тому, о ком событие';
       return `сообщение ${to} от ${from}: ${q(a.text.length > 40 ? `${a.text.slice(0, 40)}…` : a.text)}`;
     }
+    case 'drawPairs':
+      return `жеребьёвка пар в ${variable(n, a.variableId)}${a.filter ? ` среди тех, у кого ${describeCondition(a.filter, n)}` : ''}${a.notify ? ', каждому лично' : ''}`;
     case 'if':
       return `если ${describeCondition(a.if, n)}`;
     case 'repeat':

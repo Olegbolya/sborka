@@ -285,6 +285,7 @@ describe('схема покрывает каждое требование P1.1',
     ['AC-18', 'interaction'],
     ['AC-19', 'answer'],
     ['AC-20', 'shuffle'],
+    ['AC-22', 'drawPairs'],
     ['AC-23', 'sendMessage'],
     ['CN-06', 'if'],
   ] as const;

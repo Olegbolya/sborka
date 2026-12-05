@@ -619,6 +619,7 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
       if (f.key === 'count') return value.mode === 'afterEvent' && value.event === 'gathered';
     }
     if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
+    if (spec.kind === 'drawPairs' && f.key === 'text') return value.notify !== false;
     return true;
   };
   return (

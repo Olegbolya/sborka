@@ -434,6 +434,22 @@ export const ACTIONS: readonly PartSpec[] = [
     },
   },
   {
+    kind: 'drawPairs',
+    title: 'Жеребьёвка пар',
+    hint: 'Совместная игра: каждому участнику выпадает другой, никто не вытягивает себя. Имя пары записывается в его переменную «у каждого своя». Запустить снова — новая жеребьёвка',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'variable', key: 'variableId', label: 'Куда записать пару (переменная «у каждого своя», текст)' },
+      { t: 'condition', key: 'filter', label: 'Кто участвует (пусто — все в игре)', optional: true },
+      { t: 'bool', key: 'notify', label: 'Сообщить каждому лично' },
+      { t: 'text', key: 'text', label: 'Текст сообщения ({{пара}} — кто выпал)', max: 1000 },
+    ],
+    make: (c) => {
+      const own = c.doc.variables.find((v) => v.room?.scope === 'member' && v.type === 'text');
+      return { kind: 'drawPairs', variableId: own?.id ?? firstVariable(c), notify: true, text: 'Тебе выпал {{пара}}' };
+    },
+  },
+  {
     kind: 'if',
     title: 'Если … то … иначе',
     hint: 'Выполнить разные действия в зависимости от условия',

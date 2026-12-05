@@ -49,6 +49,13 @@ interface Journal {
   events: JournalEvent[];
   truncated: boolean;
 }
+/** AC-22 · a draw of the game: who drew whom now. */
+interface Draw {
+  variableId: string;
+  variableName: string;
+  ruleName: string | null;
+  pairs: Array<{ memberId: string; name: string; pair: string }>;
+}
 interface Rooms {
   rooms: Room[];
   enabled: boolean;
@@ -68,6 +75,12 @@ async function request<T>(method: string, url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function send<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(`/api/v1${url}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? `Ошибка ${res.status}`);
+  return (await res.json()) as T;
+}
+
 const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 function plural(n: number, one: string, few: string, many: string): string {
@@ -81,6 +94,7 @@ function plural(n: number, one: string, few: string, many: string): string {
 const show = (v: unknown): string => {
   if (Array.isArray(v)) return v.join(', ');
   if (typeof v === 'boolean') return v ? 'да' : 'нет';
+  if (v === '') return 'пусто';
   if (typeof v === 'number' || typeof v === 'string') return String(v);
   return '—';
 };
@@ -154,10 +168,110 @@ function RoomJournal({ journal }: { journal: Journal }) {
   );
 }
 
+/**
+ * AC-22 · the draws of the game for its organizer: who drew whom, «Поменять пары» of two members (nobody may get themselves) and
+ * «Провести жеребьёвку заново». Every change goes to the journal below — who, when, was → became.
+ */
+function RoomDraws({ base, draws, active, onDraws, setError }: { base: string; draws: Draw[]; active: boolean; onDraws: (d: Draw[]) => void; setError: (e: string) => void }) {
+  const [pick, setPick] = useState<Record<string, { a: string; b: string }>>({});
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (path: string, body: unknown) => {
+    setError('');
+    setBusy(true);
+    try {
+      onDraws((await send<{ draws: Draw[] }>(`${base}/draws/${path}`, body)).draws);
+      setConfirm(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (draws.length === 0) return null;
+  const select = { padding: '7px 8px', fontSize: 14, borderRadius: 8, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit', minWidth: 0, maxWidth: '100%' } as const;
+  return (
+    <div data-testid="room-draws" style={{ marginTop: 12 }}>
+      {draws.map((d) => {
+        const p = pick[d.variableId] ?? { a: '', b: '' };
+        const drawn = d.pairs.filter((x) => x.pair !== '');
+        return (
+          <div key={d.variableId} data-testid={`room-draw-${d.variableId}`} style={{ borderTop: '1px solid var(--border, #eee)', paddingTop: 8 }}>
+            <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>
+              Жеребьёвка пар · {d.variableName}
+              {d.ruleName ? ` (правило «${d.ruleName}»)` : ''}
+            </h4>
+            {drawn.length === 0 ? (
+              <p style={note}>Жеребьёвки ещё не было.</p>
+            ) : (
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14 }} data-testid="room-draw-pairs">
+                {drawn.map((x) => (
+                  <li key={x.memberId} style={{ overflowWrap: 'anywhere' }}>
+                    {x.name} → <strong>{x.pair}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {active && drawn.length >= 2 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                <label style={{ fontSize: 13 }}>
+                  Поменять пары у{' '}
+                  <select style={select} value={p.a} onChange={(e) => setPick({ ...pick, [d.variableId]: { ...p, a: e.target.value } })} data-testid="room-draw-a">
+                    <option value="">кого</option>
+                    {drawn.map((x) => (
+                      <option key={x.memberId} value={x.memberId}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: 13 }}>
+                  и{' '}
+                  <select style={select} value={p.b} onChange={(e) => setPick({ ...pick, [d.variableId]: { ...p, b: e.target.value } })} data-testid="room-draw-b">
+                    <option value="">кого</option>
+                    {drawn.map((x) => (
+                      <option key={x.memberId} value={x.memberId}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" style={btnSecondary} disabled={busy || !p.a || !p.b} onClick={() => void act('swap', { variableId: d.variableId, a: p.a, b: p.b })} data-testid="room-draw-swap">
+                  Поменять
+                </button>
+              </div>
+            )}
+            {active && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {confirm === d.variableId ? (
+                  <>
+                    <button type="button" style={btn} disabled={busy} onClick={() => void act('redraw', { variableId: d.variableId })} data-testid="room-draw-redraw-confirm">
+                      Да, провести заново
+                    </button>
+                    <button type="button" style={btnSecondary} onClick={() => setConfirm(null)}>
+                      Отмена
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" style={btnSecondary} onClick={() => setConfirm(d.variableId)} data-testid="room-draw-redraw">
+                    {drawn.length === 0 ? 'Провести жеребьёвку' : 'Провести жеребьёвку заново'}
+                  </button>
+                )}
+              </div>
+            )}
+            {confirm === d.variableId && <p style={note}>У всех участников пары вытянутся заново, каждому придёт новое личное сообщение.</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** PL-27 · one game: the live counter, the address and its QR, the members with «в сети» (PL-29), «Завершить игру». */
 function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; setError: (e: string) => void }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [journal, setJournal] = useState<Journal | null>(null);
+  const [draws, setDraws] = useState<Draw[]>([]);
   const [live, setLive] = useState<Room>(room);
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -169,7 +283,10 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
     const d = await request<Room & { list: Member[] }>('GET', `/projects/${projectId}/rooms/${room.code}`);
     setLive(d);
     setMembers(d.list);
-    if (open) setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
+    if (open) {
+      setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
+      setDraws((await request<{ draws: Draw[] }>('GET', `/projects/${projectId}/rooms/${room.code}/draws`)).draws);
+    }
   }, [projectId, room.code, open]);
 
   // The counter moves while people scan the QR: an open game is asked again every 3 s (15 s in a hidden tab).
@@ -281,6 +398,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
           ))}
         </ul>
       )}
+      {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
       {open && journal && <RoomJournal journal={journal} />}
     </section>
   );

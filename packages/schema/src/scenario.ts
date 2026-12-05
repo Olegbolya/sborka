@@ -244,6 +244,18 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     serviceId: Id.optional(),
     text: z.string().trim().min(1).max(1000),
   }),
+  /**
+   * AC-22 · «Жеребьёвка пар»: the server draws for every member who plays and passes `filter` (read with that member's values) another
+   * one of them — nobody draws themselves, each is drawn once — and writes the name into the member's own variable `variableId`
+   * («у каждого своя»). Run again, it draws anew. `notify` — a personal message, `{{пара}}` in `text` is the name drawn.
+   */
+  z.strictObject({
+    kind: z.literal('drawPairs'),
+    variableId: Id,
+    filter: Condition.optional(),
+    notify: z.boolean().default(true),
+    text: z.string().trim().min(1).max(1000).default('Тебе выпал {{пара}}'),
+  }),
 ]);
 
 export type ActionLeaf = z.infer<typeof ActionLeaf>;

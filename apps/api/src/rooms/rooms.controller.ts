@@ -8,6 +8,7 @@ import { type ApiConfig } from '../config.js';
 import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
+import { RoomDrawService } from './room-draw.service.js';
 import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
@@ -157,7 +158,28 @@ export class ProjectRoomsController {
     private readonly rooms: RoomsService,
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
+    private readonly roomDraw: RoomDrawService,
   ) {}
+
+  /** AC-22 · the draws of the game: who drew whom now. */
+  @Get(':code/draws')
+  draws(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomDraw.draws(user.id, projectId, code);
+  }
+
+  /** AC-22 · the draw made again by the organizer. */
+  @Post(':code/draws/redraw')
+  @HttpCode(200)
+  redraw(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomDraw.redraw(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-22 · the organizer exchanges the pairs of two members; both changes are in the journal. */
+  @Post(':code/draws/swap')
+  @HttpCode(200)
+  swap(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown; a?: unknown; b?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomDraw.swap(user.id, projectId, code, body ?? {});
+  }
 
   /** PL-30 · the photo on a card of a member, in the cabinet of the organizer. */
   @Get(':code/members/:memberId/avatar')
