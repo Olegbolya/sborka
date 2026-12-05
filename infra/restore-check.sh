@@ -16,7 +16,7 @@ if [ -z "$FILE" ]; then
   # shellcheck disable=SC2012
   FILE="$(ls -1t "$BACKUP_DIR"/blokum-*.dump.age 2>/dev/null | head -n 1 || true)"
 fi
-[ -n "$FILE" ] && [ -f "$FILE" ] || { echo "Копий нет в $BACKUP_DIR" >&2; exit 1; }
+if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then echo "Копий нет в $BACKUP_DIR" >&2; exit 1; fi
 [ -f "$FILE.counts" ] || { echo "Нет файла сверки $FILE.counts" >&2; exit 1; }
 for tool in age pg_restore psql; do command -v "$tool" >/dev/null || { echo "Нет программы $tool" >&2; exit 2; }; done
 

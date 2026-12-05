@@ -28,6 +28,9 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
       - name: Установка зависимостей, браузер и сборка
         run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'

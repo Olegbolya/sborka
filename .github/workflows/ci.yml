@@ -31,6 +31,9 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -63,6 +66,9 @@ jobs:
             projects: --project=desktop-1440
             perf: true
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -94,8 +100,11 @@ jobs:
     # ADR-188: код чужих форков на раннере владельца не запускается.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -119,14 +128,14 @@ jobs:
     # ADR-188: код чужих форков на раннере владельца не запускается.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Итог виден в аннотациях; архив SARIF на каждый запуск хранился 90 дней (ADR-175).
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+      - name: gitleaks по всей истории
+        run: bash infra/ci/run.sh 'gitleaks detect --source . --no-banner --redact --verbose'
