@@ -49,6 +49,8 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   container: 'Контейнер',
   zone: 'Зона',
   value: 'Значение',
+  participants: 'Участники',
+  feed: 'Лента',
 };
 
 const card: Style = { radius: { tl: 14, tr: 14, br: 14, bl: 14 }, fills: [{ kind: 'solid', color: { token: 'surface' } }], padding: { t: 10, r: 12, b: 10, l: 12 }, text: { size: 16, paint: { kind: 'solid', color: { token: 'text' } } } };
@@ -128,6 +130,10 @@ function liveBlock(type: BlockType): { block: BlockInput; h: number } {
       return { h: 110, block: { ...base, type, frame: { x: 95, y: 16, w: 200, h: 110 }, style: { radius: { tl: 16, tr: 16, br: 16, bl: 16 } }, props: { visible: true } } };
     case 'value':
       return { h: 56, block: { ...base, type, frame: { x: 95, y: 16, w: 200, h: 56 }, style: { text: { size: 30, align: 'center', paint: { kind: 'solid', color: { token: 'error' } } } }, a11y: { label: 'Жизни' }, props: { variableId: 'zhizni-galerei', format: 'icons', icon: '❤', max: 5 } } };
+    case 'participants':
+      return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
+    case 'feed':
+      return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
   }
 }
 

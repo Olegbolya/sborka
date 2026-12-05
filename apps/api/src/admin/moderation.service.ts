@@ -88,6 +88,7 @@ export class ModerationService {
         projectTitle: schema.projects.title,
         projectStatus: schema.projects.status,
         ownerName: schema.users.displayName,
+        roomEventId: schema.reports.roomEventId,
       })
       .from(schema.reports)
       .leftJoin(schema.projects, eq(schema.projects.id, schema.reports.projectId))
@@ -105,6 +106,8 @@ export class ModerationService {
       categoryLabel: findReportCategory(r.category)?.label ?? r.category,
       remainingMs: r.slaDueAt.getTime() - now.getTime(),
       overdue: open && r.slaDueAt.getTime() < now.getTime(),
+      /** B-27 · the complaint is about a message of a member in a room, not about the project itself. */
+      roomMessage: r.roomEventId !== null,
     }));
   }
 
@@ -138,7 +141,9 @@ export class ModerationService {
           .limit(50)
       : [];
     const history = await this.history(project ? { projectId: project.id, ownerId: project.ownerId } : {});
+    const roomMessage = report.roomEventId ? await this.roomMessage(report.roomEventId) : null;
     return {
+      roomMessage,
       report: {
         id: report.id,
         category: report.category,
@@ -493,6 +498,27 @@ export class ModerationService {
       await this.act({ id: SYSTEM_ACTOR, role: 'SYSTEM' }, { targetType: 'PROJECT', targetId: report.projectId, action: 'UNPUBLISH', reasonCode: 'AUTO_P0', note: `Автоматически: жалоба ${report.category} (${report.priority === priority ? 'тяжёлая категория' : 'три независимые жалобы за час'}).` }, undefined, now);
     }
     await this.alerts.raise(`report-p0:${report.projectId}`, `Жалоба P0 на сборку «${project?.title ?? report.projectId}»`, `Категория ${report.category}. Очередь модерации: /admin/queue`, 'critical');
+  }
+
+  /** B-27 · the message of a room a complaint is about: the room, the author, whom it was for, the text as it is now. */
+  private async roomMessage(eventId: string): Promise<{ roomCode: string; author: string; to: string | null; text: string; at: Date; deleted: boolean } | null> {
+    const [e] = await this.db.select().from(schema.roomEvents).where(eq(schema.roomEvents.id, eventId));
+    if (!e) return null;
+    const [room] = await this.db.select({ code: schema.rooms.code }).from(schema.rooms).where(eq(schema.rooms.id, e.roomId));
+    const ids = [e.actorMemberId, e.memberId].filter((x): x is string => x !== null);
+    const people = ids.length > 0 ? await this.db.select({ id: schema.roomMembers.id, name: schema.roomMembers.name }).from(schema.roomMembers).where(inArray(schema.roomMembers.id, ids)) : [];
+    const name = (id: string | null) => (id ? (people.find((p) => p.id === id)?.name ?? 'участник') : null);
+    return { roomCode: room?.code ?? '', author: name(e.actorMemberId) ?? 'участник', to: name(e.memberId), text: e.text ?? '', at: e.createdAt, deleted: e.deletedAt !== null };
+  }
+
+  /**
+   * B-27 · a complaint on a message of a member in a room: the message is the member's, not the creator's, so the project stays open;
+   * a heavy one (P0) wakes the moderator at once.
+   */
+  async onRoomMessageReport(reportId: string): Promise<void> {
+    const [report] = await this.db.select().from(schema.reports).where(eq(schema.reports.id, reportId));
+    if (report?.priority !== 'P0') return;
+    await this.alerts.raise(`report-p0-room:${report.id}`, 'Жалоба P0 на сообщение в совместной игре', `Категория ${report.category}. Очередь модерации: /admin/queue`, 'critical');
   }
 
   // ── Appeals ────────────────────────────────────────────────────────────────

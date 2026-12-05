@@ -262,3 +262,110 @@ describe('PL-09 · аудитория «дети» (05-LEGAL §2.4)', () => {
     expect(found.every((i) => i.severity === 'error')).toBe(true);
   });
 });
+
+describe('TR-17 · TR-19 · AC-23 · правила комнаты перед публикацией', () => {
+  const roomDoc = (enabled = true): { doc: ProjectDocument; screen: Screen; shared: string; mine: string; own: string } => {
+    const screen = createScreen('Игра');
+    const doc = docWith([screen]);
+    doc.settings.room = { enabled, journal: 'organizer', serviceMembers: [{ id: 'sluzh_nol', name: 'Ноль', avatar: null }] };
+    const shared = createVariable('Казна', 'number', 0);
+    shared.room = { scope: 'shared', public: false, hidden: false };
+    const mine = createVariable('Очки', 'number', 0);
+    mine.room = { scope: 'member', public: false, hidden: false };
+    const own = createVariable('Своё', 'number', 0);
+    doc.variables = [shared, mine, own];
+    return { doc, screen: doc.screens[0]!, shared: shared.id, mine: mine.id, own: own.id };
+  };
+  const say = { kind: 'sendMessage', to: 'feed', from: 'system', text: 'Объявление' } as const;
+  const roomIssues = (doc: ProjectDocument) => validateDocument(doc).filter((i) => i.code === 'ROOM_RULE').map((i) => i.message);
+
+  it('TR-17 · AC-23: верное правило «собралось 3 → сообщение от „Ноль“ и +1 в казну» проходит', () => {
+    const { doc, screen, shared, mine } = roomDoc();
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered', count: 3 }, [
+        { kind: 'setVariable', variableId: shared, op: 'add', value: 1 },
+        { kind: 'setVariable', variableId: mine, op: 'add', value: 1 },
+        { kind: 'if', if: { kind: 'group', op: 'and', items: [{ kind: 'variable', variableId: mine, op: 'gt', value: 0 }, { kind: 'chance', percent: 50, affectsResult: false }] }, then: [{ kind: 'sendMessage', to: 'actor', from: 'system', text: 'Вам повезло' }], else: [] },
+        { kind: 'sendMessage', to: 'feed', from: 'service', serviceId: 'sluzh_nol', text: 'Нас уже {{участников}}' },
+      ]),
+    ];
+    expect(roomIssues(doc)).toEqual([]);
+  });
+
+  it('TR-17: совместная игра выключена, «собралось» без числа, изменение не своей переменной', () => {
+    const { doc, screen, own } = roomDoc(false);
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered' }, [say], { name: 'Сбор' }),
+      createRule({ kind: 'room', event: 'variableChange', variableId: own }, [say]),
+    ];
+    const m = roomIssues(doc);
+    expect(m).toContain('Правило «Сбор» ждёт событие совместной игры, а она не включена: Логика → Прохождение → Совместная игра');
+    expect(m).toContain('Правило «Сбор»: укажите, сколько участников должно собраться');
+    expect(m).toContain('Правило комнаты ждёт изменения переменной, которая не принадлежит комнате');
+  });
+
+  it('TR-19: «Время игры» — нет даты, нет такой даты, нет срока, нет события, нет числа, нет времени дня', () => {
+    const { doc, screen } = roomDoc();
+    screen.rules = [
+      createRule({ kind: 'roomTime', mode: 'at' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'at', at: '2026-02-31T10:00' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'afterStart', amount: 5 }, [say]),
+      createRule({ kind: 'roomTime', mode: 'afterEvent', amount: 5, unit: 'minutes' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'afterEvent', amount: 5, unit: 'minutes', event: 'gathered' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'daily' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'at', at: '2026-12-31T23:59' }, [say]),
+      createRule({ kind: 'roomTime', mode: 'daily', time: '09:30' }, [say]),
+    ];
+    expect(roomIssues(doc)).toEqual([
+      'Правило комнаты: укажите дату и время',
+      'Правило комнаты: такой даты нет в календаре',
+      'Правило комнаты: укажите, через сколько минут или часов',
+      'Правило комнаты: укажите, от какого события отсчитывать',
+      'Правило комнаты: укажите, сколько участников должно собраться',
+      'Правило комнаты: укажите время дня',
+    ]);
+  });
+
+  it('TR-19 · AC-23: правило по времени не знает участника — «у каждого своя» и личное сообщение отклоняются; «через N после входа» знает', () => {
+    const { doc, screen, mine } = roomDoc();
+    screen.rules = [
+      createRule({ kind: 'roomTime', mode: 'daily', time: '09:30' }, [
+        { kind: 'setVariable', variableId: mine, op: 'add', value: 1 },
+        { kind: 'sendMessage', to: 'subject', from: 'organizer', text: 'Лично' },
+      ], { if: { kind: 'variable', variableId: mine, op: 'gt', value: 0 } }),
+      createRule({ kind: 'roomTime', mode: 'afterEvent', amount: 1, unit: 'hours', event: 'joined' }, [
+        { kind: 'setVariable', variableId: mine, op: 'add', value: 1 },
+        { kind: 'sendMessage', to: 'actor', from: 'system', text: 'Час в игре' },
+      ]),
+    ];
+    const m = roomIssues(doc);
+    expect(m).toEqual([
+      'Правило комнаты: переменная «Очки» у каждого своя, а событие ни о каком участнике',
+      'Правило комнаты: переменная «Очки» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять',
+      'Правило комнаты: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту',
+    ]);
+  });
+
+  it('TR-17: правило комнаты не меняет экран одного участника и не смотрит на его ответы и переменные', () => {
+    const { doc, screen, own } = roomDoc();
+    screen.rules = [
+      createRule({ kind: 'room', event: 'joined' }, [
+        { kind: 'finish' },
+        { kind: 'setVariable', variableId: own, op: 'add', value: 1 },
+        { kind: 'repeat', times: 2, do: [{ kind: 'sendMessage', to: 'feed', from: 'service', text: 'Без имени' }] },
+      ], { if: { kind: 'group', op: 'or', items: [{ kind: 'variable', variableId: own, op: 'gt', value: 0 }, { kind: 'answer', questionBlockId: 'vopros_aa', op: 'empty' }] } }),
+    ];
+    const m = roomIssues(doc);
+    expect(m).toContain('Правило комнаты смотрит на переменную «Своё» одного участника — на сервере есть только переменные комнаты');
+    expect(m).toContain('В правиле комнаты условие может смотреть только на переменные комнаты и случайность: ответов и блоков одного участника на сервере нет');
+    expect(m).toContain('Правило комнаты работает на сервере для всей игры: оно может менять переменные комнаты и отправлять сообщения, а это действие меняет экран одного участника');
+    expect(m).toContain('Правило комнаты меняет переменную «Своё» одного участника — на сервере меняются только переменные комнаты');
+    expect(m).toContain('Правило комнаты: выберите служебного участника, от имени которого сообщение');
+  });
+
+  it('AC-23: сообщение в игре из правила одного участника отклоняется', () => {
+    const { doc, screen } = roomDoc();
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'sendMessage', to: 'feed', from: 'system', text: 'Привет' }])];
+    expect(roomIssues(doc)).toEqual(['Сообщение в игре отправляет только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»']);
+  });
+});

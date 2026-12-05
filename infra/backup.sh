@@ -58,3 +58,13 @@ ls -1t "$BACKUP_DIR"/blokum-*.dump.age 2>/dev/null | tail -n +"$((KEEP + 1))" | 
   rm -f -- "$old" "$old.sha256" "$old.counts"
   echo "Удалена старая копия: $old"
 done
+
+# ADR-185 · Вторая копия вне VPS: если в infra/server.env задан запасной сервер, свежая копия сразу уходит туда.
+# Ошибка отправки не отменяет копию на этом сервере, но скрипт завершается с ошибкой (в журнале видно), а воркер
+# поднимает тревогу по отметке BACKUP_DIR/offsite/last-ok.
+SERVER_ENV="$(dirname "$0")/server.env"
+# Заданная (даже пустой) OFFSITE_HOST важнее server.env: пустая — не отправлять (так проверяется скрипт в CI).
+if [ -z "${OFFSITE_HOST+x}" ] && [ -f "$SERVER_ENV" ]; then OFFSITE_HOST="$(sed -n 's/^OFFSITE_HOST=//p' "$SERVER_ENV" | head -n 1)"; fi
+if [ -n "${OFFSITE_HOST:-}" ]; then
+  OFFSITE_HOST="$OFFSITE_HOST" BACKUP_DIR="$BACKUP_DIR" bash "$(dirname "$0")/backup-offsite.sh"
+fi

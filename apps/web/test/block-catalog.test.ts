@@ -5,7 +5,7 @@ import { CATALOG, propKeys } from '../lib/editor/props-specs';
 import { createEditorStore } from '../lib/editor/store';
 import { findBlock } from '../lib/editor/tree';
 
-/** B-01…B-23: какой вид блока стоит за каждым номером требования (docs/01-PRODUCT-SPEC.md, §«Блоки»). */
+/** B-01…B-23, B-26: какой вид блока стоит за каждым номером требования (docs/01-PRODUCT-SPEC.md, §«Блоки»). */
 const KINDS: Array<[string, BlockType, string]> = [
   ['B-02', 'image', 'Изображение'],
   ['B-03', 'gif', 'GIF'],
@@ -27,6 +27,8 @@ const KINDS: Array<[string, BlockType, string]> = [
   ['B-20', 'consent', 'Согласие на обработку ПД'],
   ['B-21', 'container', 'Контейнер'],
   ['B-22', 'zone', 'Зона'],
+  ['B-26', 'participants', 'Участники'],
+  ['B-27', 'feed', 'Лента'],
 ];
 
 describe('P3.5 · каждый вид блока добавляется из каталога и правится через таблицу свойств', () => {

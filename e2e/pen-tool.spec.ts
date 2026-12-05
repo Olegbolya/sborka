@@ -16,6 +16,8 @@ const section = async (page: Page, id: string): Promise<Locator> => {
 };
 
 test.describe('E-21 · Перо и редактирование узлов', () => {
+  // Тест идёт около 25 с на быстрой машине; на своём раннере (ADR-188) с запасом.
+  test.describe.configure({ timeout: 90_000 });
   test.beforeEach(async ({ page }) => {
     await loginAndOnboard(page, freshUser('Автор'));
   });
@@ -27,6 +29,8 @@ test.describe('E-21 · Перо и редактирование узлов', () 
     // Click the pen tool
     await page.getByTestId('tool-pen').click();
     await expect(page.getByTestId('tool-pen')).toHaveAttribute('aria-pressed', 'true');
+    // Подсказка пустого экрана с кнопкой «+ Текст» лежит поверх холста: при рисовании её нет, иначе узел пера мог бы попасть на кнопку и добавить лишний блок.
+    await expect(page.getByTestId('empty-screen-hint')).toHaveCount(0);
 
     await collapsePanels(page);
     const stage = page.getByTestId('stage');
@@ -43,6 +47,8 @@ test.describe('E-21 · Перо и редактирование узлов', () 
       { x: 0.2, y: 0.6 },
     ];
     for (const { x, y } of nodes) {
+      // Шторка «Свойства» может раскрыться между кликами (на медленной машине позже) и закрыть холст — каждый раз проверяем.
+      await collapsePanels(page);
       await stage.click({ position: { x: stageBox!.width * x, y: stageBox!.height * y } });
     }
 

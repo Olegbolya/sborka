@@ -1,12 +1,30 @@
 'use client';
 import { SYSTEM_VARIABLES, type Variable } from '@blokum/schema';
 import { useState } from 'react';
-import { SYSTEM_TITLES, addVariableOf, listToText, nameProblem, removeVariable, renameVariable, setVariableInitial, setVariableSave, setVariableType, textToList, variableUsage, type VariableType } from '../../lib/editor/variables';
+import { SYSTEM_TITLES, addVariableOf, listToText, nameProblem, removeVariable, renameVariable, setVariableInitial, setVariableRoom, setVariableSave, setVariableType, type RoomScope, textToList, variableUsage, type VariableType } from '../../lib/editor/variables';
 import { VARIABLE_TYPES } from '../../lib/editor/scenario-specs';
 import { NumberInput, SelectInput, TextInput, Toggle } from './controls';
 import { useEditor } from './context';
 
 const TYPE_OPTIONS = VARIABLE_TYPES.map((t) => [t.type, t.title] as const);
+const ROOM_OPTIONS: ReadonlyArray<readonly [RoomScope, string]> = [
+  ['none', 'у участника (в его браузере)'],
+  ['shared', 'общая на всю игру'],
+  ['member', 'у каждого участника своя'],
+];
+
+/** VR-05 · the place of the variable in «Совместная игра»: the server keeps it, the members see it as the creator allows. */
+function RoomScopeInput({ variable, onChange }: { variable: Variable; onChange: (scope: RoomScope, flags?: { public?: boolean; hidden?: boolean }) => void }) {
+  const scope: RoomScope = variable.room?.scope ?? 'none';
+  return (
+    <>
+      <SelectInput<RoomScope> control={`var:${variable.id}:room`} label={`«${variable.name}» в совместной игре`} value={scope} options={ROOM_OPTIONS} onChange={(s) => onChange(s)} />
+      {scope === 'member' && <Toggle control={`var:${variable.id}:public`} label={`Значение «${variable.name}» видно всем участникам`} value={variable.room?.public === true} onChange={(on) => onChange('member', { public: on })} />}
+      {scope !== 'none' && <Toggle control={`var:${variable.id}:hidden`} label={`Скрыть значение «${variable.name}» от участников (видит организатор)`} value={variable.room?.hidden === true} onChange={(on) => onChange(scope, { hidden: on })} />}
+      {scope !== 'none' && <p className="ed-hint">Меняется только на сервере игры, каждое изменение попадает в журнал: кто, когда, было → стало, за что.</p>}
+    </>
+  );
+}
 function ValueInput({ variable, onChange }: { variable: Variable; onChange: (v: Variable['initial']) => void }) {
   const label = `Начальное значение «${variable.name}»`;
   if (variable.type === 'number') return <NumberInput control={`var:${variable.id}:initial`} label={label} value={variable.initial as number} min={-1000000} max={1000000} onChange={onChange} />;
@@ -52,6 +70,7 @@ export function VariablesPanel() {
             <SelectInput<VariableType> control={`var:${v.id}:type`} label={`Тип «${v.name}»`} value={v.type} options={TYPE_OPTIONS} onChange={(t) => apply(setVariableType(v.id, t), { label: 'Тип переменной' })} />
             <ValueInput variable={v} onChange={(initial) => apply(setVariableInitial(v.id, initial), { label: 'Начальное значение', mergeKey: `var-initial:${v.id}` })} />
             <Toggle control={`var:${v.id}:save`} label={`Записывать «${v.name}» в ответы`} value={v.saveToAnswers} onChange={(save) => apply(setVariableSave(v.id, save), { label: 'Запись в ответы' })} />
+            <RoomScopeInput variable={v} onChange={(scope, flags) => apply(setVariableRoom(v.id, scope, flags), { label: 'Переменная в совместной игре' })} />
             <p className="ed-hint">{used === 0 ? 'Нигде не используется.' : `Используется в ${used} местах.`}</p>
             <button type="button" className="ed-btn small" aria-label={`Удалить переменную «${v.name}»`} onClick={() => apply(removeVariable(v.id), { label: 'Удалить переменную' })}>
               {used > 0 ? `Удалить (сломает ${used})` : 'Удалить'}

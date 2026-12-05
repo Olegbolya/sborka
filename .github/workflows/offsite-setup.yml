@@ -1,0 +1,82 @@
+name: Запасной сервер для копий
+
+# ADR-185 · Вторая копия базы вне VPS — на сервере владельца (решение владельца 05.12.2026).
+#   setup — на VPS создаётся отдельный ключ ~/.ssh/blokum_offsite (если его нет), адрес запасного сервера запоминается
+#           в ~/.ssh/known_hosts_offsite; на запасном сервере в ~/blokum-offsite ставится приёмник infra/offsite-receive.sh,
+#           а ключ VPS вписывается в authorized_keys с restrict и command=… — им можно только класть копии в
+#           ~/blokum-offsite/copies и смотреть их список. Затем самая свежая копия отправляется сразу.
+#   check — отправить самую свежую копию и показать список копий на запасном сервере.
+# Копии идут с VPS на запасной сервер напрямую и уже зашифрованными; через раннер GitHub проходят только открытый ключ
+# и имена файлов. ~/bst и остальное на запасном сервере не трогается.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'setup — настроить и отправить, check — отправить и показать список'
+        type: choice
+        options: [setup, check]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offsite-setup
+  cancel-in-progress: false
+
+jobs:
+  offsite:
+    name: ${{ inputs.mode == 'setup' && 'Настройка' || 'Проверка' }} запасного сервера
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Адреса и ключ доступа
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Нет секрета DEPLOY_SSH_KEY"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          VPS="$(sed -n 's/^SERVER_IP=//p' infra/server.env)"
+          SPARE="$(sed -n 's/^OFFSITE_HOST=//p' infra/server.env)"
+          for a in "$VPS" "$SPARE"; do printf '%s' "$a" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || { echo "::error::Неверный адрес в infra/server.env: «$a»"; exit 1; }; done
+          { echo "VPS=$VPS"; echo "SPARE=$SPARE"; } >> "$GITHUB_ENV"
+      - name: Ключ на VPS
+        if: inputs.mode == 'setup'
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          $SSH "deploy@$VPS" "SPARE=$SPARE bash -s" > pub.txt <<'SH'
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          [ -f ~/.ssh/blokum_offsite ] || ssh-keygen -q -t ed25519 -N '' -C blokum-offsite -f ~/.ssh/blokum_offsite
+          ssh-keyscan -T 15 -t ed25519,ecdsa,rsa "$SPARE" 2>/dev/null > ~/.ssh/known_hosts_offsite.new
+          [ -s ~/.ssh/known_hosts_offsite.new ] || { echo "VPS не достучался до $SPARE по SSH (порт 22)" >&2; exit 1; }
+          mv ~/.ssh/known_hosts_offsite.new ~/.ssh/known_hosts_offsite
+          cat ~/.ssh/blokum_offsite.pub
+          SH
+          grep -Eq '^ssh-ed25519 [A-Za-z0-9+/=]+ blokum-offsite$' pub.txt || { echo "::error::Не получен открытый ключ с VPS"; exit 1; }
+          echo "Открытый ключ VPS: $(cut -c1-40 pub.txt)…"
+      - name: Приёмник на запасном сервере
+        if: inputs.mode == 'setup'
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          $SSH "deploy@$SPARE" 'install -m 700 -d ~/blokum-offsite ~/blokum-offsite/bin ~/blokum-offsite/copies && cat > ~/blokum-offsite/bin/offsite-receive.sh.new && chmod 755 ~/blokum-offsite/bin/offsite-receive.sh.new && mv ~/blokum-offsite/bin/offsite-receive.sh.new ~/blokum-offsite/bin/offsite-receive.sh' < infra/offsite-receive.sh
+          # Строка ключа заменяется целиком (по метке blokum-offsite), остальные строки authorized_keys не трогаются.
+          LINE="restrict,command=\"/home/deploy/blokum-offsite/bin/offsite-receive.sh\" $(cat pub.txt)"
+          printf '%s\n' "$LINE" | $SSH "deploy@$SPARE" 'set -e; install -m 700 -d ~/.ssh; touch ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys; IFS= read -r line; { grep -v " blokum-offsite$" ~/.ssh/authorized_keys || true; printf "%s\n" "$line"; } > ~/.ssh/authorized_keys.new; cat ~/.ssh/authorized_keys.new > ~/.ssh/authorized_keys; rm -f ~/.ssh/authorized_keys.new; echo "ключ вписан"'
+      - name: Отправить свежую копию и показать список
+        run: |
+          set -euo pipefail
+          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          $SSH "deploy@$VPS" "OFFSITE_HOST=$SPARE bash -s" <<'SH'
+          set -euo pipefail
+          export BACKUP_DIR=/srv/blokum/backups
+          bash ~/blokum/current/infra/backup-offsite.sh
+          echo "── копии на запасном сервере"
+          ssh -i ~/.ssh/blokum_offsite -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts_offsite" "deploy@$OFFSITE_HOST" list
+          SH

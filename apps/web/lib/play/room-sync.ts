@@ -1,0 +1,120 @@
+import { type RoomActionRef } from '@blokum/engine';
+import { api, errorText, isApiError } from '../api-browser';
+
+/** PL-28 · a member asks the room every 3 s while the tab is seen, every 15 s while it is hidden. */
+export const ROOM_POLL_VISIBLE_MS = 3000;
+export const ROOM_POLL_HIDDEN_MS = 15000;
+
+/** What `GET /rooms/{код}/state` answers (apps/api/src/rooms/room-state.service.ts). */
+export interface RoomStateAnswer {
+  seq: number;
+  status: 'ACTIVE' | 'FINISHED';
+  me: { id: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED' };
+  values: { shared: Record<string, unknown>; mine: Record<string, unknown>; members: Record<string, Record<string, unknown>> };
+  events: RoomStateEvent[];
+  truncated: boolean;
+}
+
+/** A change of a room variable (VR-06), a message (AC-23, B-27) or the deletion of one in the answer of `state`. */
+export type RoomStateEvent =
+  | { seq: number; at: string; kind: 'VARIABLE'; variableId: string; before: unknown; after: unknown; valueHidden: boolean; note: string | null; noteHidden: boolean }
+  | RoomMessage
+  | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string };
+
+/** AC-23, B-27 · a message of the game: to all (`to` null) or personal — to this member or from this member. */
+export interface RoomMessage {
+  seq: number;
+  at: string;
+  kind: 'MESSAGE';
+  from: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string };
+  to: string | null;
+  text: string;
+  replyTo: { seq: number; name: string; text: string | null } | null;
+  deleted: boolean;
+}
+
+export interface RoomSyncHooks {
+  /** The values of the room the member may see — the shared ones and the member's own — to put in the passage. */
+  values: (values: Record<string, unknown>) => void;
+  /** The state of the room and of the member: the page stops the game when it ends or the member is excluded. */
+  status?: (answer: RoomStateAnswer) => void;
+  /** A change was refused (too often, the game ended): the member is told why, in Russian. */
+  refused?: (message: string) => void;
+}
+
+/**
+ * PL-28, VR-05 · the channel of a member's passage to its room: the changes of room variables go to the server one by one (the server
+ * decides the value), and the state is asked again after each of them and on the pace of the poll, from the last event seen.
+ */
+export class RoomSync {
+  private since = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = false;
+  private polling: Promise<void> | null = null;
+  private acts: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly code: string,
+    private readonly hooks: RoomSyncHooks,
+  ) {}
+
+  start(): void {
+    this.stopped = false;
+    void this.tick();
+    document.addEventListener('visibilitychange', this.seen);
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    document.removeEventListener('visibilitychange', this.seen);
+  }
+
+  /** A rule changed a room variable: sent in order, then the state is asked at once so the member sees the result. */
+  act(ref: RoomActionRef): void {
+    this.acts = this.acts.then(async () => {
+      if (this.stopped) return;
+      try {
+        await api(`/rooms/${encodeURIComponent(this.code)}/act`, { method: 'POST', body: { ruleId: ref.ruleId, path: ref.path } });
+      } catch (e) {
+        if (isApiError(e)) this.hooks.refused?.(errorText(e));
+        return;
+      }
+      await this.poll();
+    });
+  }
+
+  /** Asks the state now; two asks at the same moment share one request. */
+  poll(): Promise<void> {
+    this.polling ??= this.ask().finally(() => {
+      this.polling = null;
+    });
+    return this.polling;
+  }
+
+  private readonly seen = (): void => {
+    if (document.visibilityState !== 'visible' || this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    void this.tick();
+  };
+
+  private async tick(): Promise<void> {
+    await this.poll();
+    if (this.stopped) return;
+    this.timer = setTimeout(() => void this.tick(), document.visibilityState === 'visible' ? ROOM_POLL_VISIBLE_MS : ROOM_POLL_HIDDEN_MS);
+  }
+
+  private async ask(): Promise<void> {
+    try {
+      const answer = await api<RoomStateAnswer>(`/rooms/${encodeURIComponent(this.code)}/state?since=${this.since}`);
+      if (this.stopped) return;
+      this.since = Math.max(this.since, answer.seq);
+      const values = { ...answer.values.shared, ...answer.values.mine };
+      if (Object.keys(values).length > 0) this.hooks.values(values);
+      this.hooks.status?.(answer);
+    } catch {
+      // A lost poll changes nothing: the next one asks from the same event.
+    }
+  }
+}

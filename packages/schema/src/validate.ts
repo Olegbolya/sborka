@@ -24,7 +24,8 @@ export interface ValidationIssue {
     | 'EMPTY_OPTION'
     | 'OPTION_NOT_CHILD'
     | 'LINK_WITHOUT_GESTURE'
-    | 'INVALID_PROPERTY_VALUE';
+    | 'INVALID_PROPERTY_VALUE'
+    | 'ROOM_RULE';
   severity: 'error' | 'warning';
   path: Array<string | number>;
   message: string;
@@ -130,6 +131,7 @@ function actionRefs(a: Action): { blocks: string[]; variables: string[]; screens
       t(a.at);
       break;
     case 'setVariable':
+    case 'drawPairs':
       r.variables.push(a.variableId);
       break;
     case 'goTo':
@@ -281,6 +283,8 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     }
   };
 
+  for (const { rule, path } of collectRules(doc)) checkRoomRule(doc, rule, path, err);
+
   for (const { rule, path, screen } of collectRules(doc)) {
     triggerBlocks(rule.when).forEach((id) => checkBlock(id, [...path, 'when'], screen));
     if (rule.when.kind === 'variableChange') checkVariable(rule.when.variableId, [...path, 'when']);
@@ -377,6 +381,93 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   }
 
   return issues;
+}
+
+const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'drawPairs', 'if', 'repeat']);
+const ROOM_CONDITIONS: ReadonlySet<Condition['kind']> = new Set(['variable', 'chance', 'group']);
+/** TR-17 · the events that are about a member: a rule of such an event may change «у каждого своя» and write to that member. */
+const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'message', 'variableChange']);
+
+/**
+ * TR-17, TR-19, AC-23 · a rule of a room runs on the server for the whole room (ADR-183): it may change the variables of the room, send
+ * messages, and branch on the values of the room and on a chance. A screen of one member is not there to change, so other actions are
+ * refused before publishing, as are a message sent by a rule of one member and a value «у каждого своя» with nobody to change it for.
+ */
+function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code: ValidationIssue['code'], path: Path, message: string) => void): void {
+  const t = rule.when;
+  const room = t.kind === 'room' || t.kind === 'roomTime';
+  const variables = new Map(doc.variables.map((v) => [v.id, v]));
+  const services = new Set((doc.settings.room?.serviceMembers ?? []).map((m) => m.id));
+  const name = rule.name ? `«${rule.name}»` : 'комнаты';
+  if (!room) {
+    for (const [a, p] of walkActions(rule.do, [...path, 'do'])) {
+      if (a.kind === 'sendMessage') err('ROOM_RULE', p, 'Сообщение в игре отправляет только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+      if (a.kind === 'drawPairs') err('ROOM_RULE', p, 'Жеребьёвку проводит только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+    }
+    return;
+  }
+  const w: Path = [...path, 'when'];
+  if (!doc.settings.room?.enabled) err('ROOM_RULE', w, `Правило ${name} ждёт событие совместной игры, а она не включена: Логика → Прохождение → Совместная игра`);
+  let aboutMember = false;
+  if (t.kind === 'room') {
+    aboutMember = MEMBER_EVENTS.has(t.event);
+    if (t.event === 'gathered' && t.count === undefined) err('ROOM_RULE', w, `Правило ${name}: укажите, сколько участников должно собраться`);
+    if (t.event === 'variableChange' && t.variableId !== undefined && !variables.get(t.variableId)?.room) err('ROOM_RULE', w, `Правило ${name} ждёт изменения переменной, которая не принадлежит комнате`);
+  } else {
+    if (t.mode === 'at' && !t.at) err('ROOM_RULE', w, `Правило ${name}: укажите дату и время`);
+    if (t.mode === 'at' && t.at && !validMoment(t.at)) err('ROOM_RULE', w, `Правило ${name}: такой даты нет в календаре`);
+    if ((t.mode === 'afterStart' || t.mode === 'afterEvent') && (t.amount === undefined || t.unit === undefined)) err('ROOM_RULE', w, `Правило ${name}: укажите, через сколько минут или часов`);
+    if (t.mode === 'afterEvent' && !t.event) err('ROOM_RULE', w, `Правило ${name}: укажите, от какого события отсчитывать`);
+    if (t.mode === 'afterEvent' && t.event === 'gathered' && t.count === undefined) err('ROOM_RULE', w, `Правило ${name}: укажите, сколько участников должно собраться`);
+    if (t.mode === 'daily' && !t.time) err('ROOM_RULE', w, `Правило ${name}: укажите время дня`);
+    aboutMember = t.mode === 'afterEvent' && t.event !== undefined && MEMBER_EVENTS.has(t.event);
+  }
+  const conditions = (c: Condition | undefined, p: Path) => {
+    for (const cond of walkConditions(c)) {
+      if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `В правиле ${name} условие может смотреть только на переменные комнаты и случайность: ответов и блоков одного участника на сервере нет`);
+      else if (cond.kind === 'variable') {
+        const v = variables.get(cond.variableId);
+        if (v && !v.room) err('ROOM_RULE', p, `Правило ${name} смотрит на переменную «${v.name}» одного участника — на сервере есть только переменные комнаты`);
+        else if (v?.room?.scope === 'member' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: переменная «${v.name}» у каждого своя, а событие ни о каком участнике`);
+      }
+    }
+  };
+  conditions(rule.if, [...path, 'if']);
+  for (const [a, p] of walkActions(rule.do, [...path, 'do'])) {
+    for (const c of actionConditions(a)) conditions(c, p);
+    if (!ROOM_ACTIONS.has(a.kind)) {
+      err('ROOM_RULE', p, `Правило ${name} работает на сервере для всей игры: оно может менять переменные комнаты и отправлять сообщения, а это действие меняет экран одного участника`);
+      continue;
+    }
+    if (a.kind === 'setVariable') {
+      const v = variables.get(a.variableId);
+      if (v && !v.room) err('ROOM_RULE', p, `Правило ${name} меняет переменную «${v.name}» одного участника — на сервере меняются только переменные комнаты`);
+      else if (v?.room?.scope === 'member' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: переменная «${v.name}» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять`);
+    }
+    if (a.kind === 'drawPairs') {
+      const v = variables.get(a.variableId);
+      if (!v) err('ROOM_RULE', p, `Правило ${name}: выберите переменную, куда записать пару`);
+      else if (v.room?.scope !== 'member') err('ROOM_RULE', p, `Правило ${name}: пару жеребьёвки пишут в переменную комнаты «у каждого своя», а «${v.name}» не такая`);
+      else if (v.type !== 'text') err('ROOM_RULE', p, `Правило ${name}: в переменную «${v.name}» пишется имя — нужен тип «текст»`);
+      // The filter is read for each member with that member's values, so «у каждого своя» is fine in it whatever the event.
+      for (const cond of walkConditions(a.filter)) {
+        if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `Правило ${name}: кто участвует в жеребьёвке, решают только переменные комнаты и случайность`);
+        else if (cond.kind === 'variable' && variables.get(cond.variableId) && !variables.get(cond.variableId)?.room) err('ROOM_RULE', p, `Правило ${name}: фильтр жеребьёвки смотрит на переменную одного участника — на сервере есть только переменные комнаты`);
+      }
+    }
+    if (a.kind === 'sendMessage') {
+      if (a.to !== 'feed' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту`);
+      if (a.from === 'service' && (!a.serviceId || !services.has(a.serviceId))) err('ROOM_RULE', p, `Правило ${name}: выберите служебного участника, от имени которого сообщение`);
+    }
+  }
+}
+
+/** A date of «в момент» that is in the calendar (no 31 февраля). */
+function validMoment(at: string): boolean {
+  const [date = ''] = at.split('T');
+  const [y = 0, m = 0, d = 0] = date.split('-').map(Number);
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d;
 }
 
 /** What the graph of screens says (L-02, L-08): where one can get from the first screen, which screens are in a loop. */

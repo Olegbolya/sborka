@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ADR-188: один раннер — запуск по событию push и запуск по pull_request для одной ветки не должны идти оба.
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -24,38 +25,23 @@ env:
 jobs:
   verify:
     name: Проверки (lint, typecheck, test, правила репозитория)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: blokum
-          POSTGRES_PASSWORD: blokum
-          POSTGRES_DB: blokum_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U blokum" --health-interval 5s --health-timeout 5s --health-retries 10
-      redis:
-        image: redis:7
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # ADR-188: проверки идут на своём сервере (раннер GitHub), каждая — в контейнере со своими PostgreSQL и Redis (infra/ci).
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
       - name: Скрипты репозитория разбираются
-        run: for f in .claude/hooks/*.mjs scripts/*.mjs scripts/lib/*.mjs; do node --check "$f"; done
-      - name: Установка зависимостей
-        run: pnpm install --frozen-lockfile
+        run: bash infra/ci/run.sh 'for f in .claude/hooks/*.mjs scripts/*.mjs scripts/lib/*.mjs; do node --check "$f"; done'
       - name: pnpm verify (включая типы e2e)
-        run: pnpm verify
+        run: bash infra/ci/run.sh 'pnpm services && pnpm install --frozen-lockfile && pnpm verify'
 
   # ADR-121 (разрешение владельца 19.11.2026): один поток шёл 26–29 мин и упирался в предел 30 мин; теперь два потока
   # одновременно — телефон и компьютер. Тесты те же; замеры скорости (perf-390) — во втором потоке, отдельным шагом
@@ -63,7 +49,9 @@ jobs:
   # ADR-171 (разрешение владельца 24.11.2026): машины CI стали медленнее — E2E компьютера 27 мин плюс замеры не влезали в 30.
   e2e:
     name: E2E (Playwright) · ${{ matrix.part }}
-    runs-on: ubuntu-latest
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -78,23 +66,19 @@ jobs:
             projects: --project=desktop-1440
             perf: true
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: pnpm
-      - name: Установка зависимостей
-        run: pnpm install --frozen-lockfile
-      - name: Браузеры Playwright
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Сборка
-        run: pnpm build
+          persist-credentials: false
+      - name: Установка зависимостей, браузер и сборка
+        run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
       - name: E2E
-        run: pnpm e2e ${{ matrix.projects }}
+        run: bash infra/ci/run.sh 'pnpm e2e ${{ matrix.projects }}'
       - name: Замеры скорости (после всех тестов, одни)
         if: matrix.perf
-        run: pnpm e2e --project=perf-390 --no-deps --output=test-results-perf
+        run: bash infra/ci/run.sh 'pnpm e2e --project=perf-390 --no-deps --output=test-results-perf'
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-perf
       - name: Отчёт и скриншоты (только при падении — квота хранилища, ADR-175)
@@ -113,12 +97,19 @@ jobs:
 
   infra:
     name: Серверные скрипты (shellcheck, dry-run, nginx -t)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: shellcheck
-        run: shellcheck -x infra/*.sh infra/test/*.sh scripts/*.sh
+        run: bash infra/ci/run.sh 'shellcheck -x infra/*.sh infra/test/*.sh infra/ci/*.sh scripts/*.sh'
       - name: Пробный прогон server-setup.sh в чистой Ubuntu 24.04
         run: |
           docker run --rm -v "$PWD:/repo:ro" ubuntu:24.04 bash /repo/infra/server-setup.sh --dry-run | tee dry-run.txt
@@ -126,9 +117,7 @@ jobs:
             echo "::error::server-setup.sh затрагивает BST"; exit 1
           fi
       - name: nginx -t для шаблона
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq nginx >/dev/null
-          sudo CI=true bash infra/test/check-nginx.sh
+        run: bash infra/ci/run.sh 'bash infra/test/check-nginx.sh'
       - name: deploy.sh трогает только процессы Блокума
         run: |
           if grep -nE 'pm2 (restart|delete|stop|kill|reload) (all|bst)' infra/deploy.sh; then echo "::error::deploy.sh не должен трогать чужие процессы PM2"; exit 1; fi
@@ -136,14 +125,17 @@ jobs:
 
   secrets:
     name: Поиск секретов (gitleaks)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # ADR-188: код чужих форков на раннере владельца не запускается.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Итог виден в аннотациях; архив SARIF на каждый запуск хранился 90 дней (ADR-175).
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+      - name: gitleaks по всей истории
+        run: bash infra/ci/run.sh 'gitleaks detect --source . --no-banner --redact --verbose'

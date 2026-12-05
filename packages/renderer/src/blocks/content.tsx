@@ -3,6 +3,8 @@ import { type ReactNode } from 'react';
 import { type BlockCss } from '../style/style-to-css.js';
 import { ProgressContent, TimerContent, ValueContent, ZoneContent } from './display.js';
 import { AnimationContent, AudioContent, ImageContent, VideoContent } from './media.js';
+import { FeedContent } from './feed.js';
+import { ParticipantsContent } from './participants.js';
 import { ConsentContent, ContactsContent, DateContent, RankingContent, ScaleContent, SwipeContent, TextInputContent } from './questions.js';
 
 /**
@@ -43,6 +45,10 @@ export function blockContent(block: Block, css: BlockCss, instanceId: string): R
       return <ContactsContent block={block} css={css} />;
     case 'consent':
       return <ConsentContent block={block} css={css} />;
+    case 'participants':
+      return <ParticipantsContent block={block} css={css} />;
+    case 'feed':
+      return <FeedContent block={block} css={css} />;
     case 'text':
     case 'shape':
     case 'button':

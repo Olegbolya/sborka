@@ -288,6 +288,41 @@
       "when": 1795514537371,
       "tag": "0040_burly_rick_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796412773671,
+      "tag": "0041_spooky_leech",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796416809025,
+      "tag": "0042_equal_bloodstorm",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796419984639,
+      "tag": "0043_curvy_goliath",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796422150400,
+      "tag": "0044_dazzling_zombie",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796423644037,
+      "tag": "0045_sweet_odin",
+      "breakpoints": true
     }
   ]
 }

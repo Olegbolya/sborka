@@ -1,0 +1,144 @@
+import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { createdAt, id, ts } from './columns.js';
+import { projectVersions, projects } from './projects.js';
+import { users } from './users.js';
+
+/**
+ * PL-27 · a room of «Совместная игра» (§17, ADR-177, ADR-180): one started game of a published project. The address `/g/{code}` and its QR lead
+ * here; the version is the one published when the game began, so a new publication does not change a game under way.
+ * `status`: 'ACTIVE' — people join and play; 'FINISHED' — the organizer ended it: read only, the results stay.
+ */
+export const rooms = pgTable(
+  'rooms',
+  {
+    id: id(),
+    /** Not guessable and not linked to the address of the project. */
+    code: text('code').notNull(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    versionId: text('version_id')
+      .notNull()
+      .references(() => projectVersions.id, { onDelete: 'cascade' }),
+    organizerId: text('organizer_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('ACTIVE'),
+    /** The places of the room, fixed when it begins: the setting of the project within the limit of the tariff. */
+    maxMembers: integer('max_members').notNull(),
+    /**
+     * VR-05, PL-28 · the values of the variables of the room: `shared` — one for the room, `members` — each member's own, by the id
+     * of the member. Changed only under `SELECT … FOR UPDATE` of this row, together with `seq` and a line of `room_events`.
+     */
+    state: jsonb('state')
+      .$type<{ shared: Record<string, unknown>; members: Record<string, Record<string, unknown>> }>()
+      .notNull()
+      .default({ shared: {}, members: {} }),
+    /** The number of the last event of the room: `GET /rooms/{код}/state?since=` gives what came after it. */
+    seq: integer('seq').notNull().default(0),
+    /** TR-17 · «все в сети» was told to the rules and nobody has gone quiet since: the event comes again only after someone does. */
+    allOnline: boolean('all_online').notNull().default(false),
+    startedAt: ts('started_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('rooms_code_uq').on(t.code), index('rooms_project_idx').on(t.projectId, t.startedAt)],
+);
+
+/**
+ * PL-27, PL-29 · a member of a room. The browser keeps a random key in the cookie `bk_room_{code}`; here only its hash (no fingerprints,
+ * TS-12). `status`: 'IN_GAME', 'LEFT' («Покинуть игру»; the same browser comes back as the same member), 'EXCLUDED' (B-28).
+ * «В сети» and «вышел» are read from `lastSeenAt` — the last poll of the page.
+ */
+export const roomMembers = pgTable(
+  'room_members',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** PL-30 · the photo of the member (uploaded through the media of the organizer, checked by the worker) or of a service member. */
+    avatarMediaId: text('avatar_media_id'),
+    /** Where `avatarMediaId` is: 'media' — a file of the organizer, 'library' — an item of the platform library (a service member). */
+    avatarSource: text('avatar_source'),
+    /** PL-31 · the id of the service member in the document of the project; null for a member who plays. */
+    serviceRef: text('service_ref'),
+    /** PL-31 · «создан …» of a service member as the creator wrote it; null — the moment the room began. */
+    createdNote: text('created_note'),
+    /** sha256 of the key of the browser; null for a service member (PL-31), whom nobody plays. */
+    keyHash: text('key_hash'),
+    role: text('role'),
+    status: text('status').notNull().default('IN_GAME'),
+    isService: boolean('is_service').notNull().default(false),
+    /** TS-13 · the hash of the address the member joined from (rotating every day): the limit of joins from one address. */
+    ipHash: text('ip_hash'),
+    joinedAt: ts('joined_at').notNull().defaultNow(),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+    leftAt: ts('left_at'),
+    /** TR-17 · «вышел из игры» by silence (no poll for 2 min) was told to the rules; the next poll clears it. */
+    awayNotedAt: ts('away_noted_at'),
+  },
+  (t) => [
+    uniqueIndex('room_members_key_uq').on(t.keyHash),
+    index('room_members_room_idx').on(t.roomId, t.joinedAt),
+    index('room_members_ip_idx').on(t.ipHash, t.joinedAt),
+  ],
+);
+
+/**
+ * VR-06 · the journal of a room: every change of a room variable — who (a member by a rule, the organizer, a service member and whose
+ * key), when, «было → стало», «за что» and whether it is hidden from the members. Numbered by `seq` within the room.
+ * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
+ * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
+ * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
+ * rule could not do, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
+ * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
+ */
+export const roomEvents = pgTable(
+  'room_events',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    kind: text('kind').notNull(),
+    actorKind: text('actor_kind').notNull(),
+    actorMemberId: text('actor_member_id'),
+    ruleId: text('rule_id'),
+    variableId: text('variable_id'),
+    /** Whose value changed: the member for «у каждого своя», null for a shared variable. */
+    memberId: text('member_id'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    note: text('note'),
+    noteHidden: boolean('note_hidden').notNull().default(false),
+    /** AC-23 · the text of a message, of an alarm or of a problem of a rule. */
+    text: text('text'),
+    /** B-27 · a message — the one it answers; MESSAGE_DELETED — the message deleted. */
+    refSeq: integer('ref_seq'),
+    /** B-27 · the author deleted the message: the members no longer see it, the organizer sees «удалено». */
+    deletedAt: ts('deleted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_events_seq_uq').on(t.roomId, t.seq), index('room_events_actor_idx').on(t.actorMemberId, t.createdAt)],
+);
+
+/**
+ * TR-17, TR-19 · every run of a rule of a room (ADR-183): the limit of runs a minute counts these, and `key` makes a run happen once —
+ * a rule of time once a moment (`t:{ms}`), «собралось N» and «только один раз» once a room. A run without a key may repeat.
+ */
+export const roomRuleRuns = pgTable(
+  'room_rule_runs',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    ruleId: text('rule_id').notNull(),
+    key: text('key'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_rule_runs_key_uq').on(t.roomId, t.ruleId, t.key), index('room_rule_runs_room_idx').on(t.roomId, t.createdAt)],
+);

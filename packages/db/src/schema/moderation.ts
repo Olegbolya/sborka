@@ -15,6 +15,7 @@ import {
 } from './enums.js';
 import { media } from './content.js';
 import { projectVersions, projects } from './projects.js';
+import { roomEvents } from './rooms.js';
 
 export const reports = pgTable(
   'reports',
@@ -35,6 +36,8 @@ export const reports = pgTable(
     resolution: text('resolution'),
     /** AD-03: the moderator who took the complaint. */
     assigneeId: text('assignee_id'),
+    /** B-27 · «Пожаловаться» on a message of a room: the message the moderator reads. */
+    roomEventId: text('room_event_id').references(() => roomEvents.id, { onDelete: 'set null' }),
   },
   (t) => [index('reports_status_due_idx').on(t.status, t.slaDueAt), index('reports_project_idx').on(t.projectId)],
 );

@@ -12,6 +12,59 @@ export type RenderMode = 'editor' | 'player' | 'thumbnail';
 
 export type TextRunValue = (run: RichText['paragraphs'][number]['runs'][number]) => string | null;
 
+/** PL-29, PL-30, PL-31 · a member of a room as its card shows it (B-26). */
+export interface RoomMemberCard {
+  id: string;
+  name: string;
+  /** The checked photo; null — the initials (a member) or «без фото» (a service member). */
+  avatarUrl: string | null;
+  status: 'IN_GAME' | 'LEFT' | 'EXCLUDED';
+  presence: 'online' | 'offline' | 'gone';
+  isService: boolean;
+  joinedAt: string;
+  /** «создан …» of a service member as the creator wrote it; null — the moment the room began. */
+  created: string | null;
+}
+
+/** B-27 · a message of the feed of a room as the block shows it. `to` — the addressee of a personal one; null — to everybody. */
+export interface RoomFeedMessage {
+  seq: number;
+  at: string;
+  from: { kind: 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM'; memberId: string | null; name: string };
+  to: string | null;
+  text: string;
+  /** The message it answers; `text` null — that one was deleted. */
+  replyTo: { seq: number; name: string; text: string | null } | null;
+}
+
+/** PL-32 · the notifications of the browser on this phone: what the member decided, or that the browser has none. */
+export type FeedNotifications = 'unsupported' | 'default' | 'granted' | 'denied';
+
+/** B-27 · the feed of the room and what the member may do with it; each call answers the refusal in Russian, or null. */
+export interface RoomFeedState {
+  messages: readonly RoomFeedMessage[];
+  send?: (input: { text: string; to: string | null; replyTo: number | null }) => Promise<string | null>;
+  remove?: (seq: number) => Promise<string | null>;
+  report?: (seq: number, category: string) => Promise<string | null>;
+  notifications: FeedNotifications;
+  /** PL-32 · asks the browser for the permission — only from a tap of the member. */
+  enableNotifications?: () => void;
+}
+
+/** §17 · the room the passage is played in: its members and what the cards may do (B-26, PL-30). */
+export interface RoomRenderState {
+  members: readonly RoomMemberCard[];
+  /** The member who plays on this phone. */
+  meId: string | null;
+  startedAt: string;
+  /** PL-30 · another member's card was opened — the event «просмотр профиля». */
+  openCard?: (memberId: string) => void;
+  /** PL-30 · the member sets (a file) or removes (null) the own photo; answers the refusal in Russian, or null. */
+  changeAvatar?: (file: File | null) => Promise<string | null>;
+  /** B-27 · the feed of the room. */
+  feed?: RoomFeedState;
+}
+
 export interface RenderContextValue {
   mode: RenderMode;
   tokens: ThemeTokens;
@@ -41,6 +94,8 @@ export interface RenderContextValue {
   optionPlaces?: ReadonlyMap<string, { taken: boolean; left: number | null }>;
   /** Questions on the screen still blocking «дальше» (L-07) — a button with «требует ответов» waits for them. */
   requiredMissing?: boolean;
+  /** §17 · the room of «Совместная игра» the passage is played in (B-26). */
+  room?: RoomRenderState;
   /** Type-specific content of a block (media, questions…), drawn under its text layer. */
   renderContent?: (block: Block, css: BlockCss, instanceId: string) => ReactNode;
 }

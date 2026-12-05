@@ -20,6 +20,8 @@ interface Item {
   projectTitle: string | null;
   projectStatus: string | null;
   ownerName: string | null;
+  /** B-27 · the complaint is about a message of a member in a room, not about the project. */
+  roomMessage: boolean;
 }
 
 /** AD-03 · the queue of complaints: the most urgent first, with the time left. */
@@ -58,7 +60,7 @@ export default function QueuePage() {
               {data.map((r) => (
                 <tr key={r.id} data-testid="queue-row">
                   <td style={css.td}><Badge color={PRIORITY_COLOR[r.priority]}>{r.priority}</Badge></td>
-                  <td style={css.td}><Link href={`/admin/cases/${r.id}`} style={{ color: 'var(--accent)' }}>{r.category} · {r.categoryLabel}</Link></td>
+                  <td style={css.td}><Link href={`/admin/cases/${r.id}`} style={{ color: 'var(--accent)' }}>{r.category} · {r.categoryLabel}</Link>{r.roomMessage ? <div style={css.muted} data-testid="queue-room-message">сообщение участника в совместной игре</div> : null}</td>
                   <td style={css.td}>
                     {r.projectTitle ?? '—'}
                     <div style={css.muted}>{r.ownerName ?? ''}{r.projectStatus ? ` · ${PROJECT_STATUS[r.projectStatus] ?? r.projectStatus}` : ''}</div>

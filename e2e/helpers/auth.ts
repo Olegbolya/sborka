@@ -68,8 +68,14 @@ export async function acceptDocuments(page: Page): Promise<void> {
   // The onboarding page, still open, sees «всё принято» and goes to the cabinet by itself: that navigation ends here, so the next
   // page.goto of the test is not cut off by it.
   if (page.url().includes('/onboarding')) {
-    await page.goto('/cabinet/projects');
+    // The page asks for the state once when it opens. When that answer comes after the consent above, the page itself does
+    // `location.replace('/cabinet/projects')` and our goto to the same address is cut off by it (Chromium — net::ERR_ABORTED,
+    // Firefox — NS_BINDING_ABORTED, WebKit — «interrupted»): both lead to the cabinet. Any other error is a failure.
+    await page.goto('/cabinet/projects').catch((error: unknown) => {
+      if (!/ERR_ABORTED|NS_BINDING_ABORTED|interrupted/i.test(String(error))) throw error;
+    });
     await page.waitForURL(/\/cabinet\/projects/);
+    await page.waitForLoadState('load');
   }
 }
 

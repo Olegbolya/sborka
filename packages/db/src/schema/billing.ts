@@ -47,6 +47,11 @@ export interface PlanLimits {
   passDays?: number;
   /** Free trial of a subscription in days, no card needed (ADR-048). */
   trialDays?: number;
+  /**
+   * PL-27 · the most members in one room of «Совместная игра» (§17). Absent — `ROOM_MEMBERS_DEFAULT` of the API until the owner sets the
+   * values of the tariffs (P13.13, `00-OWNER-DECISIONS.md`).
+   */
+  roomMembers?: number;
 }
 
 export const plans = pgTable('plans', {

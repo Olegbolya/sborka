@@ -1,0 +1,460 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+
+type Presence = 'online' | 'offline' | 'gone';
+interface Member {
+  id: string;
+  name: string;
+  status: 'IN_GAME' | 'LEFT' | 'EXCLUDED';
+  presence: Presence;
+  isService: boolean;
+  joinedAt: string;
+}
+interface Room {
+  code: string;
+  status: 'ACTIVE' | 'FINISHED';
+  maxMembers: number;
+  members: number;
+  online: number;
+  startedAt: string;
+  finishedAt: string | null;
+}
+type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
+/**
+ * AC-23, B-27 · a message of a rule or of a member (`deleted` — its author deleted it, the members no longer see it); MESSAGE_DELETED —
+ * the trace of the deletion; ALARM — the rules were stopped (a loop); RULE_PROBLEM — what a rule could not do.
+ */
+type JournalNotice =
+  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
+  | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM'; text: string };
+type JournalEvent = JournalChange | JournalNotice;
+interface JournalChange {
+  seq: number;
+  at: string;
+  kind: 'VARIABLE';
+  variableId: string;
+  memberId: string | null;
+  before: unknown;
+  after: unknown;
+  note: string | null;
+  noteHidden: boolean;
+  actor: { kind: ActorKind; memberId: string | null; name: string | null };
+}
+interface Journal {
+  seq: number;
+  variables: Array<{ id: string; name: string; scope: 'shared' | 'member'; hidden: boolean }>;
+  values: { shared: Record<string, unknown>; members: Record<string, Record<string, unknown>> };
+  members: Array<{ id: string; name: string }>;
+  events: JournalEvent[];
+  truncated: boolean;
+}
+/** AC-22 · a draw of the game: who drew whom now. */
+interface Draw {
+  variableId: string;
+  variableName: string;
+  ruleName: string | null;
+  pairs: Array<{ memberId: string; name: string; pair: string }>;
+}
+interface Rooms {
+  rooms: Room[];
+  enabled: boolean;
+  published: boolean;
+}
+
+const note = { fontSize: 13, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.5 } as const;
+const btn = { padding: '10px 18px', fontSize: 14, fontWeight: 600, borderRadius: 8, border: 'none', cursor: 'pointer', background: 'var(--accent)', color: '#fff' } as const;
+const btnSecondary = { padding: '7px 12px', fontSize: 13, borderRadius: 8, border: '1px solid var(--border, #ddd)', cursor: 'pointer', background: 'transparent', color: 'inherit' } as const;
+const card = { border: '1px solid var(--border, #e5e5e5)', borderRadius: 12, padding: 16, margin: '16px 0' } as const;
+const PRESENCE: Record<Presence, string> = { online: 'в сети', offline: 'не в сети', gone: 'вышел из игры' };
+const DOT: Record<Presence, string> = { online: '#1f9d55', offline: '#b7b7b7', gone: 'transparent' };
+
+async function request<T>(method: string, url: string): Promise<T> {
+  const res = await fetch(`/api/v1${url}`, { method, credentials: 'include' });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? `Ошибка ${res.status}`);
+  return (await res.json()) as T;
+}
+
+async function send<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(`/api/v1${url}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? `Ошибка ${res.status}`);
+  return (await res.json()) as T;
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+
+const show = (v: unknown): string => {
+  if (Array.isArray(v)) return v.join(', ');
+  if (typeof v === 'boolean') return v ? 'да' : 'нет';
+  if (v === '') return 'пусто';
+  if (typeof v === 'number' || typeof v === 'string') return String(v);
+  return '—';
+};
+const ACTOR: Record<ActorKind, string> = { MEMBER: 'участник', ORGANIZER: 'организатор', SERVICE: 'служебный участник', SYSTEM: 'система' };
+
+/** VR-06 · the journal of the game for its organizer: the values now and every change — who, when, «было → стало», «за что». */
+function RoomJournal({ journal }: { journal: Journal }) {
+  const name = (id: string) => journal.variables.find((v) => v.id === id)?.name ?? id;
+  const member = (id: string | null) => journal.members.find((m) => m.id === id)?.name ?? '';
+  if (journal.variables.length === 0 && journal.events.length === 0) return <p style={note}>Журнал пуст: в сборке нет переменных совместной игры, а правила игры ещё ничего не отправили.</p>;
+  // TR-17 · the rules were stopped by the limit of runs: the organizer sees it first.
+  const alarm = [...journal.events].reverse().find((e) => e.kind === 'ALARM');
+  return (
+    <div data-testid="room-journal" style={{ marginTop: 12 }}>
+      {alarm && alarm.kind === 'ALARM' && (
+        <p role="alert" data-testid="room-alarm" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 8, background: 'color-mix(in srgb, #dc2626 12%, transparent)', fontSize: 14, lineHeight: 1.5 }}>
+          <strong>Тревога, {new Date(alarm.at).toLocaleTimeString('ru-RU')}.</strong> {alarm.text}
+        </p>
+      )}
+      {journal.variables.length > 0 && <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Переменные игры</h4>}
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14 }}>
+        {journal.variables.map((v) =>
+          v.scope === 'shared' ? (
+            <li key={v.id} data-testid={`room-value-${v.id}`}>
+              {v.name}: <strong>{show(journal.values.shared[v.id])}</strong>
+              {v.hidden ? ' (скрыта от участников)' : ''}
+            </li>
+          ) : (
+            <li key={v.id}>
+              {v.name} (у каждого своя{v.hidden ? ', скрыта от участников' : ''}):{' '}
+              {Object.entries(journal.values.members)
+                .filter(([, vals]) => v.id in vals)
+                .map(([id, vals]) => `${member(id)} — ${show(vals[v.id])}`)
+                .join('; ') || 'пока никто'}
+            </li>
+          ),
+        )}
+      </ul>
+      <h4 style={{ margin: '12px 0 6px', fontSize: 14 }}>Журнал изменений и сообщений</h4>
+      {journal.events.length === 0 && <p style={note}>Изменений и сообщений пока не было.</p>}
+      {journal.truncated && <p style={note}>Показаны последние изменения.</p>}
+      <ol style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 13 }} data-testid="room-journal-events">
+        {[...journal.events].reverse().map((e) => (
+          <li key={e.seq} data-kind={e.kind} style={{ padding: '6px 0', borderTop: '1px solid var(--border, #eee)', overflowWrap: 'anywhere' }}>
+            <span style={{ color: 'var(--muted)' }}>{new Date(e.at).toLocaleTimeString('ru-RU')}</span> ·{' '}
+            {e.kind === 'VARIABLE' ? (
+              <>
+                {e.actor.name ? `${e.actor.name} (${ACTOR[e.actor.kind]})` : e.actor.kind === 'SYSTEM' ? 'правило игры' : ACTOR[e.actor.kind]} · {name(e.variableId)}
+                {e.memberId ? ` у «${member(e.memberId)}»` : ''}: {show(e.before)} → <strong>{show(e.after)}</strong>
+                {e.note ? ` · за что: ${e.note}${e.noteHidden ? ' (скрыто от участников)' : ''}` : ''}
+              </>
+            ) : e.kind === 'MESSAGE' ? (
+              <>
+                сообщение от {e.from.kind === 'SERVICE' ? `«${e.from.name}» (служебный участник)` : e.from.kind === 'MEMBER' ? `«${e.from.name}»` : e.from.kind === 'ORGANIZER' ? 'организатора' : '«Системы»'} {e.to ? `лично «${member(e.to)}»` : 'всем'}
+                {e.replyTo ? ` в ответ «${e.replyTo.name}»` : ''}: <strong style={e.deleted ? { textDecoration: 'line-through' } : undefined}>{e.text}</strong>
+                {e.deleted && <em data-testid="room-journal-deleted"> · удалено автором</em>}
+              </>
+            ) : e.kind === 'MESSAGE_DELETED' ? (
+              <>
+                «{e.by}» удалил(а) своё сообщение № {e.target}
+              </>
+            ) : e.kind === 'ALARM' ? (
+              <strong>Тревога: {e.text}</strong>
+            ) : (
+              <>правило не выполнено: {e.text}</>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * AC-22 · the draws of the game for its organizer: who drew whom, «Поменять пары» of two members (nobody may get themselves) and
+ * «Провести жеребьёвку заново». Every change goes to the journal below — who, when, was → became.
+ */
+function RoomDraws({ base, draws, active, onDraws, setError }: { base: string; draws: Draw[]; active: boolean; onDraws: (d: Draw[]) => void; setError: (e: string) => void }) {
+  const [pick, setPick] = useState<Record<string, { a: string; b: string }>>({});
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (path: string, body: unknown) => {
+    setError('');
+    setBusy(true);
+    try {
+      onDraws((await send<{ draws: Draw[] }>(`${base}/draws/${path}`, body)).draws);
+      setConfirm(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (draws.length === 0) return null;
+  const select = { padding: '7px 8px', fontSize: 14, borderRadius: 8, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit', minWidth: 0, maxWidth: '100%' } as const;
+  return (
+    <div data-testid="room-draws" style={{ marginTop: 12 }}>
+      {draws.map((d) => {
+        const p = pick[d.variableId] ?? { a: '', b: '' };
+        const drawn = d.pairs.filter((x) => x.pair !== '');
+        return (
+          <div key={d.variableId} data-testid={`room-draw-${d.variableId}`} style={{ borderTop: '1px solid var(--border, #eee)', paddingTop: 8 }}>
+            <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>
+              Жеребьёвка пар · {d.variableName}
+              {d.ruleName ? ` (правило «${d.ruleName}»)` : ''}
+            </h4>
+            {drawn.length === 0 ? (
+              <p style={note}>Жеребьёвки ещё не было.</p>
+            ) : (
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14 }} data-testid="room-draw-pairs">
+                {drawn.map((x) => (
+                  <li key={x.memberId} style={{ overflowWrap: 'anywhere' }}>
+                    {x.name} → <strong>{x.pair}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {active && drawn.length >= 2 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
+                <label style={{ fontSize: 13 }}>
+                  Поменять пары у{' '}
+                  <select style={select} value={p.a} onChange={(e) => setPick({ ...pick, [d.variableId]: { ...p, a: e.target.value } })} data-testid="room-draw-a">
+                    <option value="">кого</option>
+                    {drawn.map((x) => (
+                      <option key={x.memberId} value={x.memberId}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ fontSize: 13 }}>
+                  и{' '}
+                  <select style={select} value={p.b} onChange={(e) => setPick({ ...pick, [d.variableId]: { ...p, b: e.target.value } })} data-testid="room-draw-b">
+                    <option value="">кого</option>
+                    {drawn.map((x) => (
+                      <option key={x.memberId} value={x.memberId}>
+                        {x.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="button" style={btnSecondary} disabled={busy || !p.a || !p.b} onClick={() => void act('swap', { variableId: d.variableId, a: p.a, b: p.b })} data-testid="room-draw-swap">
+                  Поменять
+                </button>
+              </div>
+            )}
+            {active && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {confirm === d.variableId ? (
+                  <>
+                    <button type="button" style={btn} disabled={busy} onClick={() => void act('redraw', { variableId: d.variableId })} data-testid="room-draw-redraw-confirm">
+                      Да, провести заново
+                    </button>
+                    <button type="button" style={btnSecondary} onClick={() => setConfirm(null)}>
+                      Отмена
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" style={btnSecondary} onClick={() => setConfirm(d.variableId)} data-testid="room-draw-redraw">
+                    {drawn.length === 0 ? 'Провести жеребьёвку' : 'Провести жеребьёвку заново'}
+                  </button>
+                )}
+              </div>
+            )}
+            {confirm === d.variableId && <p style={note}>У всех участников пары вытянутся заново, каждому придёт новое личное сообщение.</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** PL-27 · one game: the live counter, the address and its QR, the members with «в сети» (PL-29), «Завершить игру». */
+function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; setError: (e: string) => void }) {
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [journal, setJournal] = useState<Journal | null>(null);
+  const [draws, setDraws] = useState<Draw[]>([]);
+  const [live, setLive] = useState<Room>(room);
+  const [confirm, setConfirm] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const active = live.status === 'ACTIVE';
+  const url = `${window.location.origin}/g/${room.code}`;
+  const base = `/api/v1/projects/${projectId}/rooms/${room.code}`;
+
+  const load = useCallback(async () => {
+    const d = await request<Room & { list: Member[] }>('GET', `/projects/${projectId}/rooms/${room.code}`);
+    setLive(d);
+    setMembers(d.list);
+    if (open) {
+      setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
+      setDraws((await request<{ draws: Draw[] }>('GET', `/projects/${projectId}/rooms/${room.code}/draws`)).draws);
+    }
+  }, [projectId, room.code, open]);
+
+  // The counter moves while people scan the QR: an open game is asked again every 3 s (15 s in a hidden tab).
+  useEffect(() => {
+    if (!open && !active) return;
+    let timer: number | undefined;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        await load();
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      if (!stopped) timer = window.setTimeout(() => void tick(), document.visibilityState === 'visible' ? 3000 : 15000);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, active, load, setError]);
+
+  const finish = async () => {
+    setError('');
+    try {
+      await request('POST', `/projects/${projectId}/rooms/${room.code}/finish`);
+      setConfirm(false);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <section style={card} data-testid={`room-${room.code}`}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12, justifyContent: 'space-between' }}>
+        <h3 style={{ margin: 0, fontSize: 16 }}>
+          Игра от {when(live.startedAt)} · {active ? 'идёт' : `завершена ${live.finishedAt ? when(live.finishedAt) : ''}`}
+        </h3>
+        <strong style={{ fontSize: 22 }} data-testid="room-counter" aria-live="polite">
+          {live.members} {plural(live.members, 'участник', 'участника', 'участников')}
+        </strong>
+      </div>
+      <p style={note}>
+        Мест: {live.maxMembers}
+        {active ? ` · в сети: ${live.online}` : ''}
+      </p>
+      {active && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start', marginTop: 12 }}>
+          <img src={`${base}/qr.svg`} alt="QR-код входа в игру" width={148} height={148} style={{ background: '#fff', borderRadius: 8 }} data-testid="room-qr" />
+          <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+            <p style={{ margin: '0 0 6px', fontSize: 14 }}>Участники входят по ссылке или QR:</p>
+            <a href={url} target="_blank" rel="noopener noreferrer" style={{ wordBreak: 'break-all', fontSize: 14 }} data-testid="room-link">
+              {url}
+            </a>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              <button
+                type="button"
+                style={btnSecondary}
+                onClick={() =>
+                  void navigator.clipboard.writeText(url).then(
+                    () => setCopied(true),
+                    () => setError('Не удалось скопировать — выделите ссылку и скопируйте её вручную.'),
+                  )
+                }
+              >
+                {copied ? 'Скопировано' : 'Скопировать ссылку'}
+              </button>
+            </div>
+            <p style={note}>
+              Скачать QR: <a href={`${base}/qr.png?size=1024`} download>PNG 1024</a> · <a href={`${base}/qr.png?size=2048`} download>2048</a> · <a href={`${base}/qr.png?size=4096`} download>4096</a> · <a href={`${base}/qr.svg`} download>SVG</a> · PDF:{' '}
+              <a href={`${base}/qr.pdf?layout=a4`} download>A4</a> · <a href={`${base}/qr.pdf?layout=a6`} download>A6</a> · <a href={`${base}/qr.pdf?layout=cards`} download>карточки</a>
+            </p>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+        <button type="button" style={btnSecondary} onClick={onToggle} aria-expanded={open} data-testid="room-members-toggle">
+          {open ? 'Скрыть участников' : 'Показать участников'}
+        </button>
+        {active &&
+          (confirm ? (
+            <>
+              <button type="button" style={{ ...btn, background: '#c0392b' }} onClick={() => void finish()} data-testid="room-finish-confirm">
+                Да, завершить
+              </button>
+              <button type="button" style={btnSecondary} onClick={() => setConfirm(false)}>
+                Отмена
+              </button>
+            </>
+          ) : (
+            <button type="button" style={btnSecondary} onClick={() => setConfirm(true)} data-testid="room-finish">
+              Завершить игру
+            </button>
+          ))}
+      </div>
+      {confirm && <p style={note}>После завершения никто больше не войдёт; участники и итоги останутся — их можно будет посмотреть.</p>}
+      {open && (
+        <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0' }} data-testid="room-members">
+          {members === null && <li style={note}>Загрузка…</li>}
+          {members?.length === 0 && <li style={note}>Пока никто не вошёл.</li>}
+          {members?.map((m) => (
+            <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderTop: '1px solid var(--border, #eee)', fontSize: 14 }}>
+              <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: DOT[m.presence], border: m.presence === 'gone' ? '1px solid var(--muted)' : 'none', flex: 'none' }} />
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
+              <span style={{ color: 'var(--muted)', fontSize: 13 }}>{m.isService ? 'служебный участник' : m.status === 'EXCLUDED' ? 'исключён' : PRESENCE[m.presence]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
+      {open && journal && <RoomJournal journal={journal} />}
+    </section>
+  );
+}
+
+/** PL-27 · «Совместная игра» in the cabinet: «Начать игру» and the games of the project. */
+export function RoomsTab({ projectId, setError }: { projectId: string; setError: (e: string) => void }) {
+  const [state, setState] = useState<Rooms | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setState(await request<Rooms>('GET', `/projects/${projectId}/rooms`));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [projectId, setError]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const start = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const room = await request<Room>('POST', `/projects/${projectId}/rooms`);
+      await load();
+      setOpen(room.code);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!state) return <p style={note}>Загрузка…</p>;
+  return (
+    <div data-testid="rooms-tab">
+      <p style={{ ...note, fontSize: 14, color: 'inherit', margin: '0 0 12px' }}>
+        Совместная игра: участники входят в одну комнату по ссылке или QR без регистрации — с именем и согласием на обработку данных — и играют вместе. Вы видите, сколько человек вошло и кто сейчас в сети.
+      </p>
+      {!state.enabled ? (
+        <p style={note} data-testid="rooms-off">
+          Чтобы начать игру, включите «Совместную игру» в редакторе (Логика → Прохождение → Совместная игра) и опубликуйте сборку.
+        </p>
+      ) : (
+        <button type="button" style={btn} disabled={busy} onClick={() => void start()} data-testid="room-start">
+          {busy ? 'Начинаем…' : 'Начать игру'}
+        </button>
+      )}
+      {state.rooms.length === 0 && state.enabled && <p style={note}>Игр пока не было.</p>}
+      {state.rooms.map((r) => (
+        <RoomCard key={r.code} projectId={projectId} room={r} open={open === r.code} onToggle={() => setOpen(open === r.code ? null : r.code)} onChanged={() => void load()} setError={setError} />
+      ))}
+    </div>
+  );
+}

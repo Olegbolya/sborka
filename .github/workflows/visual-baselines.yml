@@ -25,25 +25,19 @@ jobs:
     name: Снять эталоны
     # The bot's own commit below must not start the workflow again.
     if: github.actor != 'github-actions[bot]'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - name: Установка зависимостей
-        run: pnpm install --frozen-lockfile
-      - name: Браузеры Playwright
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Сборка
-        run: pnpm build
+      - name: Установка зависимостей, браузер и сборка
+        run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
       - name: Снимки
-        run: pnpm e2e e2e/visual.spec.ts --project=mobile-390 --project=desktop-1440 --update-snapshots=all
+        run: bash infra/ci/run.sh 'pnpm e2e e2e/visual.spec.ts --project=mobile-390 --project=desktop-1440 --update-snapshots=all'
       - name: Проверка повторным прогоном
-        run: pnpm e2e e2e/visual.spec.ts --project=mobile-390 --project=desktop-1440
+        run: bash infra/ci/run.sh 'pnpm e2e e2e/visual.spec.ts --project=mobile-390 --project=desktop-1440'
       - name: Коммит эталонов
         run: |
           git config user.name 'github-actions[bot]'

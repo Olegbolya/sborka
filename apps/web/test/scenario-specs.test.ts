@@ -24,10 +24,10 @@ function context(): MakeContext {
 }
 
 describe('P3.8 · SC-02 · схема ⊆ интерфейс: всё, что есть в схеме сценариев, можно выбрать и настроить в редакторе', () => {
-  it('SC-02 · триггеры TR-01…TR-16: список редактора равен списку схемы, поля покрывают все ключи', () => {
+  it('SC-02 · триггеры TR-01…TR-17, TR-19: список редактора равен списку схемы, поля покрывают все ключи', () => {
     expect(TRIGGERS.map((s) => s.kind).sort()).toEqual(kindsOf(Trigger as never).sort());
     for (const spec of TRIGGERS) expect(keysOf(spec.fields).sort(), spec.kind).toEqual(shapeOf(Trigger as never, spec.kind).sort());
-    expect(TRIGGERS).toHaveLength(16);
+    expect(TRIGGERS).toHaveLength(18);
   });
 
   it('SC-02 · условия CN-01…CN-06: редактор условий знает пять видов схемы и группу, и каждый новый вид проходит схему', () => {
@@ -37,7 +37,7 @@ describe('P3.8 · SC-02 · схема ⊆ интерфейс: всё, что е�
     for (const kind of CONDITION_KINDS) expect(() => Condition.parse(newCondition(kind, ctx)), kind).not.toThrow();
   });
 
-  it('SC-02 · действия AC-01…AC-20: все виды схемы плюс «Если» и «Повторить», поля покрывают ключи', () => {
+  it('SC-02 · действия AC-01…AC-20, AC-22, AC-23: все виды схемы плюс «Если» и «Повторить», поля покрывают ключи', () => {
     const leaves = ACTIONS.filter((s) => s.kind !== 'if' && s.kind !== 'repeat');
     expect(leaves.map((s) => s.kind).sort()).toEqual(kindsOf(ActionLeaf as never).sort());
     for (const spec of leaves) expect(keysOf(spec.fields).sort(), spec.kind).toEqual(shapeOf(ActionLeaf as never, spec.kind).sort());
@@ -103,7 +103,7 @@ const EDITOR_PARTS: Record<string, [list: 'TR' | 'CN' | 'AC' | 'BH', kind: strin
   'AC-01': ['AC', 'visibility'], 'AC-02': ['AC', 'setProperty'], 'AC-03': ['AC', 'move'], 'AC-04': ['AC', 'setVariable'], 'AC-05': ['AC', 'goTo'], 'AC-06': ['AC', 'media'],
   'AC-07': ['AC', 'effect'], 'AC-08': ['AC', 'mediaOverlay'], 'AC-09': ['AC', 'spawn'], 'AC-10': ['AC', 'destroy'], 'AC-11': ['AC', 'wait'], 'AC-12': ['AC', 'repeat'],
   'AC-13': ['AC', 'timer'], 'AC-14': ['AC', 'record'], 'AC-15': ['AC', 'finish'], 'AC-16': ['AC', 'openLink'], 'AC-17': ['AC', 'copyText'], 'AC-18': ['AC', 'interaction'],
-  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'],
+  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'], 'AC-22': ['AC', 'drawPairs'], 'AC-23': ['AC', 'sendMessage'],
   'BH-01': ['BH', 'drag'], 'BH-02': ['BH', 'flee'], 'BH-03': ['BH', 'scratch'], 'BH-04': ['BH', 'move'], 'BH-05': ['BH', 'spawner'], 'BH-06': ['BH', 'wheel'], 'BH-07': ['BH', 'flip'], 'BH-08': ['BH', 'follow'],
 };
 

@@ -125,7 +125,7 @@ export async function startTestApp(overrides: Partial<AppDeps> = {}, configOverr
   const stubCaptcha: CaptchaVerifier = { verify: () => Promise.resolve(true) };
   // Use a mutable config copy so we can patch oauthBaseUrl after the server binds to a port.
   const dynamicConfig = { ...testConfig, ...configOverrides };
-  const app = await createApp(dynamicConfig, { logger, alerts, probes: okProbes, db: stubDb, otpSender: stubOtpSender, captchaVerifier: stubCaptcha, mediaQueue: noopMediaQueue, ...overrides });
+  const app = await createApp(dynamicConfig, { logger, alerts, probes: okProbes, db: stubDb, otpSender: stubOtpSender, captchaVerifier: stubCaptcha, mediaQueue: noopMediaQueue, roomSchedule: () => Promise.resolve(), ...overrides });
   await app.init();
   // Bind to an OS-assigned port so that OAuthService can call back to the dev emulator via HTTP.
   await app.listen(0);

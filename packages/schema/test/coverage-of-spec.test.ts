@@ -150,8 +150,10 @@ describe('схема покрывает каждое требование P1.1',
     ['B-21', 'container'],
     ['B-22', 'zone'],
     ['B-23', 'value'],
+    ['B-26', 'participants'],
+    ['B-27', 'feed'],
   ] as const;
-  it('B-01…B-23: каждому типу блока соответствует своё требование', () => {
+  it('B-01…B-23, B-26: каждому типу блока соответствует своё требование', () => {
     expect(Object.fromEntries(BLOCKS.map(([id, type]) => [type, id]))).toEqual(BLOCK_TYPE_IDS);
   });
 
@@ -233,6 +235,8 @@ describe('схема покрывает каждое требование P1.1',
     ['TR-14', 'scratched'],
     ['TR-15', 'deviceMotion'],
     ['TR-16', 'key'],
+    ['TR-17', 'room'],
+    ['TR-19', 'roomTime'],
   ] as const;
   it('TR: у каждого триггера схемы есть требование', () => {
     expect([...new Set(kinds(Trigger))].sort()).toEqual([...new Set(TRIGGERS.map(([, k]) => k))].sort());
@@ -281,6 +285,8 @@ describe('схема покрывает каждое требование P1.1',
     ['AC-18', 'interaction'],
     ['AC-19', 'answer'],
     ['AC-20', 'shuffle'],
+    ['AC-22', 'drawPairs'],
+    ['AC-23', 'sendMessage'],
     ['CN-06', 'if'],
   ] as const;
   it('AC: у каждого действия схемы есть требование', () => {

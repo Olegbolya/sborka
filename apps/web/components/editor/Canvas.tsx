@@ -410,7 +410,7 @@ export function Canvas() {
           <Artboard mode="editor" unit={unit} tokens={doc.theme.tokens} media={media.resolver} runText={runTextNames}>
             <ScreenView screen={screen} />
           </Artboard>
-          {screen.blocks.length === 0 && <EmptyScreenHint screenId={screen.id} />}
+          {screen.blocks.length === 0 && toolMode === 'select' && <EmptyScreenHint screenId={screen.id} />}
           {grid && unit * 8 >= 4 && (
             <div
               aria-hidden

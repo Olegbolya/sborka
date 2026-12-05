@@ -20,6 +20,8 @@ concurrency:
 env:
   DATABASE_URL: postgresql://blokum:blokum@127.0.0.1:5432/blokum_backup
   ADMIN_DATABASE_URL: postgresql://blokum:blokum@127.0.0.1:5432/postgres
+  # ADR-185: здесь копии никуда не отправляются; отправку на запасной сервер проверяет infra/test/offsite.sh.
+  OFFSITE_HOST: ''
 
 jobs:
   backup-check:
@@ -151,6 +153,9 @@ jobs:
           sleep 1; KEEP_MEDIA=2 bash infra/backup-media.sh >/dev/null
           test "$(ls -1d "$BACKUP_DIR"/media/media-* | wc -l)" = 2
           echo "::endgroup::"
+
+      - name: Вторая копия на запасном сервере — отправка, приём, сверка (ADR-185)
+        run: bash infra/test/offsite.sh
 
       - name: Настройки .env.prod читаются буквально, без исполнения (ревью P11.7-3, М-8)
         run: |

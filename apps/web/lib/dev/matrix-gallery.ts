@@ -35,6 +35,8 @@ const LABELS: Record<BlockType, string> = {
   container: 'Контейнер',
   zone: 'Зона',
   value: 'Значение',
+  participants: 'Участники',
+  feed: 'Лента',
 };
 
 const CELL = 56;
@@ -44,7 +46,7 @@ const ROW = 92;
 
 /** Types per screen: a screen holds at most 100 blocks, nested ones included. */
 const TYPES_PER_SCREEN = 4;
-/** Rows go in the order of the specification: B-01…B-23. */
+/** Rows go in the order of the specification: B-01…B-27. */
 const ORDERED = [...BLOCK_TYPES].sort((a, b) => BLOCK_TYPE_IDS[a].localeCompare(BLOCK_TYPE_IDS[b]));
 
 /** The grid «все блоки × ключевые свойства»: one row per block type, one column per property. */

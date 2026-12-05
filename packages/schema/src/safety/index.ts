@@ -5,3 +5,4 @@ export * from './brand-terms.js';
 export * from './links.js';
 export * from './scan.js';
 export * from './warnings.js';
+export * from './chat.js';

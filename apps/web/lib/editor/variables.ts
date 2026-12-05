@@ -55,6 +55,21 @@ export const setVariableSave =
     if (v) v.saveToAnswers = saveToAnswers;
   };
 
+/** VR-05 · where the variable lives in «Совместная игра»: in the browser of the participant (none), shared by the room, or each member's own. */
+export type RoomScope = 'none' | 'shared' | 'member';
+export const setVariableRoom =
+  (id: string, scope: RoomScope, flags: { public?: boolean; hidden?: boolean } = {}): Recipe =>
+  (doc) => {
+    const v = doc.variables.find((x) => x.id === id);
+    if (!v) return;
+    if (scope === 'none') {
+      delete v.room;
+      return;
+    }
+    const was = v.room;
+    v.room = { scope, public: scope === 'member' ? (flags.public ?? was?.public ?? false) : false, hidden: flags.hidden ?? was?.hidden ?? false };
+  };
+
 export const removeVariable =
   (id: string): Recipe =>
   (doc) => {

@@ -1,0 +1,316 @@
+import { type Action, type Condition, type RoomEventKind, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
+import { type VariableValue, evaluateCondition } from './flow/conditions.js';
+import { formatValue } from './flow/substitute.js';
+import { runDraw } from './draw-pairs.js';
+import { type Rng } from './random.js';
+import { type RoomChange, type RoomState, roomValue } from './room.js';
+import { type RulesDoc, allRules } from './room-refs.js';
+import { applyVariableOp } from './runtime/runtime.js';
+
+/**
+ * TR-17, TR-19, AC-23 · the rules of a room (ADR-183). A rule that waits for an event of the room or for its time runs on the server, once
+ * for the whole room, never in a browser: here is what it does — which rules an event wakes, when a rule of time is due, and what one
+ * run changes and says. The server keeps the lock, the journal and the limit of runs; nothing here touches a database or a clock.
+ */
+
+export type RoomTrigger = Extract<Trigger, { kind: 'room' }>;
+export type RoomTimeTrigger = Extract<Trigger, { kind: 'roomTime' }>;
+export type SendMessage = Extract<Action, { kind: 'sendMessage' }>;
+
+/** Is the rule one of a room: it runs on the server, not in the browser of a member. */
+export const isRoomRule = (rule: Pick<Rule, 'when'>): boolean => rule.when.kind === 'room' || rule.when.kind === 'roomTime';
+
+/** A member as the rules of a room see it. */
+export interface RoomMemberInfo {
+  id: string;
+  name: string;
+  status: 'IN_GAME' | 'LEFT' | 'EXCLUDED';
+  isService: boolean;
+  /** PL-31 · the id of the service member in the document; null for a member who plays. */
+  serviceRef: string | null;
+}
+
+/**
+ * Something that happened in a room. `actor` — the member who did it (joined, opened a card, changed a value); `subject` — the member
+ * the event is about (whose card, whose value); `players` — the members in the game after it. `time` — a rule of time is due (`ruleId`).
+ */
+export interface RoomEvent {
+  kind: RoomEventKind | 'time';
+  actor: string | null;
+  subject: string | null;
+  players?: number;
+  variableId?: string;
+  ruleId?: string;
+}
+
+/** The members who play and are in the game: what «собралось N участников» counts. */
+export const playersInGame = (members: readonly RoomMemberInfo[]): number => members.filter((m) => !m.isService && m.status === 'IN_GAME').length;
+
+/** Does the trigger of the rule wait for this event. «Собралось N» is a join that brought the players to N or more. */
+export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined }, event: RoomEvent): boolean {
+  if (trigger.event === 'gathered') return event.kind === 'joined' && (event.players ?? 0) >= (trigger.count ?? 2);
+  if (trigger.event === 'variableChange') return event.kind === 'variableChange' && (trigger.variableId === undefined || trigger.variableId === event.variableId);
+  return trigger.event === event.kind;
+}
+
+/** The rules an event wakes now, the most important first (SC-01 priority). */
+export function roomRulesFor(doc: RulesDoc, event: RoomEvent): Rule[] {
+  const out: Rule[] = [];
+  for (const rule of allRules(doc)) {
+    if (!rule.enabled) continue;
+    if (event.kind === 'time') {
+      if (rule.when.kind === 'roomTime' && rule.id === event.ruleId) out.push(rule);
+    } else if (rule.when.kind === 'room' && roomEventMatches(rule.when, event)) out.push(rule);
+  }
+  return out.sort((a, b) => b.priority - a.priority);
+}
+
+/** The key that makes a run happen once: «собралось N» — once a room; a run of time — once a moment; others — every time. */
+export function roomRunKey(rule: Rule, event: RoomEvent, at: number | null): string | null {
+  if (rule.when.kind === 'roomTime') return `t:${at ?? 0}`;
+  if (rule.once) return 'once';
+  if (rule.when.kind === 'room' && rule.when.event === 'gathered') return 'gathered';
+  return null;
+}
+
+// ── Time (TR-19) ──────────────────────────────────────────────────────────────
+
+/** A job of the schedule of a room: the rule, the moment (ms since 1970, UTC) and who the event it follows was about. */
+export interface RoomJob {
+  ruleId: string;
+  at: number;
+  actor: string | null;
+  subject: string | null;
+}
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** The offset of the time zone from UTC at a moment, in ms (Moscow: +3 h). */
+function zoneOffset(timeZone: string, at: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(at));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUtc - Math.floor(at / 1000) * 1000;
+}
+
+/** A time on the clock of a time zone (`2026-12-31T18:00` or with seconds) as a moment in UTC. */
+export function zonedToUtc(local: string, timeZone: string): number {
+  const [date = '', time = ''] = local.split('T');
+  const [y = 0, mo = 1, d = 1] = date.split('-').map(Number);
+  const [h = 0, mi = 0, s = 0] = time.split(':').map(Number);
+  const naive = Date.UTC(y, mo - 1, d, h, mi, s);
+  // The offset is taken at the guess and once more at the result: right also on a day the clock of the zone moved.
+  const first = naive - zoneOffset(timeZone, naive);
+  return naive - zoneOffset(timeZone, first);
+}
+
+/** «Каждый день в ЧЧ:ММ»: the first such moment after `after`. */
+export function nextDaily(time: string, timeZone: string, after: number): number {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(after));
+  let at = zonedToUtc(`${day}T${time}`, timeZone);
+  // The clocks of Russia do not move, so the same time the next day is a day later.
+  while (at <= after) at += DAY;
+  return at;
+}
+
+/** «Через N минут / часов» in ms. */
+export const roomDelayMs = (t: Pick<RoomTimeTrigger, 'amount' | 'unit'>): number => (t.amount ?? 1) * (t.unit === 'hours' ? 60 * MINUTE : MINUTE);
+
+/** The jobs a room has from its start: «в момент» (not past), «через N от начала», the first «каждый день». */
+export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number): RoomJob[] {
+  const jobs: RoomJob[] = [];
+  for (const rule of allRules(doc)) {
+    if (!rule.enabled || rule.when.kind !== 'roomTime') continue;
+    const t = rule.when;
+    let at: number | null = null;
+    if (t.mode === 'at' && t.at) at = zonedToUtc(t.at, timeZone);
+    if (t.mode === 'afterStart') at = startedAt + roomDelayMs(t);
+    if (t.mode === 'daily' && t.time) at = nextDaily(t.time, timeZone, startedAt);
+    if (at !== null && at >= startedAt) jobs.push({ ruleId: rule.id, at, actor: null, subject: null });
+  }
+  return jobs;
+}
+
+/** The jobs an event of the room sets: «через N минут / часов от события». */
+export function jobsAfterEvent(doc: RulesDoc, event: RoomEvent, now: number): RoomJob[] {
+  if (event.kind === 'time') return [];
+  const jobs: RoomJob[] = [];
+  for (const rule of allRules(doc)) {
+    if (!rule.enabled || rule.when.kind !== 'roomTime' || rule.when.mode !== 'afterEvent' || !rule.when.event) continue;
+    if (roomEventMatches({ event: rule.when.event, count: rule.when.count }, event)) jobs.push({ ruleId: rule.id, at: now + roomDelayMs(rule.when), actor: event.actor, subject: event.subject });
+  }
+  return jobs;
+}
+
+/** The job after a run of time: «каждый день» comes again the next day; the others run once. */
+export function nextJob(doc: RulesDoc, timeZone: string, job: RoomJob): RoomJob | null {
+  for (const rule of allRules(doc)) {
+    if (rule.id !== job.ruleId || rule.when.kind !== 'roomTime') continue;
+    if (rule.when.mode === 'daily' && rule.when.time && rule.enabled && !rule.once) return { ruleId: rule.id, at: nextDaily(rule.when.time, timeZone, job.at), actor: null, subject: null };
+    return null;
+  }
+  return null;
+}
+
+// ── One run (AC-04 for the room, AC-23) ───────────────────────────────────────
+
+/** A message of a room a rule sends: to the feed (`to` null) or to one member. */
+export interface RoomMessage {
+  ruleId: string;
+  from: SendMessage['from'];
+  /** The member of the room who speaks: the service member; null for the organizer and «Система». */
+  speakerId: string | null;
+  to: string | null;
+  text: string;
+}
+
+export interface RoomRunInput {
+  doc: RulesDoc & { variables: Variable[] };
+  rule: Rule;
+  event: RoomEvent;
+  state: RoomState;
+  members: readonly RoomMemberInfo[];
+  rng: Rng;
+}
+
+export interface RoomRunResult {
+  state: RoomState;
+  changes: Array<RoomChange & { ruleId: string }>;
+  messages: RoomMessage[];
+  /** «Изменилась переменная» of the room for each change: the rules of the room wait for these too. */
+  events: RoomEvent[];
+  /** What could not be done (a value that did not fit, a message nobody gets): the organizer sees it in the journal. */
+  problems: string[];
+}
+
+/** The member a rule of this event acts on: the one the event is about, else the one who did it. */
+const subjectOf = (event: RoomEvent): string | null => event.subject ?? event.actor;
+
+/** The values a condition of a room reads: the room's (the subject's own for «у каждого своя»), and the starting values of the rest. */
+function conditionValues(variables: Variable[], state: RoomState, memberId: string | null): Record<string, VariableValue> {
+  const out: Record<string, VariableValue> = {};
+  for (const v of variables) out[v.id] = v.room ? roomValue(v, state, memberId) : structuredClone(v.initial);
+  return out;
+}
+
+/**
+ * AC-23 · `{{…}}` of a message: `{{кто}}`, `{{о_ком}}`, `{{участников}}` and the variables of the room the reader may see — shared ones
+ * that are not hidden, and «у каждого своя» when it is open to all or the message goes to its owner. Anything else is left out: a
+ * message must not show what the rules keep secret.
+ */
+export function fillRoomText(text: string, input: { variables: Variable[]; state: RoomState; members: readonly RoomMemberInfo[]; event: RoomEvent; to: string | null }): string {
+  const name = (id: string | null) => (id ? (input.members.find((m) => m.id === id)?.name ?? '') : '');
+  const about = subjectOf(input.event);
+  return text.replace(/\{\{\s*([^{}]{1,60}?)\s*\}\}/gu, (_m, key: string) => {
+    const k = key.toLocaleLowerCase('ru-RU');
+    if (k === 'кто') return name(input.event.actor);
+    if (k === 'о_ком' || k === 'о ком') return name(about);
+    if (k === 'участников') return String(playersInGame(input.members));
+    const def = input.variables.find((v) => v.name.toLocaleLowerCase('ru-RU') === k);
+    if (!def?.room || def.room.hidden) return '';
+    if (def.room.scope === 'shared') return formatValue(roomValue(def, input.state, null));
+    if (!about || (!def.room.public && input.to !== about)) return '';
+    return formatValue(roomValue(def, input.state, about));
+  });
+}
+
+/**
+ * One run of a rule of a room: its condition, then its actions in order — «Изменить переменную» of the room, «Отправить сообщение»,
+ * «Жеребьёвка пар» (AC-22), «Если» and «Повторить» (SC-04 limits the steps). Other actions change a screen of one member and are refused before publishing.
+ */
+export function runRoomRule(input: RoomRunInput): RoomRunResult {
+  const { doc, rule, event, members, rng } = input;
+  const out: RoomRunResult = { state: input.state, changes: [], messages: [], events: [], problems: [] };
+  const about = subjectOf(event);
+  const check = (c: Condition) => evaluateCondition(c, { doc: { screens: [] }, answers: {}, variables: conditionValues(doc.variables, out.state, about), rng, random: rng });
+  if (rule.if && !check(rule.if)) return out;
+  let steps = 0;
+  const walk = (actions: readonly Action[], depth: number): boolean => {
+    if (depth > SCENARIO_LIMITS.nestingDepth) {
+      out.problems.push('Слишком глубокое вложение действий');
+      return false;
+    }
+    for (const a of actions) {
+      steps += 1;
+      if (steps > SCENARIO_LIMITS.stepsPerSecond) {
+        out.problems.push('Правило сделало слишком много шагов и остановлено');
+        return false;
+      }
+      if (a.kind === 'if') {
+        if (!walk(check(a.if) ? a.then : a.else, depth + 1)) return false;
+      } else if (a.kind === 'repeat') {
+        for (let i = 0; a.times === undefined || i < a.times; i++) {
+          if (a.while && !check(a.while)) break;
+          if (!walk(a.do, depth + 1)) return false;
+        }
+      } else if (a.kind === 'setVariable') setVariable(a);
+      else if (a.kind === 'sendMessage') sendMessage(a);
+      else if (a.kind === 'drawPairs') drawPairs(a);
+      else out.problems.push('Это действие правило комнаты не выполняет');
+    }
+    return true;
+  };
+  const setVariable = (a: Extract<Action, { kind: 'setVariable' }>) => {
+    const def = doc.variables.find((v) => v.id === a.variableId);
+    if (!def?.room) {
+      out.problems.push('Правило комнаты меняет только переменные комнаты');
+      return;
+    }
+    const target = def.room.scope === 'member' ? about : null;
+    if (def.room.scope === 'member' && !target) {
+      out.problems.push(`Переменная «${def.name}» у каждого своя, а у события нет участника`);
+      return;
+    }
+    const before = roomValue(def, out.state, target);
+    const result = applyVariableOp(def, before, a, rng, conditionValues(doc.variables, out.state, about));
+    if (!result.ok) {
+      out.problems.push(`Переменная «${def.name}»: ${result.error}`);
+      return;
+    }
+    const after = result.value;
+    if (typeof after === 'string' && after.length > 1000) {
+      out.problems.push(`Переменная «${def.name}»: текст длиннее 1000 символов`);
+      return;
+    }
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    const s = out.state;
+    out.state = target ? { shared: s.shared, members: { ...s.members, [target]: { ...(s.members[target] ?? {}), [def.id]: after } } } : { shared: { ...s.shared, [def.id]: after }, members: s.members };
+    out.changes.push({ ruleId: rule.id, variableId: def.id, memberId: target, before, after, note: a.note?.trim() || null, noteHidden: a.noteHidden === true });
+    out.events.push({ kind: 'variableChange', actor: null, subject: target, variableId: def.id });
+  };
+  const sendMessage = (a: SendMessage) => {
+    let speakerId: string | null = null;
+    if (a.from === 'service') {
+      speakerId = members.find((m) => m.isService && m.serviceRef === a.serviceId)?.id ?? null;
+      if (!speakerId) {
+        out.problems.push('Служебного участника, от которого сообщение, в игре нет');
+        return;
+      }
+    }
+    const to = a.to === 'feed' ? null : a.to === 'actor' ? event.actor : about;
+    if (a.to !== 'feed' && !to) {
+      out.problems.push('Личное сообщение некому отправить: у события нет участника');
+      return;
+    }
+    const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members, event, to }).trim().slice(0, 1000);
+    if (text === '') {
+      out.problems.push('Сообщение оказалось пустым после подстановок');
+      return;
+    }
+    out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text });
+  };
+  // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
+  const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {
+    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members, rng });
+    out.problems.push(...result.problems);
+    out.state = result.state;
+    for (const c of result.changes) {
+      out.changes.push({ ruleId: rule.id, ...c });
+      out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
+    }
+    for (const m of result.messages) out.messages.push({ ruleId: rule.id, from: 'system', speakerId: null, to: m.to, text: m.text });
+  };
+  walk(rule.do, 0);
+  return out;
+}

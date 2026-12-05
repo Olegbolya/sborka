@@ -236,7 +236,7 @@ export const addBlock =
   };
 
 /**
- * B-01…B-23 · changes the type-specific properties of blocks. `change` gets a copy of the current ones; a result the
+ * B-01…B-27 · changes the type-specific properties of blocks. `change` gets a copy of the current ones; a result the
  * schema does not accept (a number out of range, a missing option) changes nothing.
  */
 export const setBlockProps =

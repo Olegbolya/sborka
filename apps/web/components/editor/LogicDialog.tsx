@@ -1,8 +1,10 @@
 'use client';
-import { type BranchRule, type ProjectDocument, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
+import { addServiceMember, patchServiceMember, removeServiceMember } from '../../lib/editor/room';
+import { MediaField } from './MediaPicker';
 import { locateIssue } from '../../lib/editor/issue-location';
 import { ConditionEditor } from './ConditionEditor';
 import { NumberInput, SelectInput, TextInput, Toggle } from './controls';
@@ -247,6 +249,7 @@ function ResultsTab({ doc }: { doc: ProjectDocument }) {
         </button>
       </div>
       <SettingsBlock doc={doc} />
+      <RoomSettingsBlock doc={doc} />
     </div>
   );
 }
@@ -289,6 +292,104 @@ function SettingsBlock({ doc }: { doc: ProjectDocument }) {
         value={st.audience === 'children'}
         onChange={(v) => set({ audience: v ? 'children' : 'general' }, 'Аудитория')}
       />
+    </div>
+  );
+}
+
+/** TR-19 · the time zones of Russia, named as people know them. */
+const ROOM_TIME_ZONE_TITLES: ReadonlyArray<readonly [(typeof ROOM_TIME_ZONES)[number], string]> = [
+  ['Europe/Kaliningrad', 'Калининград (МСК−1)'],
+  ['Europe/Moscow', 'Москва (МСК)'],
+  ['Europe/Samara', 'Самара (МСК+1)'],
+  ['Asia/Yekaterinburg', 'Екатеринбург (МСК+2)'],
+  ['Asia/Omsk', 'Омск (МСК+3)'],
+  ['Asia/Krasnoyarsk', 'Красноярск (МСК+4)'],
+  ['Asia/Irkutsk', 'Иркутск (МСК+5)'],
+  ['Asia/Yakutsk', 'Якутск (МСК+6)'],
+  ['Asia/Vladivostok', 'Владивосток (МСК+7)'],
+  ['Asia/Magadan', 'Магадан (МСК+8)'],
+  ['Asia/Kamchatka', 'Камчатка (МСК+9)'],
+];
+
+/** PL-27 · «Совместная игра» (§17): the project can be started as a room from the cabinet; the places and who reads the journal. */
+function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
+  const apply = useEditor((s) => s.apply);
+  const room = doc.settings.room ?? { enabled: false, journal: 'organizer' as const };
+  const set = (change: Partial<RoomSettings>, label: string) => apply(setSettings((s) => ({ ...s, room: { ...room, ...change } })), { label });
+  return (
+    <div className="ed-section" data-testid="room-settings">
+      <h2>Совместная игра</h2>
+      <Toggle control="settings.room" label="Совместная игра: участники входят в одну комнату по ссылке или QR и играют вместе" value={room.enabled} onChange={(v) => set({ enabled: v }, 'Совместная игра')} />
+      {room.enabled && (
+        <>
+          <p className="ed-hint">Игру начинает организатор в кабинете сборки после публикации: вкладка «Совместная игра» → «Начать игру».</p>
+          <Toggle
+            control="settings.room.limit"
+            label="Ограничить число участников (иначе — сколько позволяет тариф)"
+            value={room.maxMembers !== undefined}
+            onChange={(v) => {
+              const { maxMembers: _drop, ...rest } = room;
+              apply(setSettings((s) => ({ ...s, room: v ? { ...rest, maxMembers: 10 } : rest })), { label: 'Число участников' });
+            }}
+          />
+          {room.maxMembers !== undefined && (
+            <NumberInput control="settings.room.max" label="Участников в комнате, не больше" value={room.maxMembers} min={2} max={ROOM_MEMBERS_MAX} step={1} onChange={(n) => set({ maxMembers: Math.max(2, Math.min(ROOM_MEMBERS_MAX, Math.round(n))) }, 'Число участников')} />
+          )}
+          <SelectInput<RoomSettings['journal']>
+            control="settings.room.journal"
+            label="Кто видит журнал игры"
+            value={room.journal}
+            options={[
+              ['organizer', 'Только организатор'],
+              ['keys', 'Организатор и те, кому выдан ключ служебного участника'],
+              ['all', 'Все участники'],
+            ]}
+            onChange={(v) => set({ journal: v }, 'Журнал игры')}
+          />
+          <SelectInput<NonNullable<RoomSettings['timeZone']>>
+            control="settings.room.timeZone"
+            label="Часы игры (для правил «Время игры»)"
+            value={room.timeZone ?? 'Europe/Moscow'}
+            options={ROOM_TIME_ZONE_TITLES}
+            onChange={(v) => set({ timeZone: v }, 'Часы игры')}
+          />
+          <ServiceMembersBlock members={room.serviceMembers ?? []} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * PL-31 · «Служебные участники»: characters every room of the project has from its start — in the list and the counter, grey cards;
+ * nobody plays them, nobody excludes or removes them from a game. Rules, the organizer and the holders of their key act for them.
+ */
+function ServiceMembersBlock({ members }: { members: NonNullable<RoomSettings['serviceMembers']> }) {
+  const apply = useEditor((s) => s.apply);
+  return (
+    <div className="ed-subsection" data-testid="service-members">
+      <h3>Служебные участники</h3>
+      <p className="ed-hint">Персонажи игры: они видны в списке участников серой карточкой и в счётчике, но ими никто не играет. Исключить или удалить их из игры участники не могут.</p>
+      {members.map((m, i) => (
+        <div className="ed-card" key={m.id} data-testid={`service-member-${i}`}>
+          <TextInput control={`service-${i}.name`} label={`Служебный участник ${i + 1}: имя`} value={m.name} max={30} onChange={(v) => v.trim() && apply(patchServiceMember(m.id, { name: v }), { label: 'Имя служебного участника' })} />
+          <MediaField control={`service-${i}.avatar`} label={`Служебный участник ${i + 1}: фото`} value={m.avatar} kinds={['IMAGE']} onChange={(ref) => apply(patchServiceMember(m.id, { avatar: ref }), { label: 'Фото служебного участника' })} />
+          {m.avatar ? (
+            <button type="button" className="ed-btn small" onClick={() => apply(patchServiceMember(m.id, { avatar: null }), { label: 'Без фото' })}>
+              Без фото
+            </button>
+          ) : (
+            <p className="ed-hint">Без фото — серая карточка с первой буквой имени.</p>
+          )}
+          <TextInput control={`service-${i}.created`} label={`Служебный участник ${i + 1}: подпись «создан …»`} value={m.created ?? ''} max={60} placeholder="Пусто — время начала игры" onChange={(v) => apply(patchServiceMember(m.id, { created: v }), { label: 'Подпись «создан …»' })} />
+          <button type="button" className="ed-btn small" onClick={() => apply(removeServiceMember(m.id), { label: 'Удалить служебного участника' })}>
+            Удалить «{m.name}»
+          </button>
+        </div>
+      ))}
+      <button type="button" className="ed-btn small" disabled={members.length >= SERVICE_MEMBERS_MAX} onClick={() => apply(addServiceMember(), { label: 'Добавить служебного участника' })}>
+        Добавить служебного участника
+      </button>
     </div>
   );
 }

@@ -29,6 +29,7 @@
     "db:seed": "node dist/cli/seed.js"
   },
   "dependencies": {
+    "@blokum/engine": "workspace:*",
     "@blokum/schema": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"

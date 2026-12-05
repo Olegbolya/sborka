@@ -176,3 +176,23 @@ describe('E-20 · таймер экрана и результат', () => {
     expect(t.session.getSnapshot()).toMatchObject({ ended: true, screen: null, resultKey: null });
   });
 });
+
+describe('P13.2 · VR-05 · переменная совместной игры в предпросмотре', () => {
+  it('VR-05 · в предпросмотре нет сервера комнаты: изменение считается тем же правилом движка, как у одного участника, и запускает «переменная изменилась»', async () => {
+    const b = button('В котёл');
+    const shared = { id: 'kotyol_v', name: 'котёл', type: 'number', initial: 0, saveToAnswers: false, room: { scope: 'shared' } };
+    const own = { id: 'monety_v', name: 'монеты', type: 'number', initial: 5, saveToAnswers: false, room: { scope: 'member' } };
+    const echo = { id: 'ekho_var', name: 'эхо', type: 'number', initial: 0, saveToAnswers: false };
+    b.rules = [{ id: createId(), enabled: true, once: false, priority: 50, when: { kind: 'tap', source: { kind: 'block', blockId: b.id } }, do: [{ kind: 'setVariable', variableId: 'kotyol_v', op: 'add', value: 10, noteHidden: false }, { kind: 'setVariable', variableId: 'monety_v', op: 'sub', value: 1, noteHidden: false }] }];
+    const doc = docOf([createScreen('Игра', { blocks: [b] })], {
+      variables: [shared, own, echo],
+      rules: [{ id: createId(), when: { kind: 'variableChange', variableId: 'kotyol_v' }, do: [{ kind: 'setVariable', variableId: 'ekho_var', op: 'add', value: 1 }] }],
+    });
+    const { session } = open(doc);
+    session.store.dispatch({ type: 'tap', blockId: b.id });
+    await Promise.resolve();
+    session.store.dispatch({ type: 'tap', blockId: b.id });
+    await Promise.resolve();
+    expect(session.runtime.variables).toMatchObject({ kotyol_v: 20, monety_v: 3, ekho_var: 2 });
+  });
+});

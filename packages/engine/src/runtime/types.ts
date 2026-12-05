@@ -38,6 +38,8 @@ export type RuntimeEffect =
   | { type: 'answer'; questionBlockId: string; answer: AnswerValue | null }
   /** BH-06: the wheel stopped on a sector (the player records it; the draw itself comes from the server, RN-01). */
   | { type: 'wheel'; blockId: string; sectorBlockId: string }
+  /** VR-05 · a rule changes a variable of a room: the server does it (PL-28); the browser sends only the place of the action. */
+  | { type: 'roomVariable'; variableId: string; ref: { ruleId: string; path: number[] } }
   | { type: 'warning'; ruleId: string; message: string };
 
 export interface StepResult {

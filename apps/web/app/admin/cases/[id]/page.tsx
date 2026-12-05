@@ -23,6 +23,8 @@ interface Detail {
     resolution: string | null;
     assigneeId: string | null;
   };
+  /** B-27 · the message of a room the complaint is about. */
+  roomMessage: { roomCode: string; author: string; to: string | null; text: string; at: string; deleted: boolean } | null;
   project: { id: string; title: string; slug: string; status: string; moderationStatus: string; legalHold: boolean; ownerId: string; ownerName: string; ownerStatus: string } | null;
   snapshot: { screens: Array<{ name: string; texts: string[] }> } | null;
   otherReports: Array<{ id: string; category: string; priority: string; status: string; createdAt: string }>;
@@ -57,6 +59,20 @@ export default function CasePage() {
         <p style={css.muted}>Контакт: {report.reporterContact ?? 'не указан'}</p>
         {report.resolution ? <p style={css.muted}>Решение: {report.resolution}</p> : null}
       </section>
+
+      {data.roomMessage ? (
+        <section aria-label="Сообщение в игре" data-testid="case-room-message">
+          <h2 style={css.h2}>Сообщение в совместной игре</h2>
+          <div style={css.card}>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{data.roomMessage.text}</p>
+            <p style={css.muted}>
+              Автор: «{data.roomMessage.author}» · {data.roomMessage.to ? `лично «${data.roomMessage.to}»` : 'всем участникам'} · {dateTime(data.roomMessage.at)} · комната {data.roomMessage.roomCode}
+              {data.roomMessage.deleted ? ' · автор удалил сообщение' : ''}
+            </p>
+            <p style={css.muted}>Это сообщение участника, а не текст сборки: сборка создателя из-за жалобы не закрывается.</p>
+          </div>
+        </section>
+      ) : null}
 
       {project ? (
         <section aria-label="Сборка">

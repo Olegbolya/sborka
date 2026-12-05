@@ -15,7 +15,7 @@ export const GROUP_TITLES: Record<CatalogEntry['group'], string> = {
   control: 'Оформление и управление',
 };
 
-/** B-01…B-23: what «Добавить» shows. The consent block (B-20) is not here: it comes with contact data (B-19). */
+/** B-01…B-27: what «Добавить» shows. The consent block (B-20) is not here: it comes with contact data (B-19). */
 export const CATALOG: CatalogEntry[] = [
   { type: 'text', title: 'Текст', hint: 'Надпись с форматированием и переменными', group: 'content' },
   { type: 'image', title: 'Изображение', hint: 'Фото из медиатеки', group: 'content' },
@@ -30,6 +30,8 @@ export const CATALOG: CatalogEntry[] = [
   { type: 'timer', title: 'Таймер', hint: 'Обратный отсчёт', group: 'control' },
   { type: 'progress', title: 'Прогресс', hint: 'Полоса, точки, «экран N из M»', group: 'control' },
   { type: 'value', title: 'Значение', hint: 'Показывает переменную', group: 'control' },
+  { type: 'participants', title: 'Участники', hint: 'Карточки игроков совместной игры', group: 'control' },
+  { type: 'feed', title: 'Лента', hint: 'Общий чат и личные сообщения совместной игры', group: 'control' },
   { type: 'singleChoice', title: 'Выбор одного варианта', hint: '2–30 вариантов', group: 'questions' },
   { type: 'multiChoice', title: 'Выбор нескольких', hint: 'С минимумом и максимумом', group: 'questions' },
   { type: 'textInput', title: 'Текстовый ответ', hint: 'Короткий или длинный', group: 'questions' },
@@ -61,7 +63,7 @@ export interface PropsSpec {
   managed?: string[];
 }
 
-/** B-01…B-23 · what is set in each type of block (`Block.props`): the table is the interface and the list the test compares with the schema. */
+/** B-01…B-27 · what is set in each type of block (`Block.props`): the table is the interface and the list the test compares with the schema. */
 export const PROP_SPECS: Record<BlockType, PropsSpec> = {
   text: { fields: [] },
   image: {
@@ -181,6 +183,51 @@ export const PROP_SPECS: Record<BlockType, PropsSpec> = {
         fields: [{ t: 'text', key: '', label: 'Значок', max: 8 }],
       },
       optionalNumber('max', 'Наибольшее значение', 1, 100000, 10),
+    ],
+  },
+  participants: {
+    fields: [
+      {
+        t: 'select',
+        key: 'filter',
+        label: 'Кого показывать сначала',
+        options: [
+          ['all', 'Всех'],
+          ['inGame', 'Тех, кто в игре'],
+          ['excluded', 'Исключённых'],
+        ],
+      },
+      { t: 'bool', key: 'showFilter', label: 'Участник может переключать «все / в игре / исключённые»' },
+      { t: 'bool', key: 'showCounter', label: 'Показывать счётчик «N участников»' },
+      { t: 'bool', key: 'showService', label: 'Показывать служебных участников' },
+      {
+        t: 'select',
+        key: 'layout',
+        label: 'Раскладка карточек',
+        options: [
+          ['grid', 'Плиткой'],
+          ['list', 'Списком'],
+        ],
+      },
+    ],
+  },
+  feed: {
+    fields: [
+      {
+        t: 'select',
+        key: 'show',
+        label: 'Что показывать',
+        options: [
+          ['all', 'Общий чат и личные сообщения'],
+          ['feed', 'Только общий чат'],
+          ['personal', 'Только личные сообщения'],
+        ],
+      },
+      { t: 'bool', key: 'allowSend', label: 'Участники могут писать' },
+      { t: 'bool', key: 'allowPersonal', label: 'Можно писать одному участнику лично' },
+      { t: 'bool', key: 'allowReplies', label: 'Можно отвечать на сообщения' },
+      { t: 'bool', key: 'sound', label: 'Звук нового личного сообщения и объявления' },
+      { t: 'bool', key: 'notifications', label: 'Предлагать уведомления браузера' },
     ],
   },
   singleChoice: {

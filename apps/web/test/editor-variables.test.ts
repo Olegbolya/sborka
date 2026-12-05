@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type Behavior, ProjectDocument, createBlock, createDocument } from '@blokum/schema';
 import { createEditorStore } from '../lib/editor/store';
 import { addBehavior, removeBehavior, setBehavior } from '../lib/editor/rules';
-import { addVariableOf, listToText, nameProblem, removeVariable, renameVariable, setVariableInitial, setVariableSave, setVariableType, textToList, variableUsage } from '../lib/editor/variables';
+import { addVariableOf, listToText, nameProblem, removeVariable, renameVariable, setVariableInitial, setVariableRoom, setVariableSave, setVariableType, textToList, variableUsage } from '../lib/editor/variables';
 import { BEHAVIORS } from '../lib/editor/scenario-specs';
 
 const setup = () => {
@@ -12,6 +12,29 @@ const setup = () => {
   const store = createEditorStore(doc);
   return { store, st: () => store.getState(), block };
 };
+
+describe('P13.2 · VR-05 · переменная совместной игры', () => {
+  it('VR-05 · общая, у каждого своя (видна всем или нет), скрытая от участников; «у участника» снимает настройку; документ проходит схему', () => {
+    const { st } = setup();
+    let id = '';
+    st().apply(addVariableOf('Бюджет', 'number', (m) => (id = m)), { label: 'Новая переменная' });
+    st().apply(setVariableRoom(id, 'shared'), { label: 'Комната' });
+    expect(st().doc.variables[0]!.room).toEqual({ scope: 'shared', public: false, hidden: false });
+    st().apply(setVariableRoom(id, 'shared', { hidden: true }), { label: 'Скрыть' });
+    st().apply(setVariableRoom(id, 'member'), { label: 'Своя' });
+    expect(st().doc.variables[0]!.room).toEqual({ scope: 'member', public: false, hidden: true });
+    st().apply(setVariableRoom(id, 'member', { public: true, hidden: false }), { label: 'Видна всем' });
+    expect(st().doc.variables[0]!.room).toEqual({ scope: 'member', public: true, hidden: false });
+    expect(() => ProjectDocument.parse(st().doc)).not.toThrow();
+    // «Видна всем» имеет смысл только у личной: у общей она всегда видна.
+    st().apply(setVariableRoom(id, 'shared'), { label: 'Общая' });
+    expect(st().doc.variables[0]!.room).toEqual({ scope: 'shared', public: false, hidden: false });
+    st().apply(setVariableRoom(id, 'none'), { label: 'В браузере' });
+    expect(st().doc.variables[0]!.room).toBeUndefined();
+    st().apply(setVariableRoom('netakoi', 'shared'), { label: 'Нет такой' });
+    expect(() => ProjectDocument.parse(st().doc)).not.toThrow();
+  });
+});
 
 describe('P3.8 · VR-01…VR-04 · переменные сборки', () => {
   it('VR-01 · добавить переменную каждого типа; имя проверяется и не повторяется', () => {

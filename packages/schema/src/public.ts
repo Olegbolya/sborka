@@ -1,5 +1,7 @@
 import { type Block } from './blocks.js';
 import { type ProjectDocument } from './document.js';
+import { type Action, type Variable } from './scenario.js';
+import { walkBlocks } from './walk.js';
 
 /**
  * What the participant's browser receives (docs/02-ARCHITECTURE.md §4 п. 3, L-03, PL-15): the same
@@ -23,11 +25,28 @@ const stripBlock = (b: Block): Block => {
   return { ...b, children, behaviors };
 };
 
+/** VR-06 · a caption «за что» marked «скрыто» stays on the server: the browser gets the change without it. */
+const stripAction = (a: Action): Action => {
+  if (a.kind === 'if') return { ...a, then: a.then.map(stripAction), else: a.else.map(stripAction) };
+  if (a.kind === 'repeat') return { ...a, do: a.do.map(stripAction) };
+  if (a.kind === 'setVariable' && a.noteHidden) {
+    const { note: _note, ...rest } = a;
+    return rest;
+  }
+  return a;
+};
+
+/** The empty value of a type: what the browser holds for a variable of a room whose value is hidden from the members (VR-05). */
+const EMPTY: Record<Variable['type'], Variable['initial']> = { number: 0, text: '', bool: false, list: [] };
+
 export function toPublicDocument(doc: ProjectDocument): PublicDocument {
   const copy = structuredClone(doc);
+  const rules = [...copy.rules, ...copy.screens.flatMap((s) => [...s.rules, ...[...walkBlocks(s.blocks)].flatMap((b) => b.rules)])];
+  for (const rule of rules) rule.do = rule.do.map(stripAction);
   return {
     ...copy,
     screens: copy.screens.map((s) => ({ ...s, blocks: s.blocks.map(stripBlock) })),
+    variables: copy.variables.map((v) => (v.room?.hidden ? { ...v, initial: structuredClone(EMPTY[v.type]) } : v)),
     results: [],
   };
 }
