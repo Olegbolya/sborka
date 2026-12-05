@@ -110,6 +110,46 @@ describe('P0.6 · тревога о ночной копии базы (ревью
     expect(await look()).toEqual([]);
   });
 
+  it('N-03 · P0.7 · вторая копия на запасном сервере: отправлена сегодня — тихо; давно или ни разу — тревога; не настроена — тихо (ADR-185)', async () => {
+    const db = [{ name: 'blokum-20261124-032001.dump.age', mtimeMs: NOW - 9 * 3_600_000 }];
+    const media = [{ name: 'media-20261124-035001', mtimeMs: NOW - 8 * 3_600_000 }];
+    const run = async (sentCopies: Array<{ name: string; mtimeMs: number }> | null): Promise<Alert[]> => {
+      const sent: Alert[] = [];
+      const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
+      const watch = startBackupWatch({ dir: '/srv/blokum/backups', alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => NOW, list: () => Promise.resolve(db), listMedia: () => Promise.resolve(media), listOffsite: () => Promise.resolve(sentCopies) });
+      await watch.check();
+      watch.stop();
+      return sent;
+    };
+    expect(await run(null)).toHaveLength(0);
+    expect(await run([{ name: 'blokum-20261124-032001.dump.age', mtimeMs: NOW - 9 * 3_600_000 }])).toHaveLength(0);
+    const stale = await run([{ name: 'blokum-20261122-032001.dump.age', mtimeMs: NOW - 57 * 3_600_000 }]);
+    expect(stale.map((a) => a.title)).toEqual(['Копия базы не ушла на запасной сервер']);
+    expect(stale[0]?.details).toContain('57 ч назад (blokum-20261122-032001.dump.age)');
+    const never = await run([]);
+    expect(never[0]?.details).toContain('ни одной копии нет');
+  });
+
+  it('N-03 · P0.7 · отметка отправки читается с диска: нет папки offsite — не настроено, папка без отметки — тревога (ADR-185)', async () => {
+    const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(`${tmpdir()}/blokum-offsite-`);
+    const fresh = Date.now();
+    const look = async (): Promise<string[]> => {
+      const sent: Alert[] = [];
+      const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
+      const watch = startBackupWatch({ dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh, list: () => Promise.resolve([{ name: 'blokum-x.dump.age', mtimeMs: fresh }]), listMedia: () => Promise.resolve([{ name: 'media-x', mtimeMs: fresh }]) });
+      await watch.check();
+      watch.stop();
+      return sent.map((a) => `${a.title}: ${a.details}`);
+    };
+    expect(await look()).toEqual([]);
+    await mkdir(`${dir}/offsite`);
+    expect(await look()).toEqual(['Копия базы не ушла на запасной сервер: Последняя отправленная копия — ни одной копии нет. Журнал: ~/logs/backup.log на сервере. Проверить приём: Actions → «Запасной сервер для копий» → режим check.']);
+    await writeFile(`${dir}/offsite/last-ok`, 'blokum-20261205-032001.dump.age\n');
+    expect(await look()).toEqual([]);
+  });
+
   it('P0.6 · папка копий не задана — проверка выключена', async () => {
     const sent: Alert[] = [];
     const watch = startBackupWatch({ dir: null, alerts: new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] }), logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, list: () => Promise.resolve([]) });

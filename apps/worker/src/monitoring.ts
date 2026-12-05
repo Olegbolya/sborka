@@ -37,6 +37,8 @@ const newestOf = (files: Copy[]): Copy | null => files.reduce<Copy | null>((a, f
  * job of `infra/backup.sh` itself only writes to its log. The newest `blokum-*.dump.age` in `BACKUP_DIR` is looked at once an hour.
  * P0.7 (N-03, review P11.7-3 В-5) · the same for the nightly copy of the media (`infra/backup-media.sh`): the newest finished
  * snapshot `BACKUP_DIR/media/media-*` (the one with its MANIFEST.sha256).
+ * ADR-185 · the second copy on the owner's spare server: `infra/backup-offsite.sh` marks every sent copy in
+ * `BACKUP_DIR/offsite/last-ok`. No `offsite` folder — the spare server is not set up, nothing to watch.
  */
 export function startBackupWatch(opts: {
   dir: string | null;
@@ -46,6 +48,8 @@ export function startBackupWatch(opts: {
   now?: () => number;
   list?: (dir: string) => Promise<Copy[]>;
   listMedia?: (dir: string) => Promise<Copy[]>;
+  /** `null` — the spare server is not set up; `[]` — set up, but not a single copy was sent. */
+  listOffsite?: (dir: string) => Promise<Copy[] | null>;
 }): { check(): Promise<void>; stop(): void } {
   const now = opts.now ?? Date.now;
   const list =
@@ -78,6 +82,25 @@ export function startBackupWatch(opts: {
       );
       return done.filter((c): c is Copy => c !== null);
     });
+  const listOffsite =
+    opts.listOffsite ??
+    (async (dir: string) => {
+      const { readFile, stat } = await import('node:fs/promises');
+      try {
+        await stat(`${dir}/offsite`);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw e;
+      }
+      try {
+        const file = `${dir}/offsite/last-ok`;
+        const [st, name] = await Promise.all([stat(file), readFile(file, 'utf8')]);
+        return [{ name: name.trim(), mtimeMs: st.mtimeMs }];
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw e;
+      }
+    });
   const late = (files: Copy[]): string | null => {
     const newest = newestOf(files);
     const age = newest ? now() - newest.mtimeMs : Infinity;
@@ -95,6 +118,15 @@ export function startBackupWatch(opts: {
           'backup-media-missing',
           'Ночная копия медиа не сделана',
           `Последняя копия — ${media}. Журнал: ~/logs/backup.log на сервере. Если копий нет совсем — один раз запустить на сервере sudo bash /home/deploy/blokum/setup/infra/server-setup.sh (ставит rsync и задание копии медиа).`,
+          'critical',
+        );
+      const sent = await listOffsite(opts.dir);
+      const offsite = sent && late(sent);
+      if (offsite)
+        await opts.alerts.raise(
+          'backup-offsite-missing',
+          'Копия базы не ушла на запасной сервер',
+          `Последняя отправленная копия — ${offsite}. Журнал: ~/logs/backup.log на сервере. Проверить приём: Actions → «Запасной сервер для копий» → режим check.`,
           'critical',
         );
     } catch (e) {

@@ -442,6 +442,7 @@
 | AD-02 | P9.3 | `apps/api/src/admin/admin-users.service.ts`, `apps/web/app/admin/users/[id]/page.tsx` | `apps/api/test/moderation.test.ts` |
 | N-04 | P9.4 | `apps/web/proxy.ts`, `apps/web/lib/security-headers.ts`, `apps/api/src/media/media.service.ts`, `apps/api/src/auth/session.service.ts`, `pnpm-workspace.yaml` | `apps/api/test/security.test.ts`, `e2e/security-headers.spec.ts`, `apps/web/test/security-headers.test.ts` |
 | N-03 | P9.5 | `infra/backup.sh`, `infra/restore-check.sh`, `infra/server-setup.sh` | `.github/workflows/backup-check.yml` |
+| N-03 | P0.7 | `infra/backup-offsite.sh`, `infra/offsite-receive.sh`, `.github/workflows/offsite-setup.yml`, `apps/worker/src/monitoring.ts` | `infra/test/offsite.sh`, `apps/worker/test/monitoring.test.ts` |
 
 | PL-20 | P5.5 | `playwright.config.ts`, `.github/workflows/browsers.yml` | `e2e/browsers.spec.ts` |
 | N-05 | P8.10 | `scripts/check-ui-language.mjs`, `scripts/verify.mjs` | `apps/web/test/ui-language.test.ts` |
