@@ -29,6 +29,8 @@ test.describe('E-21 · Перо и редактирование узлов', () 
     // Click the pen tool
     await page.getByTestId('tool-pen').click();
     await expect(page.getByTestId('tool-pen')).toHaveAttribute('aria-pressed', 'true');
+    // Подсказка пустого экрана с кнопкой «+ Текст» лежит поверх холста: при рисовании её нет, иначе узел пера мог бы попасть на кнопку и добавить лишний блок.
+    await expect(page.getByTestId('empty-screen-hint')).toHaveCount(0);
 
     await collapsePanels(page);
     const stage = page.getByTestId('stage');
