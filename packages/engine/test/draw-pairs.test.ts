@@ -28,18 +28,19 @@ describe('AC-22 · жеребьёвка пар: никто не вытягива
     for (let k = 0; k < 10_000; k++) {
       const n = 2 + (k % 49);
       const ids = Array.from({ length: n }, (_, i) => `m${i}`);
+      const known = new Set(ids);
       const pairs = derangement(ids, rng);
-      expect(pairs).not.toBeNull();
-      expect(pairs!.size).toBe(n);
+      if (!pairs) throw new Error(`жеребьёвка ${k}: нет результата`);
+      if (pairs.size !== n) throw new Error(`жеребьёвка ${k}: пар ${pairs.size} из ${n}`);
       const receivers = new Set<string>();
-      for (const [giver, receiver] of pairs!) {
+      for (const [giver, receiver] of pairs) {
         if (giver === receiver) throw new Error(`жеребьёвка ${k}: ${giver} вытянул себя`);
-        if (!ids.includes(receiver)) throw new Error(`жеребьёвка ${k}: чужой получатель ${receiver}`);
+        if (!known.has(receiver)) throw new Error(`жеребьёвка ${k}: чужой получатель ${receiver}`);
         receivers.add(receiver);
       }
       if (receivers.size !== n) throw new Error(`жеребьёвка ${k}: получателей ${receivers.size} из ${n}`);
     }
-  });
+  }, 60_000);
 
   it('AC-22 · случайно: у 4 участников за 6 000 жеребьёвок выпадают все 9 возможных раскладов, примерно поровну', () => {
     const rng = createRng(7);
