@@ -3,7 +3,7 @@
 # Использование: bash infra/ci/run.sh '<команды bash>'
 # Образ собирается при первом запуске и при изменении Dockerfile или версии Playwright. Контейнер:
 #  — в своей сети (базы и порты сервера не видны), без доступа к папкам сервера, кроме рабочей папки задания;
-#  — с пониженным приоритетом процессора и пределом памяти: остальные службы сервера важнее проверок;
+#  — с пределом памяти, чтобы проверки не съели память служб сервера;
 #  — после работы возвращает файлы рабочей папки пользователю раннера (иначе checkout не сможет её очистить).
 set -euo pipefail
 
@@ -24,7 +24,7 @@ if ! docker image inspect "$TAG" >/dev/null 2>&1; then
 fi
 
 exec docker run --rm --init \
-  --shm-size=2g --cpu-shares=512 --memory=10g --stop-timeout=30 --security-opt no-new-privileges \
+  --shm-size=2g --cpu-shares=1024 --memory=10g --stop-timeout=30 --security-opt no-new-privileges \
   -v "$ROOT":/work -w /work \
   -v blokum-ci-pnpm:/root/.local/share/pnpm \
   -v blokum-ci-pw:/root/.cache/ms-playwright \

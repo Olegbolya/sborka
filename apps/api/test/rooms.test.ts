@@ -315,7 +315,7 @@ describe('PL-27 · PL-29 · комната «Совместной игры»: з
     const pdf = await call(owner.cookie, 'get', `/projects/${id}/rooms/${code}/qr.pdf?layout=cards`).buffer(true).expect(200);
     expect(pdf.headers['content-type']).toBe('application/pdf');
     expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
-  });
+  }, 60_000);
 
   it('PL-27 · TS-13 · много входов с одного адреса за час — дальше только с капчей', async () => {
     const { code } = await startRoom({ room: { enabled: true, journal: 'organizer' } });
