@@ -2,6 +2,7 @@ import { type Action, type Condition, type RoomEventKind, type Rule, type Trigge
 import { type VariableValue, evaluateCondition } from './flow/conditions.js';
 import { formatValue } from './flow/substitute.js';
 import { runDraw } from './draw-pairs.js';
+import { excludeMember } from './room-votes.js';
 import { type Rng } from './random.js';
 import { type RoomChange, type RoomState, roomValue } from './room.js';
 import { type RulesDoc, allRules } from './room-refs.js';
@@ -41,13 +42,17 @@ export interface RoomEvent {
   players?: number;
   variableId?: string;
   ruleId?: string;
+  /** TR-18 · how the vote that closed ended; `voteBlockId` — the block it was opened from. */
+  outcome?: 'winner' | 'tie' | 'none';
+  voteBlockId?: string;
 }
 
 /** The members who play and are in the game: what «собралось N участников» counts. */
 export const playersInGame = (members: readonly RoomMemberInfo[]): number => members.filter((m) => !m.isService && m.status === 'IN_GAME').length;
 
 /** Does the trigger of the rule wait for this event. «Собралось N» is a join that brought the players to N or more. */
-export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined }, event: RoomEvent): boolean {
+export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined; outcome?: string | undefined; voteBlockId?: string | undefined }, event: RoomEvent): boolean {
+  if (trigger.event === 'voteClosed') return event.kind === 'voteClosed' && (trigger.outcome === undefined || trigger.outcome === event.outcome) && (trigger.voteBlockId === undefined || trigger.voteBlockId === event.voteBlockId);
   if (trigger.event === 'gathered') return event.kind === 'joined' && (event.players ?? 0) >= (trigger.count ?? 2);
   if (trigger.event === 'variableChange') return event.kind === 'variableChange' && (trigger.variableId === undefined || trigger.variableId === event.variableId);
   return trigger.event === event.kind;
@@ -178,6 +183,8 @@ export interface RoomRunResult {
   state: RoomState;
   changes: Array<RoomChange & { ruleId: string }>;
   messages: RoomMessage[];
+  /** AC-24 · members excluded or returned by this run: the server writes their status. */
+  statuses: Array<{ memberId: string; status: 'EXCLUDED' | 'IN_GAME' }>;
   /** «Изменилась переменная» of the room for each change: the rules of the room wait for these too. */
   events: RoomEvent[];
   /** What could not be done (a value that did not fit, a message nobody gets): the organizer sees it in the journal. */
@@ -221,7 +228,9 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
  */
 export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const { doc, rule, event, members, rng } = input;
-  const out: RoomRunResult = { state: input.state, changes: [], messages: [], events: [], problems: [] };
+  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], events: [], problems: [] };
+  // The members as the run goes on: an exclusion of an earlier action is seen by the later ones.
+  const people = members.map((m) => ({ ...m }));
   const about = subjectOf(event);
   const check = (c: Condition) => evaluateCondition(c, { doc: { screens: [] }, answers: {}, variables: conditionValues(doc.variables, out.state, about), rng, random: rng });
   if (rule.if && !check(rule.if)) return out;
@@ -247,6 +256,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       } else if (a.kind === 'setVariable') setVariable(a);
       else if (a.kind === 'sendMessage') sendMessage(a);
       else if (a.kind === 'drawPairs') drawPairs(a);
+      else if (a.kind === 'excludeMember') exclude(a);
       else out.problems.push('Это действие правило комнаты не выполняет');
     }
     return true;
@@ -260,6 +270,10 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
     const target = def.room.scope === 'member' ? about : null;
     if (def.room.scope === 'member' && !target) {
       out.problems.push(`Переменная «${def.name}» у каждого своя, а у события нет участника`);
+      return;
+    }
+    if (target && people.find((m) => m.id === target)?.status === 'EXCLUDED') {
+      out.problems.push(`Переменная «${def.name}»: участник исключён, его значения заморожены`);
       return;
     }
     const before = roomValue(def, out.state, target);
@@ -302,7 +316,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
   };
   // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
   const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {
-    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members, rng });
+    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members: people, rng });
     out.problems.push(...result.problems);
     out.state = result.state;
     for (const c of result.changes) {
@@ -310,6 +324,27 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
     }
     for (const m of result.messages) out.messages.push({ ruleId: rule.id, from: 'system', speakerId: null, to: m.to, text: m.text });
+  };
+  // AC-24 · exclude or return the member the event is about (or who did it); the numbers are frozen or reset as the action says.
+  const exclude = (a: Extract<Action, { kind: 'excludeMember' }>) => {
+    const target = a.who === 'actor' ? event.actor : about;
+    if (!target) {
+      out.problems.push(`${a.mode === 'return' ? 'Вернуть' : 'Исключить'} некого: у события нет участника`);
+      return;
+    }
+    const r = excludeMember({ variables: doc.variables, state: out.state, members: people, targetId: target, mode: a.mode, points: a.points });
+    if (!r.ok) {
+      out.problems.push(r.error);
+      return;
+    }
+    out.state = r.state;
+    for (const c of r.changes) {
+      out.changes.push({ ruleId: rule.id, ...c });
+      out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
+    }
+    const p = people.find((m) => m.id === target);
+    if (p) p.status = r.status;
+    out.statuses.push({ memberId: target, status: r.status });
   };
   walk(rule.do, 0);
   return out;

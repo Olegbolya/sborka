@@ -152,6 +152,7 @@ describe('схема покрывает каждое требование P1.1',
     ['B-23', 'value'],
     ['B-26', 'participants'],
     ['B-27', 'feed'],
+    ['B-28', 'vote'],
   ] as const;
   it('B-01…B-23, B-26: каждому типу блока соответствует своё требование', () => {
     expect(Object.fromEntries(BLOCKS.map(([id, type]) => [type, id]))).toEqual(BLOCK_TYPE_IDS);
@@ -287,6 +288,7 @@ describe('схема покрывает каждое требование P1.1',
     ['AC-20', 'shuffle'],
     ['AC-22', 'drawPairs'],
     ['AC-23', 'sendMessage'],
+    ['AC-24', 'excludeMember'],
     ['CN-06', 'if'],
   ] as const;
   it('AC: у каждого действия схемы есть требование', () => {

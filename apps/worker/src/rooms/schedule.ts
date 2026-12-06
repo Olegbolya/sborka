@@ -1,6 +1,6 @@
 import { Queue, Worker, type RedisOptions } from 'bullmq';
 import { eq } from 'drizzle-orm';
-import { type Db, ROOM_SCHEDULE_JOB, ROOM_SCHEDULE_QUEUE, type RoomJobData, type RoomJobSink, roomJobId, runRoomEvent, schema, sweepRoomPresence } from '@blokum/db';
+import { type Db, ROOM_SCHEDULE_JOB, ROOM_SCHEDULE_QUEUE, type RoomJobData, type RoomJobSink, roomJobId, runRoomEvent, schema, sweepRoomPresence, sweepRoomVotes } from '@blokum/db';
 import { nextJob } from '@blokum/engine';
 import type { Logger } from '@blokum/observability';
 import type { ProjectDocument } from '@blokum/schema';
@@ -70,8 +70,10 @@ export function startRoomScheduler(opts: RoomSchedulerOptions): RoomScheduler {
   const timer = setInterval(() => {
     if (sweeping) return;
     sweeping = true;
+    // B-28 · the votes whose time has come are closed here too (TR-18), after who is online.
     sweepRoomPresence(opts.db, sink)
-      .catch((err: unknown) => opts.logger.error({ err }, 'Не удалось проверить, кто в сети в комнатах'))
+      .then(() => sweepRoomVotes(opts.db, sink))
+      .catch((err: unknown) => opts.logger.error({ err }, 'Не удалось проверить, кто в сети и какие голосования закрыть'))
       .finally(() => (sweeping = false));
   }, opts.presenceEveryMs ?? PRESENCE_EVERY_MS);
   timer.unref();

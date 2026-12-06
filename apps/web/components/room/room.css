@@ -295,3 +295,39 @@ img.rm-avatar {
   font-size: 15px;
   line-height: 1.45;
 }
+
+.rm-vote {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.rm-vote h2 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+.rm-vote-state {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.rm-vote ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rm-vote li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.rm-vote li[data-winner='true'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  font-weight: 700;
+}

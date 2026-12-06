@@ -8,6 +8,7 @@ import { fail } from '../admin/errors.js';
 import { PlayService } from '../play/play.service.js';
 import { DB } from '../tokens.js';
 import { RoomRulesService } from './room-rules.service.js';
+import { type RoomVoteView, RoomVotesService } from './room-votes.service.js';
 import { type MemberRow, type RoomRow, RoomsService } from './rooms.service.js';
 
 /** PL-28 · the answer of `state` is cut to this size: the oldest events go first, the values always stay. */
@@ -60,7 +61,7 @@ export interface RoomMessageDeletedView {
 export interface RoomNoticeView {
   seq: number;
   at: string;
-  kind: 'ALARM' | 'RULE_PROBLEM';
+  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS';
   text: string;
 }
 
@@ -78,6 +79,8 @@ export interface RoomStateAnswer {
   events: RoomEventView[];
   /** Older events did not fit in the answer: the journal of the organizer has them all. */
   truncated: boolean;
+  /** B-28 · the votes of the game as this member sees them (always whole: a few lines). */
+  votes: RoomVoteView[];
 }
 
 export interface RoomJournal {
@@ -129,6 +132,7 @@ export class RoomStateService {
     private readonly rooms: RoomsService,
     private readonly play: PlayService,
     private readonly rules: RoomRulesService,
+    private readonly votes: RoomVotesService,
   ) {}
 
   /**
@@ -180,14 +184,19 @@ export class RoomStateService {
     // TR-17 · a member back after a silence may be «вышел» again later: the mark of the silence is cleared.
     if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now, awayNotedAt: null }).where(eq(schema.roomMembers.id, me.id));
     const key = `${room.id}:${me.id}:${since}`;
+    // B-28 · the votes are not kept with the rest: a ballot, a closing and the results show at once, not a second later.
+    const votes = await this.votes.viewsFor(room, { kind: 'member', id: me.id, status: me.status }, now);
     const hit = this.cache.get(key);
-    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return hit.answer;
+    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes };
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
-    // An excluded member keeps only the knowledge of it: no values, no journal.
-    if (me.status === 'EXCLUDED') return this.remember(key, now, { seq: room.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events: [], truncated: false });
     const answer = await this.build(room, viewer, since);
-    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated });
+    // AC-24 · an excluded member stays a viewer: the feed (messages, no values of the game) and the results of the votes, nothing more.
+    if (me.status === 'EXCLUDED') {
+      const events = answer.events.filter((e) => e.kind === 'MESSAGE' || e.kind === 'MESSAGE_DELETED');
+      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes });
+    }
+    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes });
   }
 
   /** VR-06 · the organizer's journal: every change, hidden values and captions included, with the names of the members. */
@@ -311,7 +320,7 @@ export class RoomStateService {
       return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null };
     }
     if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
-    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.text ?? '' } : null;
+    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
     if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
     if (!change) return null;

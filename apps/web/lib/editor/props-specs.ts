@@ -32,6 +32,7 @@ export const CATALOG: CatalogEntry[] = [
   { type: 'value', title: 'Значение', hint: 'Показывает переменную', group: 'control' },
   { type: 'participants', title: 'Участники', hint: 'Карточки игроков совместной игры', group: 'control' },
   { type: 'feed', title: 'Лента', hint: 'Общий чат и личные сообщения совместной игры', group: 'control' },
+  { type: 'vote', title: 'Голосование', hint: 'Участники голосуют за участника: один голос, срок, итоги с процентами', group: 'control' },
   { type: 'singleChoice', title: 'Выбор одного варианта', hint: '2–30 вариантов', group: 'questions' },
   { type: 'multiChoice', title: 'Выбор нескольких', hint: 'С минимумом и максимумом', group: 'questions' },
   { type: 'textInput', title: 'Текстовый ответ', hint: 'Короткий или длинный', group: 'questions' },
@@ -228,6 +229,34 @@ export const PROP_SPECS: Record<BlockType, PropsSpec> = {
       { t: 'bool', key: 'allowReplies', label: 'Можно отвечать на сообщения' },
       { t: 'bool', key: 'sound', label: 'Звук нового личного сообщения и объявления' },
       { t: 'bool', key: 'notifications', label: 'Предлагать уведомления браузера' },
+    ],
+  },
+  vote: {
+    fields: [
+      { t: 'text', key: 'title', label: 'Вопрос голосования', max: 200 },
+      {
+        t: 'select',
+        key: 'candidates',
+        label: 'За кого голосуют',
+        options: [
+          ['inGame', 'за участников, которые в игре'],
+          ['all', 'за всех, кто играет (и исключённых)'],
+          ['excluded', 'только за исключённых'],
+        ],
+      },
+      { t: 'text', key: 'role', label: 'Только участники с ролью (пусто — любые)', max: 60 },
+      { t: 'bool', key: 'anonymous', label: 'Анонимно (кто за кого — видит только организатор)' },
+      {
+        t: 'select',
+        key: 'results',
+        label: 'Когда показать итоги',
+        options: [
+          ['afterClose', 'после закрытия голосования'],
+          ['now', 'сразу, пока голосование идёт'],
+        ],
+      },
+      { t: 'num', key: 'durationMinutes', label: 'Закрыть через (минут, 0 — пока организатор не закроет)', min: 0, max: 10080, step: 1 },
+      { t: 'bool', key: 'allowSelf', label: 'Можно голосовать за себя' },
     ],
   },
   singleChoice: {

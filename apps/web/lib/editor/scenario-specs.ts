@@ -98,11 +98,15 @@ const ROOM_EVENT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['profileView', 'открыли карточку участника'],
   ['message', 'сообщение в ленте'],
   ['variableChange', 'изменилась переменная комнаты'],
+  ['voteCast', 'голос подан'],
+  ['voteClosed', 'голосование закрылось'],
 ];
 const firstRoomVariable = (ctx: MakeContext) => ctx.doc.variables.find((v) => v.room)?.id;
 /** TR-17 · a room event needs its count («собралось N») or keeps its variable; the other fields go. */
 const roomEventFields = (v: Record<string, unknown>, ctx: MakeContext): Record<string, unknown> => {
-  const { count, variableId, ...rest } = v as { event?: string; count?: number; variableId?: string };
+  const { count, variableId, outcome, voteBlockId, ...rest } = v as { event?: string; count?: number; variableId?: string; outcome?: string; voteBlockId?: string };
+  // TR-18 · only «голосование закрылось» keeps how it ended and which vote it is; empty — any.
+  if (rest.event === 'voteClosed') return { ...rest, ...(outcome !== undefined ? { outcome } : {}), ...(voteBlockId !== undefined ? { voteBlockId } : {}) };
   if (rest.event === 'gathered') return { ...rest, count: count ?? 3 };
   if (rest.event === 'variableChange' && v.kind === 'room') {
     const id = variableId ?? firstRoomVariable(ctx);
@@ -234,6 +238,8 @@ export const TRIGGERS: readonly PartSpec[] = [
       { t: 'select', key: 'event', label: 'Что произошло', options: ROOM_EVENT_OPTIONS },
       { t: 'num', key: 'count', label: 'Сколько участников собралось', min: 2, max: 500 },
       { t: 'variable', key: 'variableId', label: 'Какая переменная комнаты' },
+      { t: 'select', key: 'outcome', label: 'Чем закончилось голосование', optional: true, options: [['winner', 'есть победитель'], ['tie', 'ничья'], ['none', 'никто не проголосовал']] },
+      { t: 'block', key: 'voteBlockId', label: 'Какое голосование (пусто — любое)', types: ['vote'], optional: true },
     ],
     make: () => ({ kind: 'room', event: 'joined' }),
     normalize: roomEventFields,
@@ -448,6 +454,18 @@ export const ACTIONS: readonly PartSpec[] = [
       const own = c.doc.variables.find((v) => v.room?.scope === 'member' && v.type === 'text');
       return { kind: 'drawPairs', variableId: own?.id ?? firstVariable(c), notify: true, text: 'Тебе выпал {{пара}}' };
     },
+  },
+  {
+    kind: 'excludeMember',
+    title: 'Исключить участника или вернуть',
+    hint: 'Совместная игра: исключённый остаётся зрителем — видит ленту и итоги, не играет и не голосует. Его баллы замораживаются или обнуляются. Для события «Голосование закрылось» — это победитель',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'mode', label: 'Что сделать', options: [['exclude', 'исключить из игры'], ['return', 'вернуть в игру']] },
+      { t: 'select', key: 'who', label: 'Кого', options: [['subject', 'того, о ком событие (победителя голосования)'], ['actor', 'того, кто это сделал']] },
+      { t: 'select', key: 'points', label: 'Что с баллами при исключении', options: [['freeze', 'заморозить — остаются как были'], ['reset', 'обнулить — вернуть начальные']] },
+    ],
+    make: () => ({ kind: 'excludeMember', mode: 'exclude', who: 'subject', points: 'freeze' }),
   },
   {
     kind: 'if',

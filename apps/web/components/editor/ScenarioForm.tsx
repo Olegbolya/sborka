@@ -610,6 +610,7 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
     if (spec.kind === 'room') {
       if (f.key === 'count') return value.event === 'gathered';
       if (f.key === 'variableId') return value.event === 'variableChange';
+      if (f.key === 'outcome' || f.key === 'voteBlockId') return value.event === 'voteClosed';
     }
     if (spec.kind === 'roomTime') {
       if (f.key === 'at') return value.mode === 'at';

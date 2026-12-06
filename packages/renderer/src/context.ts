@@ -51,6 +51,40 @@ export interface RoomFeedState {
   enableNotifications?: () => void;
 }
 
+/** B-28 · one candidate of a vote; the votes and the percent are null while the results are not shown. */
+export interface RoomVoteCandidate {
+  id: string;
+  name: string;
+  votes: number | null;
+  percent: number | null;
+}
+
+/** B-28 · a vote of the room as this member sees it: in an anonymous vote nobody's ballot is in it but their own. */
+export interface RoomVoteCard {
+  id: string;
+  blockId: string;
+  title: string;
+  status: 'OPEN' | 'CLOSED';
+  anonymous: boolean;
+  resultsShown: boolean;
+  closesAt: string | null;
+  candidates: readonly RoomVoteCandidate[];
+  voted: number;
+  myVote: string | null;
+  canVote: boolean;
+  outcome: 'winner' | 'tie' | 'none' | null;
+  winners: readonly string[];
+  ballots: ReadonlyArray<{ voter: string; candidate: string }>;
+}
+
+/** B-28 · the votes of the room and the one ballot of the member; `cast` answers the refusal in Russian, or null. */
+export interface RoomVotesState {
+  votes: readonly RoomVoteCard[];
+  cast?: (voteId: string, candidateId: string) => Promise<string | null>;
+  /** AC-24 · the member was excluded: sees the results, does not vote. */
+  excluded: boolean;
+}
+
 /** §17 · the room the passage is played in: its members and what the cards may do (B-26, PL-30). */
 export interface RoomRenderState {
   members: readonly RoomMemberCard[];
@@ -63,6 +97,8 @@ export interface RoomRenderState {
   changeAvatar?: (file: File | null) => Promise<string | null>;
   /** B-27 · the feed of the room. */
   feed?: RoomFeedState;
+  /** B-28 · the votes of the room. */
+  votes?: RoomVotesState;
 }
 
 export interface RenderContextValue {

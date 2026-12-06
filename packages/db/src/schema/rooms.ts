@@ -92,7 +92,7 @@ export const roomMembers = pgTable(
  * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
  * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
  * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
- * rule could not do, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
+ * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(
@@ -141,4 +141,53 @@ export const roomRuleRuns = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('room_rule_runs_key_uq').on(t.roomId, t.ruleId, t.key), index('room_rule_runs_room_idx').on(t.roomId, t.createdAt)],
+);
+
+/**
+ * B-28 · a vote of a room: opened by the organizer from a block «Голосование» of the document (`blockId`), with the settings of the block
+ * as they were then. `candidates` — the members the vote is about, fixed when it opened. `status`: 'OPEN' / 'CLOSED'; a closed vote keeps
+ * its `outcome` ('winner' / 'tie' / 'none') and the `winners` (ids of the members). `closedBy`: 'organizer', 'deadline'.
+ */
+export const roomVotes = pgTable(
+  'room_votes',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    blockId: text('block_id').notNull(),
+    title: text('title').notNull(),
+    anonymous: boolean('anonymous').notNull().default(true),
+    /** 'now' — the results are shown while the vote is open; 'afterClose' — only when it is closed. */
+    results: text('results').notNull().default('afterClose'),
+    allowSelf: boolean('allow_self').notNull().default(false),
+    candidates: jsonb('candidates').notNull().$type<string[]>(),
+    status: text('status').notNull().default('OPEN'),
+    outcome: text('outcome'),
+    winners: jsonb('winners').$type<string[]>(),
+    closesAt: ts('closes_at'),
+    closedAt: ts('closed_at'),
+    closedBy: text('closed_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('room_votes_room_idx').on(t.roomId, t.createdAt)],
+);
+
+/**
+ * B-28 · one ballot: who voted for whom. The unique index is the rule «один голос»: two requests of one member at once leave one row.
+ * `viaOrganizer` — the organizer voted for a service member (PL-31), marked so in the journal of the votes (D-23).
+ */
+export const roomVoteBallots = pgTable(
+  'room_vote_ballots',
+  {
+    id: id(),
+    voteId: text('vote_id')
+      .notNull()
+      .references(() => roomVotes.id, { onDelete: 'cascade' }),
+    voterId: text('voter_id').notNull(),
+    candidateId: text('candidate_id').notNull(),
+    viaOrganizer: boolean('via_organizer').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_vote_ballots_one_uq').on(t.voteId, t.voterId)],
 );

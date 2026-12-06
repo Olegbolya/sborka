@@ -7,3 +7,4 @@ export * from './seed.js';
 export * as schema from './schema/index.js';
 export * from './alert-peers.js';
 export * from './room-rules.js';
+export * from './room-votes.js';

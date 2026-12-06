@@ -142,6 +142,22 @@ export const BLOCK_PROPS = {
     /** PL-32 · the block offers «Включить уведомления» of the browser (Notification API) — the member decides. */
     notifications: z.boolean().default(true),
   }), // B-27
+  vote: z.strictObject({
+    /** The question over the candidates, as the member reads it. */
+    title: z.string().trim().min(1).max(200).default('Голосование'),
+    /** Who the candidates are: the members in the game (default), the excluded ones, everybody who plays. */
+    candidates: z.enum(['inGame', 'excluded', 'all']).default('inGame'),
+    /** Only the members with this role are candidates (the role of the member as the organizer gave it); empty — any. */
+    role: z.string().trim().max(60).default(''),
+    /** Nobody sees who voted for whom except the organizer; off — «открыто»: after the results are shown, all see it. */
+    anonymous: z.boolean().default(true),
+    /** The results with percents are shown at once, or only after the vote is closed. */
+    results: z.enum(['now', 'afterClose']).default('afterClose'),
+    /** The vote closes by itself after so many minutes; 0 — until the organizer closes it. */
+    durationMinutes: z.number().int().min(0).max(10_080).default(0),
+    /** A member may vote for themselves. */
+    allowSelf: z.boolean().default(false),
+  }), // B-28
 } as const;
 
 export type BlockType = keyof typeof BLOCK_PROPS;
@@ -173,6 +189,7 @@ export const BLOCK_TYPE_IDS: Record<BlockType, string> = {
   value: 'B-23',
   participants: 'B-26',
   feed: 'B-27',
+  vote: 'B-28',
 };
 
 /** Blocks whose answer is stored in a participant session. */

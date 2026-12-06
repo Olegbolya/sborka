@@ -1,4 +1,5 @@
 import { type RoomActionRef } from '@blokum/engine';
+import { type RoomVoteCard } from '@blokum/renderer';
 import { api, errorText, isApiError } from '../api-browser';
 
 /** PL-28 · a member asks the room every 3 s while the tab is seen, every 15 s while it is hidden. */
@@ -13,6 +14,8 @@ export interface RoomStateAnswer {
   values: { shared: Record<string, unknown>; mine: Record<string, unknown>; members: Record<string, Record<string, unknown>> };
   events: RoomStateEvent[];
   truncated: boolean;
+  /** B-28 · the votes of the game as this member sees them. */
+  votes?: RoomVoteCard[];
 }
 
 /** A change of a room variable (VR-06), a message (AC-23, B-27) or the deletion of one in the answer of `state`. */

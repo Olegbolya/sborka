@@ -72,7 +72,7 @@ export function describeTrigger(t: Trigger, n: Names): string {
     case 'key':
       return `нажали клавишу ${q(t.key)}`;
     case 'room':
-      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n)}`;
+      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n, t.outcome, t.voteBlockId)}`;
     case 'roomTime':
       if (t.mode === 'at') return `в игре наступило ${t.at ? t.at.replace('T', ' в ') : 'время'}`;
       if (t.mode === 'afterStart') return `через ${span(t.amount, t.unit)} после начала игры`;
@@ -90,9 +90,13 @@ export const ROOM_EVENT_TITLES: Record<string, string> = {
   profileView: 'открыли карточку участника',
   message: 'сообщение в ленте',
   variableChange: 'изменилась переменная комнаты',
+  voteCast: 'голос подан',
+  voteClosed: 'голосование закрылось',
 };
+const OUTCOME_TITLES: Record<string, string> = { winner: 'есть победитель', tie: 'ничья', none: 'никто не проголосовал' };
 
-function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names): string {
+function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names, outcome?: string, voteBlockId?: string): string {
+  if (event === 'voteClosed') return `голосование${voteBlockId ? ` ${block(n, voteBlockId)}` : ''} закрылось${outcome ? ` — ${OUTCOME_TITLES[outcome] ?? outcome}` : ''}`;
   if (event === 'gathered') return `собралось ${count ?? 2} ${plural(count ?? 2, 'участник', 'участника', 'участников')}`;
   if (event === 'variableChange') return variableId ? `изменилась переменная комнаты ${variable(n, variableId)}` : 'изменилась любая переменная комнаты';
   return ROOM_EVENT_TITLES[event] ?? event;
@@ -188,6 +192,8 @@ export function describeAction(a: Action, n: Names): string {
     }
     case 'drawPairs':
       return `жеребьёвка пар в ${variable(n, a.variableId)}${a.filter ? ` среди тех, у кого ${describeCondition(a.filter, n)}` : ''}${a.notify ? ', каждому лично' : ''}`;
+    case 'excludeMember':
+      return `${a.mode === 'return' ? 'вернуть в игру' : `исключить из игры (баллы ${a.points === 'reset' ? 'обнулить' : 'заморозить'})`} ${a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
     case 'if':
       return `если ${describeCondition(a.if, n)}`;
     case 'repeat':

@@ -279,9 +279,9 @@ describe('P1.5 · S-00: матрица «свойство × тип блока»
     expect(SPECS.map((s) => s.id)).toEqual(Array.from({ length: 20 }, (_, i) => `S-${String(i + 1).padStart(2, '0')}`));
   });
 
-  it('S-00: проверены все типы блоков схемы — 24 типа B-01…B-23, B-26, B-27', () => {
+  it('S-00: проверены все типы блоков схемы — 25 типов B-01…B-23, B-26, B-27, B-28', () => {
     expect([...BLOCK_TYPES].sort()).toEqual(Object.keys(BLOCK_PROPS).sort());
-    expect(BLOCK_TYPES).toHaveLength(24);
+    expect(BLOCK_TYPES).toHaveLength(25);
   });
 
   it('S-00: каждая группа стиля и каждое поле блока относится к какому-то свойству', () => {

@@ -25,10 +25,13 @@ export const Target = z.discriminatedUnion('kind', [
 export type Target = z.infer<typeof Target>;
 
 /**
- * TR-17 · the events of a room («Совместная игра», §17) a rule can wait for. «Голос подан» and «сообщение в ленте» come with the vote
- * (P13.7) and the feed (P13.5), which make them.
+ * TR-17, TR-18 · the events of a room («Совместная игра», §17) a rule can wait for: `voteCast` — a vote was given (the event is about the
+ * member who voted, never about whom), `voteClosed` — a vote closed (about the winner, when there is one).
  */
-export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange'] as const;
+export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed'] as const;
+/** TR-18 · how a vote closed: one winner, a tie of the first places, or nobody voted. */
+export const VOTE_OUTCOMES = ['winner', 'tie', 'none'] as const;
+export type VoteOutcome = (typeof VOTE_OUTCOMES)[number];
 export type RoomEventKind = (typeof ROOM_EVENTS)[number];
 /** TR-19 · «в момент»: a date and a time on the clock of the time zone of the game, `ГГГГ-ММ-ДДTЧЧ:ММ` or with seconds. */
 export const ROOM_MOMENT = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -69,7 +72,7 @@ export const Trigger = z.discriminatedUnion('kind', [
    * TR-17 · an event of a room: it happens on the server and the rule runs there, for the whole room. `count` — «собралось N
    * участников»; `variableId` — the room variable that changed.
    */
-  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional() }),
+  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional(), outcome: z.enum(VOTE_OUTCOMES).optional(), voteBlockId: Id.optional() }),
   /**
    * TR-19 · by the time of a room, on the server, even if nobody has the page open: `at` — at a moment on the clock of the time zone of
    * the game; `afterStart` / `afterEvent` — `amount` minutes or hours after the start of the game or after an event of the room;
@@ -255,6 +258,17 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     filter: Condition.optional(),
     notify: z.boolean().default(true),
     text: z.string().trim().min(1).max(1000).default('Тебе выпал {{пара}}'),
+  }),
+  /**
+   * AC-24 · «Исключить участника» / «Вернуть»: `who` — the member the event is about (the winner of a vote, whose card was opened…) or the one
+   * who did it. An excluded member stays a viewer — sees the feed and the results, does not play or vote. `points`: the member's numbers
+   * («у каждого своя») stay frozen as they were, or are reset to the starting ones. A service member is never excluded (PL-31).
+   */
+  z.strictObject({
+    kind: z.literal('excludeMember'),
+    mode: z.enum(['exclude', 'return']).default('exclude'),
+    who: z.enum(['subject', 'actor']).default('subject'),
+    points: z.enum(['freeze', 'reset']).default('freeze'),
   }),
 ]);
 

@@ -292,6 +292,19 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
     expect(roomIssues(doc)).toEqual([]);
   });
 
+  it('TR-18 · AC-24: правило «голосование закрылось → исключить победителя» проходит; исключать некого после «все в сети»; вне правила комнаты — отклоняется', () => {
+    const { doc, screen } = roomDoc();
+    const out = { kind: 'excludeMember', mode: 'exclude', who: 'subject', points: 'freeze' } as const;
+    screen.rules = [createRule({ kind: 'room', event: 'voteClosed', outcome: 'winner' }, [out], { name: 'Итог' })];
+    expect(roomIssues(doc)).toEqual([]);
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [out], { name: 'Все' })];
+    expect(roomIssues(doc).join('\n')).toContain('некого исключить');
+    screen.rules = [createRule({ kind: 'room', event: 'joined', outcome: 'tie' } as never, [say], { name: 'Итог не там' })];
+    expect(roomIssues(doc).length).toBeGreaterThan(0);
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [out], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Исключает участника только правило комнаты');
+  });
+
   it('TR-17: совместная игра выключена, «собралось» без числа, изменение не своей переменной', () => {
     const { doc, screen, own } = roomDoc(false);
     screen.rules = [

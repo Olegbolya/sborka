@@ -383,10 +383,10 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   return issues;
 }
 
-const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'drawPairs', 'if', 'repeat']);
+const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'drawPairs', 'excludeMember', 'if', 'repeat']);
 const ROOM_CONDITIONS: ReadonlySet<Condition['kind']> = new Set(['variable', 'chance', 'group']);
 /** TR-17 · the events that are about a member: a rule of such an event may change «у каждого своя» and write to that member. */
-const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'message', 'variableChange']);
+const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed']);
 
 /**
  * TR-17, TR-19, AC-23 · a rule of a room runs on the server for the whole room (ADR-183): it may change the variables of the room, send
@@ -403,6 +403,7 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
     for (const [a, p] of walkActions(rule.do, [...path, 'do'])) {
       if (a.kind === 'sendMessage') err('ROOM_RULE', p, 'Сообщение в игре отправляет только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
       if (a.kind === 'drawPairs') err('ROOM_RULE', p, 'Жеребьёвку проводит только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+      if (a.kind === 'excludeMember') err('ROOM_RULE', p, 'Исключает участника только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
     }
     return;
   }
@@ -411,6 +412,7 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
   let aboutMember = false;
   if (t.kind === 'room') {
     aboutMember = MEMBER_EVENTS.has(t.event);
+    if (t.event !== 'voteClosed' && (t.outcome !== undefined || t.voteBlockId !== undefined)) err('ROOM_RULE', w, `Правило ${name}: итог и блок голосования указывают только для события «Голосование закрылось»`);
     if (t.event === 'gathered' && t.count === undefined) err('ROOM_RULE', w, `Правило ${name}: укажите, сколько участников должно собраться`);
     if (t.event === 'variableChange' && t.variableId !== undefined && !variables.get(t.variableId)?.room) err('ROOM_RULE', w, `Правило ${name} ждёт изменения переменной, которая не принадлежит комнате`);
   } else {
@@ -454,6 +456,10 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
         if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `Правило ${name}: кто участвует в жеребьёвке, решают только переменные комнаты и случайность`);
         else if (cond.kind === 'variable' && variables.get(cond.variableId) && !variables.get(cond.variableId)?.room) err('ROOM_RULE', p, `Правило ${name}: фильтр жеребьёвки смотрит на переменную одного участника — на сервере есть только переменные комнаты`);
       }
+    }
+    if (a.kind === 'excludeMember') {
+      const who = a.who === 'actor' ? t.kind === 'room' && t.event !== 'allOnline' : aboutMember;
+      if (!who) err('ROOM_RULE', p, `Правило ${name}: некого ${a.mode === 'return' ? 'вернуть' : 'исключить'} — событие ни о каком участнике. Выберите событие «Голосование закрылось» или «Участник вышел»`);
     }
     if (a.kind === 'sendMessage') {
       if (a.to !== 'feed' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту`);

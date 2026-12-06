@@ -9,6 +9,7 @@ import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomDrawService } from './room-draw.service.js';
+import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
@@ -46,6 +47,7 @@ export class RoomsController {
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
     private readonly roomFeed: RoomFeedService,
+    private readonly roomVotes: RoomVotesService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -112,6 +114,13 @@ export class RoomsController {
     return this.roomFeed.report(code, cookieOf(req, roomCookieName(code)), seq, body ?? {}, ip);
   }
 
+  /** B-28 · a member gives the one ballot of a vote; the answer is the vote as they see it. */
+  @Post(':code/votes/:voteId/ballot')
+  @HttpCode(200)
+  castVote(@Param('code') code: string, @Param('voteId') voteId: string, @Body() body: { candidateId?: unknown }, @Req() req: Request) {
+    return this.roomVotes.cast(code, cookieOf(req, roomCookieName(code)), voteId, body ?? {});
+  }
+
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
   @Get(':code/play')
   play(@Param('code') code: string, @Req() req: Request) {
@@ -159,7 +168,42 @@ export class ProjectRoomsController {
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
     private readonly roomDraw: RoomDrawService,
+    private readonly roomVotes: RoomVotesService,
   ) {}
+
+  /** B-28, D-23 · the blocks of votes, the votes of the game and the journal of the ballots (who voted for whom — for the organizer only). */
+  @Get(':code/votes')
+  votes(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.panel(user.id, projectId, code);
+  }
+
+  /** B-28 · «Начать голосование» from a block of the game. */
+  @Post(':code/votes')
+  @HttpCode(200)
+  openVote(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { blockId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.open(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-23 · «Закрыть голосование» by hand. */
+  @Post(':code/votes/:voteId/close')
+  @HttpCode(200)
+  closeVote(@Param('projectId') projectId: string, @Param('code') code: string, @Param('voteId') voteId: string, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.close(user.id, projectId, code, voteId);
+  }
+
+  /** PL-31, D-23 · the ballot of a service member, given by the organizer and marked so in the journal. */
+  @Post(':code/votes/:voteId/service-ballot')
+  @HttpCode(200)
+  serviceBallot(@Param('projectId') projectId: string, @Param('code') code: string, @Param('voteId') voteId: string, @Body() body: { voterId?: unknown; candidateId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.castForService(user.id, projectId, code, voteId, body ?? {});
+  }
+
+  /** AC-24, D-23 · exclude a member or return them, by hand. */
+  @Post(':code/member-status')
+  @HttpCode(200)
+  memberStatus(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; mode?: unknown; points?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.setStatus(user.id, projectId, code, body ?? {});
+  }
 
   /** AC-22 · the draws of the game: who drew whom now. */
   @Get(':code/draws')

@@ -49,7 +49,7 @@ const BY_ID = new Set([
   // VR-06 · журнал и ручное изменение переменной комнаты — только владелец (apps/api/test/room-state.test.ts).
   'GET /projects/:projectId/rooms/:code/journal', 'POST /projects/:projectId/rooms/:code/vars', 'GET /projects/:projectId/rooms/:code/members/:memberId/avatar',
   // AC-22 · жеребьёвка пар: пары, обмен и повтор — только владелец (чужой — 404, apps/api/test/room-draw.test.ts).
-  'GET /projects/:projectId/rooms/:code/draws', 'POST /projects/:projectId/rooms/:code/draws/redraw', 'POST /projects/:projectId/rooms/:code/draws/swap',
+  'GET /projects/:projectId/rooms/:code/draws', 'POST /projects/:projectId/rooms/:code/draws/redraw', 'POST /projects/:projectId/rooms/:code/draws/swap', 'GET /projects/:projectId/rooms/:code/votes', 'POST /projects/:projectId/rooms/:code/votes', 'POST /projects/:projectId/rooms/:code/votes/:voteId/close', 'POST /projects/:projectId/rooms/:code/votes/:voteId/service-ballot', 'POST /projects/:projectId/rooms/:code/member-status',
   // ADR-156 · подтверждение запроса о ПД: только аккаунт, которого спросили (чужой — 404, apps/api/test/legal-requests.test.ts).
   'POST /auth/account/data-requests/:id/confirm',
   // D-07 · вебхук сборки: только владелец (чужой — 404, apps/api/test/webhooks.test.ts).

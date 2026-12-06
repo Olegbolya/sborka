@@ -37,6 +37,7 @@ const LABELS: Record<BlockType, string> = {
   value: 'Значение',
   participants: 'Участники',
   feed: 'Лента',
+  vote: 'Голосование',
 };
 
 const CELL = 56;

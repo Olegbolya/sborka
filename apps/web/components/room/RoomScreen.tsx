@@ -1,5 +1,5 @@
 'use client';
-import { type FeedNotifications, type RoomFeedState, type RoomRenderState } from '@blokum/renderer';
+import { type FeedNotifications, type RoomFeedState, type RoomRenderState, type RoomVoteCard, outcomeText } from '@blokum/renderer';
 import { type Block } from '@blokum/schema';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
@@ -179,6 +179,72 @@ function RoomMessages({ messages: chronological, meId }: { messages: RoomMessage
   );
 }
 
+/**
+ * AC-24 · an excluded member stays a viewer: the chat of the game and the results of the votes, asked every 3 s like the game of the
+ * others — no values, no journal, no way to write or to vote.
+ */
+function ExcludedView({ code, name, meId, onBack }: { code: string; name: string; meId: string; onBack: () => void }) {
+  const [answer, setAnswer] = useState<RoomStateAnswer | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const a = await api<RoomStateAnswer>(`/rooms/${encodeURIComponent(code)}/state?since=0`);
+        if (!stopped) {
+          setAnswer(a);
+          // The organizer returned the member to the game: the page shows the game again.
+          if (a.me.status !== 'EXCLUDED') onBack();
+        }
+      } catch {
+        // A lost poll changes nothing: the next one asks again.
+      }
+      if (!stopped) timer = window.setTimeout(() => void tick(), 3000);
+    };
+    void tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [code, onBack]);
+  const messages = (answer?.events ?? []).filter((e): e is RoomMessage => e.kind === 'MESSAGE' && (e.to === null || e.to === meId));
+  return (
+    <>
+      <p className="rm-note" data-testid="room-excluded">
+        Вас исключили из этой игры, {name}. Вы видите сообщения и итоги голосований, но не играете и не голосуете.
+      </p>
+      {(answer?.votes ?? []).map((v) => (
+        <section key={v.id} className="rm-vote" data-testid="room-excluded-vote" aria-label={v.title}>
+          <h2>{v.title}</h2>
+          <p className="rm-vote-state">{v.status === 'CLOSED' ? outcomeText(v) : `Голосование идёт · проголосовало: ${v.voted}`}</p>
+          <ul>
+            {v.candidates.map((c) => (
+              <li key={c.id} data-winner={v.winners.includes(c.id) ? 'true' : undefined}>
+                <span>{c.name}</span>
+                {c.percent !== null && c.votes !== null && <span>{`${c.percent} % · ${c.votes}`}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <section className="rm-messages" aria-label="Сообщения игры" data-testid="room-excluded-feed">
+        <h2>Сообщения игры</h2>
+        {messages.length === 0 && <p className="rm-note">Сообщений пока нет.</p>}
+        <ol role="log" aria-live="polite">
+          {messages.map((m) => (
+            <li key={m.seq} className={m.to ? 'rm-message rm-personal' : 'rm-message'} data-testid="room-message">
+              <strong className="rm-message-from">{m.from.name}</strong>
+              {m.to === meId && <span className="rm-message-tag">лично вам</span>}
+              <span className="rm-message-time">{new Date(m.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>
+              <p className="rm-message-text">{m.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </>
+  );
+}
+
 /** PL-27, PL-29 · the page `/g/{code}`: the entry with a nick and the consent, then the room with the others and «Покинуть игру». */
 export function RoomScreen({ code }: { code: string }) {
   const [view, setView] = useState<RoomView | null>(null);
@@ -187,6 +253,8 @@ export function RoomScreen({ code }: { code: string }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   /** B-27 · the settings of the block «Лента» of the game; undefined — the game is not loaded yet, null — it has no feed. */
   const [feedProps, setFeedProps] = useState<FeedProps | null | undefined>(undefined);
+  /** B-28 · the votes of the game as this member sees them (from the poll of `state`). */
+  const [votes, setVotes] = useState<RoomVoteCard[]>([]);
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
   const unread = useRef(0);
@@ -343,10 +411,29 @@ export function RoomScreen({ code }: { code: string }) {
     };
   }, [code, messages, permission]);
 
+  // B-28 · the votes for the block «Голосование»: the one ballot goes to the server, which answers the vote as this member sees it.
+  const voting = useMemo(
+    () => ({
+      votes,
+      excluded: false,
+      cast: async (voteId: string, candidateId: string): Promise<string | null> => {
+        try {
+          const updated = await api<RoomVoteCard>(`/rooms/${encodeURIComponent(code)}/votes/${encodeURIComponent(voteId)}/ballot`, { method: 'POST', body: { candidateId } });
+          setVotes((old) => old.map((v) => (v.id === updated.id ? updated : v)));
+          return null;
+        } catch (e) {
+          return errorText(e);
+        }
+      },
+    }),
+    [votes, code],
+  );
+
   // B-26 · PL-30 · the members of the room as the block «Участники» shows them, with what its cards do.
   const cards = useMemo<RoomRenderState | null>(() => {
     if (!view) return null;
     return {
+      votes: voting,
       members: view.list,
       meId: view.me?.id ?? null,
       startedAt: view.startedAt,
@@ -369,7 +456,7 @@ export function RoomScreen({ code }: { code: string }) {
         }
       },
     };
-  }, [view, code, feed]);
+  }, [view, code, feed, voting]);
 
   const leave = async () => {
     setBusy(true);
@@ -430,6 +517,7 @@ export function RoomScreen({ code }: { code: string }) {
             // The game ended or the member was excluded: the page shows it at once instead of the game.
             if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();
             takeEvents(answer, me.id);
+            setVotes(answer.votes ?? []);
           }}
         />
         <details className="rm-members" open>
@@ -451,9 +539,7 @@ export function RoomScreen({ code }: { code: string }) {
       )}
 
       {me?.status === 'EXCLUDED' ? (
-        <p className="rm-note" data-testid="room-excluded">
-          Вас исключили из этой игры.
-        </p>
+        <ExcludedView code={code} name={me.name} meId={me.id} onBack={() => void refresh()} />
       ) : me ? (
         <>
           <p className="rm-hello" data-testid="room-me">

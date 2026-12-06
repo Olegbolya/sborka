@@ -27,7 +27,7 @@ type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
 type JournalNotice =
   | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
   | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
-  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM'; text: string };
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS'; text: string };
 type JournalEvent = JournalChange | JournalNotice;
 interface JournalChange {
   seq: number;
@@ -55,6 +55,41 @@ interface Draw {
   variableName: string;
   ruleName: string | null;
   pairs: Array<{ memberId: string; name: string; pair: string }>;
+}
+/** B-28 · a vote of the game and the blocks it is opened from; the journal of the ballots is for the organizer only (D-23). */
+interface VoteSite {
+  blockId: string;
+  title: string;
+  anonymous: boolean;
+  results: 'now' | 'afterClose';
+  durationMinutes: number;
+}
+interface VoteLine {
+  id: string;
+  blockId: string;
+  title: string;
+  status: 'OPEN' | 'CLOSED';
+  anonymous: boolean;
+  closesAt: string | null;
+  closedAt: string | null;
+  closedBy: string | null;
+  candidates: Array<{ id: string; name: string; votes: number | null; percent: number | null }>;
+  voted: number;
+  outcome: 'winner' | 'tie' | 'none' | null;
+  winners: string[];
+}
+interface VoteBallotLine {
+  voteId: string;
+  at: string;
+  voter: string;
+  voterIsService: boolean;
+  viaOrganizer: boolean;
+  candidate: string;
+}
+interface VotesPanel {
+  sites: VoteSite[];
+  votes: VoteLine[];
+  ballots: VoteBallotLine[];
 }
 interface Rooms {
   rooms: Room[];
@@ -158,6 +193,8 @@ function RoomJournal({ journal }: { journal: Journal }) {
               </>
             ) : e.kind === 'ALARM' ? (
               <strong>Тревога: {e.text}</strong>
+            ) : e.kind === 'MEMBER_STATUS' ? (
+              <>{e.text}</>
             ) : (
               <>правило не выполнено: {e.text}</>
             )}
@@ -267,11 +304,125 @@ function RoomDraws({ base, draws, active, onDraws, setError }: { base: string; d
   );
 }
 
+const OUTCOME_LINE: Record<string, string> = { winner: 'есть победитель', tie: 'ничья', none: 'никто не проголосовал' };
+
+/**
+ * B-28, D-23 · the votes of the game for its organizer: «Начать голосование» from a block of the game, «Закрыть голосование», the results,
+ * and the journal of the ballots — who voted for whom and when (the members never see it in an anonymous vote). The organizer gives the
+ * ballot of a service member here, and the journal marks it.
+ */
+function RoomVotes({ base, panel, services, active, onPanel, setError }: { base: string; panel: VotesPanel; services: Member[]; active: boolean; onPanel: (p: VotesPanel) => void; setError: (e: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [service, setService] = useState<Record<string, { voter: string; candidate: string }>>({});
+  const act = async (path: string, body: unknown) => {
+    setError('');
+    setBusy(true);
+    try {
+      onPanel(await send<VotesPanel>(`${base}/votes${path}`, body));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (panel.sites.length === 0 && panel.votes.length === 0) return null;
+  const select = { padding: '7px 8px', fontSize: 14, borderRadius: 8, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit', minWidth: 0, maxWidth: '100%' } as const;
+  return (
+    <div data-testid="room-votes" style={{ marginTop: 12 }}>
+      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Голосования</h4>
+      {panel.sites.map((site) => {
+        const running = panel.votes.some((v) => v.blockId === site.blockId && v.status === 'OPEN');
+        return (
+          <div key={site.blockId} data-testid={`room-vote-site-${site.blockId}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '6px 0', borderTop: '1px solid var(--border, #eee)', fontSize: 14 }}>
+            <span style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}>
+              «{site.title}» · {site.anonymous ? 'анонимно' : 'открыто'} · итоги {site.results === 'now' ? 'сразу' : 'после закрытия'}
+              {site.durationMinutes > 0 ? ` · ${site.durationMinutes} мин.` : ' · пока вы не закроете'}
+            </span>
+            {active && (
+              <button type="button" style={btnSecondary} disabled={busy || running} onClick={() => void act('', { blockId: site.blockId })} data-testid={`room-vote-open-${site.blockId}`}>
+                {running ? 'Голосование идёт' : 'Начать голосование'}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {[...panel.votes].reverse().map((v) => {
+        const mine = panel.ballots.filter((b) => b.voteId === v.id);
+        const p = service[v.id] ?? { voter: '', candidate: '' };
+        return (
+          <div key={v.id} data-testid={`room-vote-${v.id}`} data-status={v.status} style={{ borderTop: '1px solid var(--border, #eee)', padding: '8px 0' }}>
+            <strong style={{ fontSize: 14 }}>«{v.title}»</strong>{' '}
+            <span style={{ color: 'var(--muted)', fontSize: 13 }}>
+              {v.status === 'OPEN' ? `идёт, проголосовало ${v.voted}${v.closesAt ? `, до ${when(v.closesAt)}` : ''}` : `закрыто ${v.closedAt ? when(v.closedAt) : ''}${v.closedBy === 'deadline' ? ' по сроку' : ''} · ${OUTCOME_LINE[v.outcome ?? 'none']}`}
+            </span>
+            <ul style={{ listStyle: 'none', padding: 0, margin: '4px 0 0', fontSize: 14 }}>
+              {v.candidates.map((c) => (
+                <li key={c.id} data-winner={v.winners.includes(c.id) ? 'true' : undefined} style={{ fontWeight: v.winners.includes(c.id) ? 700 : 400 }}>
+                  {c.name}: {c.votes ?? 0} ({c.percent ?? 0} %)
+                </li>
+              ))}
+            </ul>
+            {active && v.status === 'OPEN' && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <button type="button" style={btn} disabled={busy} onClick={() => void act(`/${v.id}/close`, {})} data-testid={`room-vote-close-${v.id}`}>
+                  Закрыть голосование
+                </button>
+                {services.length > 0 && (
+                  <>
+                    <label style={{ fontSize: 13 }}>
+                      Голос служебного{' '}
+                      <select style={select} value={p.voter} onChange={(e) => setService({ ...service, [v.id]: { ...p, voter: e.target.value } })} data-testid="room-vote-service">
+                        <option value="">кого</option>
+                        {services.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={{ fontSize: 13 }}>
+                      за{' '}
+                      <select style={select} value={p.candidate} onChange={(e) => setService({ ...service, [v.id]: { ...p, candidate: e.target.value } })} data-testid="room-vote-service-for">
+                        <option value="">кого</option>
+                        {v.candidates.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="button" style={btnSecondary} disabled={busy || !p.voter || !p.candidate} onClick={() => void act(`/${v.id}/service-ballot`, { voterId: p.voter, candidateId: p.candidate })} data-testid="room-vote-service-cast">
+                      Отдать голос
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {mine.length > 0 && (
+              <ol data-testid={`room-vote-ballots-${v.id}`} style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', fontSize: 13 }}>
+                {mine.map((b, i) => (
+                  <li key={`${b.voter}-${i}`} style={{ overflowWrap: 'anywhere' }}>
+                    <span style={{ color: 'var(--muted)' }}>{new Date(b.at).toLocaleTimeString('ru-RU')}</span> · {b.voter}
+                    {b.voterIsService ? ' (служебный участник, голос дал организатор)' : ''} → <strong>{b.candidate}</strong>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** PL-27 · one game: the live counter, the address and its QR, the members with «в сети» (PL-29), «Завершить игру». */
 function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; setError: (e: string) => void }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [journal, setJournal] = useState<Journal | null>(null);
   const [draws, setDraws] = useState<Draw[]>([]);
+  const [votes, setVotes] = useState<VotesPanel | null>(null);
+  /** AC-24 · what happens to the points of a member excluded by hand. */
+  const [points, setPoints] = useState<'freeze' | 'reset'>('freeze');
   const [live, setLive] = useState<Room>(room);
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -286,6 +437,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
     if (open) {
       setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
       setDraws((await request<{ draws: Draw[] }>('GET', `/projects/${projectId}/rooms/${room.code}/draws`)).draws);
+      setVotes(await request<VotesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/votes`));
     }
   }, [projectId, room.code, open]);
 
@@ -316,6 +468,17 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setConfirm(false);
       await load();
       onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  /** AC-24, D-23 · «Исключить» / «Вернуть» a member by hand. */
+  const setStatus = async (memberId: string, mode: 'exclude' | 'return') => {
+    setError('');
+    try {
+      await send(`/projects/${projectId}/rooms/${room.code}/member-status`, { memberId, mode, points });
+      await load();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -394,10 +557,25 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
               <span aria-hidden style={{ width: 8, height: 8, borderRadius: 4, background: DOT[m.presence], border: m.presence === 'gone' ? '1px solid var(--muted)' : 'none', flex: 'none' }} />
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
               <span style={{ color: 'var(--muted)', fontSize: 13 }}>{m.isService ? 'служебный участник' : m.status === 'EXCLUDED' ? 'исключён' : PRESENCE[m.presence]}</span>
+              {active && !m.isService && (
+                <button type="button" style={btnSecondary} onClick={() => void setStatus(m.id, m.status === 'EXCLUDED' ? 'return' : 'exclude')} data-testid={m.status === 'EXCLUDED' ? `room-return-${m.id}` : `room-exclude-${m.id}`}>
+                  {m.status === 'EXCLUDED' ? 'Вернуть' : 'Исключить'}
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
+      {open && active && (
+        <label style={{ ...note, display: 'block' }}>
+          При исключении участника его баллы:{' '}
+          <select value={points} onChange={(e) => setPoints(e.target.value as 'freeze' | 'reset')} style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit' }} data-testid="room-exclude-points">
+            <option value="freeze">заморозить — остаются как были</option>
+            <option value="reset">обнулить — вернуть начальные</option>
+          </select>
+        </label>
+      )}
+      {open && votes && <RoomVotes base={`/projects/${projectId}/rooms/${room.code}`} panel={votes} services={(members ?? []).filter((m) => m.isService)} active={active} onPanel={setVotes} setError={setError} />}
       {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
       {open && journal && <RoomJournal journal={journal} />}
     </section>
