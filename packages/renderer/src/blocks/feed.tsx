@@ -43,6 +43,7 @@ export function FeedContent({ block, css }: { block: Of<'feed'>; css: BlockCss }
   useEffect(() => setTab(p.show === 'personal' ? 'personal' : 'feed'), [p.show]);
   const [text, setText] = useState('');
   const [to, setTo] = useState('');
+  const [as, setAs] = useState('');
   const [replyTo, setReplyTo] = useState<RoomFeedMessage | null>(null);
   const [reporting, setReporting] = useState<number | null>(null);
   const [category, setCategory] = useState('');
@@ -83,7 +84,9 @@ export function FeedContent({ block, css }: { block: Of<'feed'>; css: BlockCss }
     }
     setBusy(true);
     setProblem(null);
-    const refused = await feed.send({ text: body, to: fixedTo ?? (personalAllowed && to !== '' ? to : null), replyTo: replyTo?.seq ?? null });
+    // D-24 · in the name of a service member the message goes to everybody (the server refuses a personal one).
+    const mine = as !== '' && (feed.keys ?? []).some((k) => k.serviceId === as);
+    const refused = await feed.send({ text: body, to: mine ? null : (fixedTo ?? (personalAllowed && to !== '' ? to : null)), replyTo: replyTo?.seq ?? null, ...(mine ? { asService: as } : {}) });
     setBusy(false);
     if (refused) {
       setProblem(refused);
@@ -227,7 +230,20 @@ export function FeedContent({ block, css }: { block: Of<'feed'>; css: BlockCss }
               </button>
             </div>
           )}
-          {personalAllowed && !fixedTo && (
+          {(feed.keys?.length ?? 0) > 0 && !fixedTo && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: u(6), fontSize: '0.85em' }}>
+              От имени
+              <select value={as} onChange={(e) => setAs(e.target.value)} style={{ ...field, flex: 1 }} data-testid="feed-as">
+                <option value="">Меня</option>
+                {feed.keys!.map((k) => (
+                  <option key={k.serviceId} value={k.serviceId}>
+                    {k.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {personalAllowed && !fixedTo && as === '' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: u(6), fontSize: '0.85em' }}>
               Кому
               <select value={to} onChange={(e) => setTo(e.target.value)} style={{ ...field, flex: 1 }}>

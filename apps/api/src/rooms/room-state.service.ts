@@ -1,3 +1,4 @@
+import { type HeldKey, RoomKeysService } from './room-keys.service.js';
 import { BoardService } from '../board/board.service.js';
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
@@ -48,6 +49,8 @@ export interface RoomMessageView {
   text: string;
   replyTo: { seq: number; name: string; text: string | null } | null;
   deleted: boolean;
+  /** D-24 · for the organizer only: in whose name a service member wrote — «ключом: <имя>» or the organizer. null — a rule or a member's own. */
+  via?: string | null;
 }
 
 /** B-27 · the author deleted a message: the members drop it, the organizer's journal shows who and when. */
@@ -63,7 +66,7 @@ export interface RoomMessageDeletedView {
 export interface RoomNoticeView {
   seq: number;
   at: string;
-  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK';
+  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK' | 'KEY';
   text: string;
 }
 
@@ -89,6 +92,8 @@ export interface RoomStateAnswer {
   tasks: TaskView[];
   clock: RoomClockView;
   /** D-22 · the table of places of the game (real names, the prize); null — the organizer has not switched it on. Not for an excluded viewer. */
+  /** D-24 · the service members this member may write for (a live key); not cached. */
+  keys: HeldKey[];
   scores: Awaited<ReturnType<BoardService['roomScores']>>;
 }
 
@@ -143,6 +148,7 @@ export class RoomStateService {
     private readonly rules: RoomRulesService,
     private readonly votes: RoomVotesService,
     private readonly tasks: RoomTasksService,
+    private readonly keys: RoomKeysService,
     @Optional() private readonly board?: BoardService,
   ) {}
 
@@ -204,17 +210,18 @@ export class RoomStateService {
     const clock = await this.tasks.clock(room, now);
     // D-22 · the table is computed by the board service, which keeps its own work cheap; it follows the game at once.
     const scores = me.status === 'EXCLUDED' ? null : ((await this.board?.roomScores(room.projectId).catch(() => null)) ?? null);
+    const held = await this.keys.heldBy(room, me);
     const hit = this.cache.get(key);
-    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock, scores };
+    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock, scores, keys: held };
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
     const answer = await this.build(room, viewer, since);
     // AC-24 · an excluded member stays a viewer: the feed (messages, no values of the game) and the results of the votes, nothing more.
     if (me.status === 'EXCLUDED') {
       const events = answer.events.filter((e) => e.kind === 'MESSAGE' || e.kind === 'MESSAGE_DELETED');
-      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock, scores });
+      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held });
     }
-    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock, scores });
+    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held });
   }
 
   /** AC-21 · the roles `memberId` may know: the own role and the explicit or revealed ones of the others; an excluded member knows none. */
@@ -346,10 +353,10 @@ export class RoomStateService {
       if (r.deletedAt && viewer.kind === 'member') return null;
       const q = r.refSeq !== null ? quotes.get(r.refSeq) : undefined;
       const replyTo = q ? { seq: q.seq, name: speaker(q), text: q.deletedAt && viewer.kind === 'member' ? null : (q.text ?? '') } : null;
-      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null };
+      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null, ...(viewer.kind === 'organizer' ? { via: r.viaMemberId === null ? null : r.viaMemberId === 'organizer' ? 'организатор' : (names.get(r.viaMemberId) ?? null) } : {}) };
     }
     if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
-    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
+    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
     if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
     if (!change) return null;

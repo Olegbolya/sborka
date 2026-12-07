@@ -43,7 +43,9 @@ export type FeedNotifications = 'unsupported' | 'default' | 'granted' | 'denied'
 /** B-27 · the feed of the room and what the member may do with it; each call answers the refusal in Russian, or null. */
 export interface RoomFeedState {
   messages: readonly RoomFeedMessage[];
-  send?: (input: { text: string; to: string | null; replyTo: number | null }) => Promise<string | null>;
+  send?: (input: { text: string; to: string | null; replyTo: number | null; asService?: string | null }) => Promise<string | null>;
+  /** D-24 · the service members the member may write for (a live key): the composer offers «От имени». */
+  keys?: ReadonlyArray<{ serviceId: string; name: string }>;
   remove?: (seq: number) => Promise<string | null>;
   report?: (seq: number, category: string) => Promise<string | null>;
   notifications: FeedNotifications;

@@ -380,6 +380,7 @@ export function RoomScreen({ code }: { code: string }) {
   /** AC-25 · the tasks of this member and the clock of the game (from the poll of `state`). */
   const [tasks, setTasks] = useState<RoomTaskCard[]>([]);
   const [scores, setScores] = useState<RoomScores | null>(null);
+  const [keys, setKeys] = useState<Array<{ serviceId: string; name: string }>>([]);
   const [clock, setClock] = useState<{ skew: number; deadlineAt: number | null }>({ skew: 0, deadlineAt: null });
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
@@ -518,6 +519,7 @@ export function RoomScreen({ code }: { code: string }) {
     };
     return {
       messages,
+      keys,
       notifications: permission,
       send: (input) =>
         attempt(async () => {
@@ -535,7 +537,7 @@ export function RoomScreen({ code }: { code: string }) {
         void Notification.requestPermission().then((p) => setPermission(p as FeedNotifications));
       },
     };
-  }, [code, messages, permission]);
+  }, [code, messages, permission, keys]);
 
   // B-28 · the votes for the block «Голосование»: the one ballot goes to the server, which answers the vote as this member sees it.
   const voting = useMemo(
@@ -666,6 +668,7 @@ export function RoomScreen({ code }: { code: string }) {
             setRoles(answer.roles ?? { mine: null, others: [] });
             setTasks(answer.tasks ?? []);
             setScores(answer.scores ?? null);
+            setKeys((old) => (JSON.stringify(old) === JSON.stringify(answer.keys ?? []) ? old : (answer.keys ?? [])));
             setClock((old) => (old.skew === (answer.skew ?? 0) && old.deadlineAt === (answer.clock?.deadlineAt ?? null) ? old : { skew: answer.skew ?? 0, deadlineAt: answer.clock?.deadlineAt ?? null }));
           }}
         />

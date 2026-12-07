@@ -25,9 +25,9 @@ type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
  * the trace of the deletion; ALARM — the rules were stopped (a loop); RULE_PROBLEM — what a rule could not do.
  */
 type JournalNotice =
-  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
+  | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean; via?: string | null }
   | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
-  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK'; text: string };
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK' | 'KEY'; text: string };
 type JournalEvent = JournalChange | JournalNotice;
 interface JournalChange {
   seq: number;
@@ -184,6 +184,7 @@ function RoomJournal({ journal }: { journal: Journal }) {
             ) : e.kind === 'MESSAGE' ? (
               <>
                 сообщение от {e.from.kind === 'SERVICE' ? `«${e.from.name}» (служебный участник)` : e.from.kind === 'MEMBER' ? `«${e.from.name}»` : e.from.kind === 'ORGANIZER' ? 'организатора' : '«Системы»'} {e.to ? `лично «${member(e.to)}»` : 'всем'}
+                {e.via ? <span data-testid="room-journal-via"> · {e.via === 'организатор' ? 'написал организатор' : `ключом: ${e.via}`}</span> : null}
                 {e.replyTo ? ` в ответ «${e.replyTo.name}»` : ''}: <strong style={e.deleted ? { textDecoration: 'line-through' } : undefined}>{e.text}</strong>
                 {e.deleted && <em data-testid="room-journal-deleted"> · удалено автором</em>}
               </>
@@ -193,7 +194,7 @@ function RoomJournal({ journal }: { journal: Journal }) {
               </>
             ) : e.kind === 'ALARM' ? (
               <strong>Тревога: {e.text}</strong>
-            ) : e.kind === 'MEMBER_STATUS' || e.kind === 'ROLE' || e.kind === 'TASK' ? (
+            ) : e.kind === 'MEMBER_STATUS' || e.kind === 'ROLE' || e.kind === 'TASK' || e.kind === 'KEY' ? (
               <>{e.text}</>
             ) : (
               <>правило не выполнено: {e.text}</>
@@ -284,6 +285,115 @@ interface TasksPanel {
 }
 
 const DONE_BY = { member: 'сам участник', organizer: 'организатор', rule: 'правило' } as const;
+
+interface KeysPanel {
+  services: Array<{ id: string; name: string }>;
+  keys: Array<{ id: string; serviceId: string; serviceName: string; holderId: string; holderName: string; issuedAt: string; revokedAt: string | null }>;
+  members: Array<{ id: string; name: string; status: string; blocked: boolean }>;
+}
+
+/** D-23, D-24 · the keys of the service members, the blocking of a player and a message in the name of a service member. */
+function RoomKeys({ base, panel, active, onPanel, setError }: { base: string; panel: KeysPanel; active: boolean; onPanel: (p: KeysPanel) => void; setError: (e: string) => void }) {
+  const [service, setService] = useState('');
+  const [holder, setHolder] = useState('');
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState(false);
+  const act = async (run: () => Promise<unknown>) => {
+    setError('');
+    try {
+      const done = await run();
+      onPanel((done as KeysPanel | undefined)?.keys ? (done as KeysPanel) : await request<KeysPanel>('GET', `${base}/keys`));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  if (panel.services.length === 0 && panel.members.length === 0) return null;
+  const when = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const players = panel.members.filter((m) => m.status === 'IN_GAME' && !m.blocked);
+  const serviceId = service || panel.services[0]?.id || '';
+  return (
+    <div data-testid="room-keys-panel" style={{ marginTop: 12, borderTop: '1px solid var(--border, #eee)', paddingTop: 8 }}>
+      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Служебные участники и ключи</h4>
+      {panel.services.length > 0 && active && (
+        <>
+          <p style={{ ...note, margin: '0 0 6px' }}>Ключ позволяет игроку писать в ленту от имени служебного участника. В журнале каждое такое сообщение подписано «ключом: имя игрока». Ключ можно отозвать в любой момент.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <select aria-label="Служебный участник" data-testid="room-key-service" value={serviceId} onChange={(e) => setService(e.target.value)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit' }}>
+              {panel.services.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <select aria-label="Кому дать ключ" data-testid="room-key-holder" value={holder} onChange={(e) => setHolder(e.target.value)} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit' }}>
+              <option value="">Кому дать ключ</option>
+              {players.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" style={btnSecondary} disabled={holder === ''} data-testid="room-key-issue" onClick={() => void act(async () => { const r = await send<KeysPanel>(`${base}/keys`, { serviceId, memberId: holder }); setHolder(''); return r; })}>
+              Выдать ключ
+            </button>
+          </div>
+        </>
+      )}
+      {panel.keys.length > 0 && (
+        <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0', display: 'grid', gap: 6, fontSize: 14 }}>
+          {panel.keys.map((k) => (
+            <li key={k.id} data-testid={`room-key-row-${k.id}`} data-revoked={k.revokedAt ? 'true' : 'false'} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', opacity: k.revokedAt ? 0.6 : 1 }}>
+              <span style={{ flex: '1 1 200px' }}>
+                <strong>{k.serviceName}</strong> — ключ у «{k.holderName}»
+                <span style={note}> · выдан {when(k.issuedAt)}{k.revokedAt ? ` · отозван ${when(k.revokedAt)}` : ''}</span>
+              </span>
+              {!k.revokedAt && active && (
+                <button type="button" style={btnSecondary} data-testid={`room-key-revoke-${k.id}`} onClick={() => void act(() => send<KeysPanel>(`${base}/keys/${k.id}/revoke`, {}))}>
+                  Отозвать
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {panel.services.length > 0 && active && (
+        <form
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10, alignItems: 'center' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(async () => { await send(`${base}/say`, { serviceId, text }); setText(''); setSent(true); });
+          }}
+        >
+          <input aria-label="Сообщение от служебного участника" data-testid="room-say-text" value={text} maxLength={500} onChange={(e) => { setText(e.target.value); setSent(false); }} placeholder="Сообщение от имени служебного участника" style={{ flex: '1 1 220px', padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit' }} />
+          <button type="submit" style={btnSecondary} disabled={text.trim() === ''} data-testid="room-say-send">
+            Отправить всем
+          </button>
+          {sent && <span style={note} data-testid="room-say-sent">Отправлено</span>}
+        </form>
+      )}
+      {panel.members.length > 0 && (
+        <details style={{ marginTop: 10 }}>
+          <summary style={{ cursor: 'pointer', fontSize: 14 }}>Закрыть вход игроку</summary>
+          <ul style={{ listStyle: 'none', padding: 0, margin: '6px 0 0', display: 'grid', gap: 6, fontSize: 14 }}>
+            {panel.members.map((m) => (
+              <li key={m.id} data-testid={`room-block-row-${m.id}`} data-blocked={m.blocked ? 'true' : 'false'} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span style={{ flex: '1 1 160px' }}>
+                  {m.name}
+                  {m.blocked ? <span style={note}> · вход закрыт</span> : null}
+                </span>
+                {active && (
+                  <button type="button" style={btnSecondary} data-testid={`room-block-${m.id}`} onClick={() => void act(() => send<KeysPanel>(`${base}/member-block`, { memberId: m.id, blocked: !m.blocked }))}>
+                    {m.blocked ? 'Открыть вход' : 'Закрыть вход'}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
 
 /**
  * AC-25 · the tasks of the game for its organizer: the common deadline, every task with whose it is, its term and points, and «Отметить
@@ -555,6 +665,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
   const [votes, setVotes] = useState<VotesPanel | null>(null);
   const [rolesPanel, setRolesPanel] = useState<RolesPanel | null>(null);
   const [tasksPanel, setTasksPanel] = useState<TasksPanel | null>(null);
+  const [keysPanel, setKeysPanel] = useState<KeysPanel | null>(null);
   /** AC-24 · what happens to the points of a member excluded by hand. */
   const [points, setPoints] = useState<'freeze' | 'reset'>('freeze');
   const [live, setLive] = useState<Room>(room);
@@ -574,6 +685,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setVotes(await request<VotesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/votes`));
       setRolesPanel(await request<RolesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/roles`));
       setTasksPanel(await request<TasksPanel>('GET', `/projects/${projectId}/rooms/${room.code}/tasks`));
+      setKeysPanel(await request<KeysPanel>('GET', `/projects/${projectId}/rooms/${room.code}/keys`));
     }
   }, [projectId, room.code, open]);
 
@@ -712,6 +824,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
         </label>
       )}
       {open && votes && <RoomVotes base={`/projects/${projectId}/rooms/${room.code}`} panel={votes} services={(members ?? []).filter((m) => m.isService)} active={active} onPanel={setVotes} setError={setError} />}
+      {open && keysPanel && <RoomKeys base={`/projects/${projectId}/rooms/${room.code}`} panel={keysPanel} active={active} onPanel={setKeysPanel} setError={setError} />}
       {open && tasksPanel && <RoomTasks base={`/projects/${projectId}/rooms/${room.code}`} panel={tasksPanel} active={active} onPanel={setTasksPanel} setError={setError} />}
       {open && rolesPanel && <RoomRoles base={`/projects/${projectId}/rooms/${room.code}`} panel={rolesPanel} active={active} onPanel={setRolesPanel} setError={setError} />}
       {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}

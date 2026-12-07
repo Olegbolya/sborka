@@ -10,6 +10,7 @@ import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomDrawService } from './room-draw.service.js';
 import { RoomRolesService } from './room-roles.service.js';
+import { RoomKeysService } from './room-keys.service.js';
 import { RoomTasksService } from './room-tasks.service.js';
 import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
@@ -100,7 +101,7 @@ export class RoomsController {
   /** B-27 · a message to the feed or to one member; the others get it with their next poll of `state`. */
   @Post(':code/messages')
   @HttpCode(200)
-  sendMessage(@Param('code') code: string, @Body() body: { text?: unknown; to?: unknown; replyTo?: unknown }, @Req() req: Request) {
+  sendMessage(@Param('code') code: string, @Body() body: { text?: unknown; to?: unknown; replyTo?: unknown; asService?: unknown }, @Req() req: Request) {
     return this.roomFeed.send(code, cookieOf(req, roomCookieName(code)), body ?? {});
   }
 
@@ -181,7 +182,43 @@ export class ProjectRoomsController {
     private readonly roomRoles: RoomRolesService,
     private readonly roomVotes: RoomVotesService,
     private readonly roomTasks: RoomTasksService,
+    private readonly roomKeys: RoomKeysService,
+    private readonly roomFeed: RoomFeedService,
   ) {}
+
+  /** D-24 · the keys of the service members: who holds which, since when; and who may be blocked. */
+  @Get(':code/keys')
+  keys(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.panel(user.id, projectId, code);
+  }
+
+  /** D-24 · give the key of a service member to a player. */
+  @Post(':code/keys')
+  @HttpCode(200)
+  issueKey(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { serviceId?: unknown; memberId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.issue(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-24 · take a key back. */
+  @Post(':code/keys/:keyId/revoke')
+  @HttpCode(200)
+  revokeKey(@Param('projectId') projectId: string, @Param('code') code: string, @Param('keyId') keyId: string, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.revoke(user.id, projectId, code, keyId);
+  }
+
+  /** D-23, D-24 · close or open the entrance for a player, a key holder too. */
+  @Post(':code/member-block')
+  @HttpCode(200)
+  blockMember(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; blocked?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.block(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-23 · a message in the name of a service member, from the panel of the game. */
+  @Post(':code/say')
+  @HttpCode(200)
+  say(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { serviceId?: unknown; text?: unknown; to?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomFeed.sayAs(user.id, projectId, code, body ?? {});
+  }
 
   /** B-28, D-23 · the blocks of votes, the votes of the game and the journal of the ballots (who voted for whom — for the organizer only). */
   @Get(':code/votes')

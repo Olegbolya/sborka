@@ -351,6 +351,13 @@
       "when": 1796673241354,
       "tag": "0049_third_clint_barton",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796674039451,
+      "tag": "0050_magenta_thunderbolts",
+      "breakpoints": true
     }
   ]
 }

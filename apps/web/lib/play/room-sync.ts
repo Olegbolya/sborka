@@ -23,6 +23,8 @@ export interface RoomStateAnswer {
   clock?: { now: number; deadlineAt: number | null; timeZone: string };
   /** D-22 · the table of places of the game, if the organizer switched it on. */
   scores?: RoomScores | null;
+  /** D-24 · the service members this member may write for. */
+  keys?: Array<{ serviceId: string; name: string }>;
   /** Filled by `RoomSync`: how far the clock of this device is behind the server's (ms) — add it to the device's time to get the server's. */
   skew?: number;
 }

@@ -1,4 +1,5 @@
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { createdAt, id, ts } from './columns.js';
 import { projectVersions, projects } from './projects.js';
 import { users } from './users.js';
@@ -81,6 +82,8 @@ export const roomMembers = pgTable(
     leftAt: ts('left_at'),
     /** TR-17 · «вышел из игры» by silence (no poll for 2 min) was told to the rules; the next poll clears it. */
     awayNotedAt: ts('away_noted_at'),
+    /** D-23 · the organizer closed the entrance to this member (also one who holds a key): no state, no messages, no way back with the same browser. */
+    blockedAt: ts('blocked_at'),
   },
   (t) => [
     uniqueIndex('room_members_key_uq').on(t.keyHash),
@@ -95,7 +98,7 @@ export const roomMembers = pgTable(
  * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
  * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
  * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
- * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only; 'ROLE' — a role was dealt, given or revealed (AC-21), `memberId` — whose, `text` — what happened with the name of the role, for the organizer only (never sent to a member); 'TASK' — a task was given out or done (AC-25), `memberId` — whose, `text` — what happened, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
+ * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only; 'ROLE' — a role was dealt, given or revealed (AC-21), `memberId` — whose, `text` — what happened with the name of the role, for the organizer only (never sent to a member); 'KEY' — a key of a service member was given or taken back (D-24), `memberId` — the holder, `actorMemberId` — the service member, for the organizer only; 'TASK' — a task was given out or done (AC-25), `memberId` — whose, `text` — what happened, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(
@@ -121,6 +124,8 @@ export const roomEvents = pgTable(
     text: text('text'),
     /** B-27 · a message — the one it answers; MESSAGE_DELETED — the message deleted. */
     refSeq: integer('ref_seq'),
+    /** D-24 · a message of a service member written through a key: the member whose key it was (the organizer's journal says «ключом: …»). */
+    viaMemberId: text('via_member_id'),
     /** B-27 · the author deleted the message: the members no longer see it, the organizer sees «удалено». */
     deletedAt: ts('deleted_at'),
     createdAt: createdAt(),
@@ -224,4 +229,26 @@ export const roomTasks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('room_tasks_one_uq').on(t.roomId, t.key, t.memberId), index('room_tasks_member_idx').on(t.roomId, t.memberId)],
+);
+
+/**
+ * D-24 · the key of a service member: a player the organizer trusted to write in the name of a character (`serviceMemberId`). Given and
+ * taken back only by the organizer; one live key per pair (the partial index). What is written with it is signed in the journal with the
+ * holder (`room_events.via_member_id`); a blocked, excluded or departed holder, or a taken-back key, writes nothing.
+ */
+export const roomKeys = pgTable(
+  'room_keys',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    serviceMemberId: text('service_member_id').notNull(),
+    holderMemberId: text('holder_member_id').notNull(),
+    issuedAt: ts('issued_at').notNull().defaultNow(),
+    issuedBy: text('issued_by').notNull(),
+    revokedAt: ts('revoked_at'),
+    revokedBy: text('revoked_by'),
+  },
+  (t) => [uniqueIndex('room_keys_live_uq').on(t.roomId, t.serviceMemberId, t.holderMemberId).where(sql`${t.revokedAt} is null`), index('room_keys_holder_idx').on(t.holderMemberId)],
 );

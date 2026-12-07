@@ -12,6 +12,7 @@ import { ProjectRoomsController, RoomsController } from '../rooms/rooms.controll
 import { RoomMembersService } from '../rooms/room-members.service.js';
 import { RoomDrawService } from '../rooms/room-draw.service.js';
 import { RoomRolesService } from '../rooms/room-roles.service.js';
+import { RoomKeysService } from '../rooms/room-keys.service.js';
 import { RoomTasksService } from '../rooms/room-tasks.service.js';
 import { RoomFeedService } from '../rooms/room-feed.service.js';
 import { RoomVotesService } from '../rooms/room-votes.service.js';
@@ -46,7 +47,7 @@ export class PlayModule {
     return {
       module: PlayModule,
       controllers: [PlayController, RoomsController, ProjectRoomsController],
-      providers: [PlayService, PlaySessionsService, RoomsService, RoomStateService, RoomMembersService, RoomFeedService, RoomDrawService, RoomRolesService, RoomTasksService, RoomVotesService, RoomRulesService, { provide: ROOM_SCHEDULE, useValue: rooms.schedule ?? roomScheduleQueue(config) }, { provide: LOGGER, useValue: rooms.logger }, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
+      providers: [PlayService, PlaySessionsService, RoomsService, RoomStateService, RoomMembersService, RoomFeedService, RoomDrawService, RoomRolesService, RoomTasksService, RoomKeysService, RoomVotesService, RoomRulesService, { provide: ROOM_SCHEDULE, useValue: rooms.schedule ?? roomScheduleQueue(config) }, { provide: LOGGER, useValue: rooms.logger }, PassageNoticesService, ScheduleNoticesService, { provide: API_CONFIG, useValue: config }, { provide: PLAY_CAPTCHA, useValue: captcha }, { provide: LocalStorageService, useValue: new LocalStorageService(config.mediaDir) }],
       exports: [PlayService, PassageNoticesService, ScheduleNoticesService],
     };
   }

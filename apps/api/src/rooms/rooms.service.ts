@@ -328,7 +328,10 @@ export class RoomsService {
     if (!m?.keyHash) return null;
     const given = Buffer.from(keyHash(key));
     const kept = Buffer.from(m.keyHash);
-    return given.length === kept.length && timingSafeEqual(given, kept) ? m : null;
+    if (!(given.length === kept.length && timingSafeEqual(given, kept))) return null;
+    // D-23 · the organizer closed the entrance: the browser of this member gets nothing from the room, whichever way it asks.
+    if (m.blockedAt !== null) throw fail(403, 'BLOCKED', 'Организатор закрыл вам вход в эту игру.');
+    return m;
   }
 
   async membersOf(roomId: string): Promise<MemberRow[]> {
