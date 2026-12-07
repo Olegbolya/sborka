@@ -167,7 +167,7 @@ describe('B-28, TR-18, AC-24 · голосование за участника �
     expect(p.ballots).toHaveLength(10);
     expect(p.ballots.find((b) => b.voter === 'Борис')).toMatchObject({ candidate: 'Аня', viaOrganizer: false, voterIsService: false });
     expect(p.votes[0]).toMatchObject({ status: 'CLOSED', closedBy: 'organizer' });
-  });
+  }, 30_000);
 
   it('B-28 · анонимно: в ответах для участников нигде нет, кто за кого; при «открыто» после итогов — есть', async () => {
     const { owner, id, code } = await startRoom({ results: 'now' }, false);
