@@ -18,6 +18,22 @@ export interface RoomStateAnswer {
   votes?: RoomVoteCard[];
   /** AC-21 · the roles this member knows: their own and the explicit or revealed ones of the others. */
   roles?: { mine: RoomRoleCard | null; others: Array<{ memberId: string; role: RoomRoleCard }> };
+  /** AC-25 · the tasks of this member and the clock of the game: the time of the server and the common deadline. */
+  tasks?: RoomTaskCard[];
+  clock?: { now: number; deadlineAt: number | null; timeZone: string };
+  /** Filled by `RoomSync`: how far the clock of this device is behind the server's (ms) — add it to the device's time to get the server's. */
+  skew?: number;
+}
+
+/** AC-25 · a task as the member sees it; `dueAt` is in the time of the server. */
+export interface RoomTaskCard {
+  id: string;
+  text: string;
+  dueAt: number | null;
+  points: number | null;
+  selfComplete: boolean;
+  status: 'OPEN' | 'DONE';
+  overdue: boolean;
 }
 
 /** AC-21 · a role as a member sees it. */
@@ -51,6 +67,8 @@ export interface RoomSyncHooks {
   values: (values: Record<string, unknown>) => void;
   /** AC-21 · the name of the own role, on every poll (empty — none). */
   role?: (name: string) => void;
+  /** AC-25 · the clock of the game on every poll: how far the device is from the server, the deadline of the room, the clock of the game. */
+  clock?: (clock: { skew: number; deadlineAt: number | null; timeZone: string }) => void;
   /** The state of the room and of the member: the page stops the game when it ends or the member is excluded. */
   status?: (answer: RoomStateAnswer) => void;
   /** A change was refused (too often, the game ended): the member is told why, in Russian. */
@@ -122,8 +140,13 @@ export class RoomSync {
 
   private async ask(): Promise<void> {
     try {
-      const answer = await api<RoomStateAnswer>(`/rooms/${encodeURIComponent(this.code)}/state?since=${this.since}`);
+      const sent = Date.now();
+      const asked = await api<RoomStateAnswer>(`/rooms/${encodeURIComponent(this.code)}/state?since=${this.since}`);
+      // The server's time came somewhere between the request and the answer: the middle is the best guess, the error is half a round trip.
+      const skew = asked.clock ? asked.clock.now - (sent + Date.now()) / 2 : 0;
+      const answer: RoomStateAnswer = { ...asked, skew };
       if (this.stopped) return;
+      if (answer.clock) this.hooks.clock?.({ skew, deadlineAt: answer.clock.deadlineAt, timeZone: answer.clock.timeZone });
       this.since = Math.max(this.since, answer.seq);
       const values = { ...answer.values.shared, ...answer.values.mine };
       if (Object.keys(values).length > 0) this.hooks.values(values);

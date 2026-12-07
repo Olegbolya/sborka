@@ -118,6 +118,7 @@ export const PROP_SPECS: Record<BlockType, PropsSpec> = {
         options: [
           ['duration', 'На столько-то секунд'],
           ['until', 'До даты'],
+          ['roomDeadline', 'До общего срока комнаты (в игре; вне игры — секунды)'],
         ],
       },
       { t: 'num', key: 'seconds', label: 'Секунд', min: 1, max: 86400, step: 1 },

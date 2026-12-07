@@ -219,6 +219,7 @@ img.rm-avatar {
 .rm-playing > .rm-error,
 .rm-messages,
 .rm-role,
+.rm-tasks,
 .rm-members {
   position: relative;
   z-index: 5;
@@ -362,4 +363,64 @@ img.rm-avatar {
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
+}
+
+/* AC-25 · the common countdown and the tasks of the member: above the game, counted by the clock of the server. */
+.rm-tasks {
+  box-sizing: border-box;
+  width: calc(100% - 32px);
+  max-width: 528px;
+  margin: 12px auto 0;
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  background: color-mix(in srgb, var(--fg) 5%, var(--bg));
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.rm-tasks .rm-kicker,
+.rm-tasks p {
+  margin: 0;
+}
+.rm-deadline {
+  font-size: 15px;
+}
+.rm-deadline strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.rm-deadline[data-over='true'] strong {
+  color: var(--accent);
+}
+.rm-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.rm-task {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.rm-task-text {
+  font-weight: 600;
+}
+.rm-task-meta {
+  font-size: 13px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.rm-task[data-status='DONE'] .rm-task-text {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.rm-task[data-overdue='true'] .rm-task-meta {
+  color: var(--accent);
+  opacity: 1;
 }

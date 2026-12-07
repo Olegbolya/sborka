@@ -331,10 +331,44 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
     screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Не комната', if: gate })];
     const outside = roomIssues(doc).join('\n');
     expect(outside).toContain('Роли раздаёт только правило комнаты');
-    expect(outside).toContain('Роль, статус, дату игры');
+    expect(outside).toContain('Роль, статус и значение');
     doc.settings.room!.roles = [];
     screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Нет ролей' })];
     expect(roomIssues(doc).join('\n')).toContain('ролей нет');
+  });
+
+  it('AC-25 · задание: выдать и отметить, срок комнаты, правило «в срок комнаты», таймеры до срока и окно по дате; без срока, без ключа, без баллов в переменную — отклоняются', () => {
+    const { doc, screen, mine } = roomDoc();
+    doc.settings.room!.deadline = { mode: 'afterStart', amount: 2, unit: 'hours' };
+    const issue = { kind: 'task', command: 'issue', key: 'yolochka', text: 'Найдите ёлку', to: 'all', due: 'deadline', points: 5, variableId: mine, selfComplete: true, who: 'subject' } as const;
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered', count: 2 }, [issue], { name: 'Выдать' }),
+      createRule({ kind: 'room', event: 'taskDone', taskKey: 'yolochka' }, [{ kind: 'task', command: 'complete', key: 'yolochka', to: 'all', due: 'none', selfComplete: true, who: 'subject' }], { name: 'Готово' }),
+      createRule({ kind: 'roomTime', mode: 'deadline' }, [say], { name: 'Время вышло' }),
+    ];
+    screen.timer = { seconds: 60, onExpire: { kind: 'finish' }, toRoomDeadline: true };
+    screen.rules.push(createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'goTo', to: 'next' }], { name: 'Окно', if: { kind: 'roomDate', op: 'after', at: '2026-12-24T00:00' } }));
+    expect(roomIssues(doc)).toEqual([]);
+    // No deadline in the game: a task, a rule, a timer of the screen and a block that count to it are refused.
+    delete doc.settings.room!.deadline;
+    expect(roomIssues(doc).join('\n')).toContain('срок комнаты');
+    doc.settings.room!.deadline = { mode: 'afterStart', amount: 2, unit: 'hours' };
+    screen.timer = undefined;
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ ...issue, points: 5, variableId: undefined }], { name: 'Нет переменной' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите переменную');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ ...issue, to: 'role', roleId: 'net_takoi' }], { name: 'Нет роли' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите роль');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ kind: 'task', command: 'complete', key: 'nikakoe', to: 'all', due: 'none', selfComplete: true, who: 'subject' }], { name: 'Нет задания' })];
+    expect(roomIssues(doc).join('\n')).toContain('нигде в правилах не выдаётся');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [{ ...issue, to: 'subject' }], { name: 'Некому' })];
+    expect(roomIssues(doc).join('\n')).toContain('некому выдать');
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [issue], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Задания выдаёт и отмечает только правило комнаты');
+    // The window by date asks for a game, and for a date that is in the calendar.
+    doc.settings.room!.enabled = false;
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'goTo', to: 'next' }], { name: 'Окно', if: { kind: 'roomDate', op: 'after', at: '2026-02-31T00:00' } })];
+    expect(roomIssues(doc).join('\n')).toContain('только в совместной игре');
+    expect(roomIssues(doc).join('\n')).toContain('нет в календаре');
   });
 
   it('AC-21 · у ролей игры разные названия', () => {

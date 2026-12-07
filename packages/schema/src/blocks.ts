@@ -37,7 +37,8 @@ export const BLOCK_PROPS = {
   shape: z.strictObject({}), // B-06 — any S-02 shape
   animation: z.strictObject({ media, frame: int(0, 100000).optional() }), // B-07 — Lottie/WebP/APNG/WebM
   timer: z.strictObject({
-    mode: z.enum(['duration', 'until']).default('duration'),
+    /** `roomDeadline` (AC-25) — to the deadline of the room by the clock of the server; outside a game it runs `seconds`. */
+    mode: z.enum(['duration', 'until', 'roomDeadline']).default('duration'),
     seconds: int(1, 86400).default(60),
     until: z.iso.datetime().optional(),
     format: z.enum(['mm:ss', 'hh:mm:ss', 'seconds', 'words']).default('mm:ss'),

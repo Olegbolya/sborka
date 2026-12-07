@@ -1,5 +1,5 @@
 import { type Action, type Condition, type ProjectDocument, type Trigger } from '@blokum/schema';
-import { PROPERTY_TITLES, allBlocks } from './scenario-specs';
+import { PROPERTY_TITLES, allBlocks, issuedTasks } from './scenario-specs';
 
 /** P3.8 · SC-02 · a rule told in a sentence of plain Russian: «Когда нажали на «Кнопка» → прибавить 1 к «Очки»». */
 export interface Names {
@@ -10,6 +10,8 @@ export interface Names {
   services?: Map<string, string>;
   /** AC-21 · the roles of the game by id. */
   roles?: Map<string, string>;
+  /** AC-25 · the tasks the rules give out, by key. */
+  tasks?: Map<string, string>;
 }
 
 export function namesOf(doc: ProjectDocument): Names {
@@ -19,6 +21,7 @@ export function namesOf(doc: ProjectDocument): Names {
     screens: new Map(doc.screens.map((s) => [s.id, s.name])),
     services: new Map((doc.settings.room?.serviceMembers ?? []).map((m) => [m.id, m.name])),
     roles: new Map((doc.settings.room?.roles ?? []).map((r) => [r.id, r.name])),
+    tasks: new Map(issuedTasks(doc).map((t) => [t.key, t.text])),
   };
 }
 
@@ -75,10 +78,11 @@ export function describeTrigger(t: Trigger, n: Names): string {
     case 'key':
       return `нажали клавишу ${q(t.key)}`;
     case 'room':
-      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n, t.outcome, t.voteBlockId)}`;
+      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n, t.outcome, t.voteBlockId, t.taskKey)}`;
     case 'roomTime':
       if (t.mode === 'at') return `в игре наступило ${t.at ? t.at.replace('T', ' в ') : 'время'}`;
       if (t.mode === 'afterStart') return `через ${span(t.amount, t.unit)} после начала игры`;
+      if (t.mode === 'deadline') return 'наступил общий срок комнаты';
       if (t.mode === 'afterEvent') return `через ${span(t.amount, t.unit)} после события «${t.event ? roomEvent(t.event, t.count, undefined, n) : 'событие не выбрано'}»`;
       return `каждый день в ${t.time ?? '—'}`;
   }
@@ -95,10 +99,12 @@ export const ROOM_EVENT_TITLES: Record<string, string> = {
   variableChange: 'изменилась переменная комнаты',
   voteCast: 'голос подан',
   voteClosed: 'голосование закрылось',
+  taskDone: 'задание выполнено',
 };
 const OUTCOME_TITLES: Record<string, string> = { winner: 'есть победитель', tie: 'ничья', none: 'никто не проголосовал' };
 
-function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names, outcome?: string, voteBlockId?: string): string {
+function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names, outcome?: string, voteBlockId?: string, taskKey?: string): string {
+  if (event === 'taskDone') return taskKey ? `задание ${q(n.tasks?.get(taskKey) ?? 'задание удалено')} выполнено` : 'любое задание выполнено';
   if (event === 'voteClosed') return `голосование${voteBlockId ? ` ${block(n, voteBlockId)}` : ''} закрылось${outcome ? ` — ${OUTCOME_TITLES[outcome] ?? outcome}` : ''}`;
   if (event === 'gathered') return `собралось ${count ?? 2} ${plural(count ?? 2, 'участник', 'участника', 'участников')}`;
   if (event === 'variableChange') return variableId ? `изменилась переменная комнаты ${variable(n, variableId)}` : 'изменилась любая переменная комнаты';
@@ -208,6 +214,14 @@ export function describeAction(a: Action, n: Names): string {
         : a.command === 'change'
           ? `дать роль ${q(n.roles?.get(a.roleId ?? '') ?? 'роль не выбрана')} ${a.who === 'actor' ? 'тому, кто это сделал' : 'тому, о ком событие'}`
           : `раскрыть роль ${a.who === 'all' ? 'всех участников' : a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
+    case 'task': {
+      if (a.command === 'complete') return `отметить выполненным задание ${q(n.tasks?.get(a.key) ?? 'задание удалено')} ${a.who === 'all' ? 'у всех' : a.who === 'actor' ? 'у того, кто это сделал' : 'у того, о ком событие'}`;
+      const to = a.to === 'all' ? 'всем' : a.to === 'role' ? `участникам с ролью ${q(n.roles?.get(a.roleId ?? '') ?? 'роль не выбрана')}` : a.to === 'actor' ? 'тому, кто это сделал' : 'тому, о ком событие';
+      const due = a.due === 'deadline' ? ', срок — общий срок комнаты' : a.due === 'after' ? `, срок — через ${span(a.amount, a.unit)}` : a.due === 'at' ? `, срок — ${a.at?.replace('T', ' ') ?? 'не выбран'}` : '';
+      const pts = a.points ? `, ${a.points > 0 ? '+' : ''}${a.points} за выполнение` : '';
+      const text = a.text ?? '';
+      return `выдать ${to} задание ${q(text.length > 40 ? `${text.slice(0, 40)}…` : text)}${due}${pts}`;
+    }
     case 'excludeMember':
       return `${a.mode === 'return' ? 'вернуть в игру' : `исключить из игры (баллы ${a.points === 'reset' ? 'обнулить' : 'заморозить'})`} ${a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
     case 'if':

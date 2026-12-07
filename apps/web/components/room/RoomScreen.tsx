@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
 import { RoomChime, badgedTitle, isNotable, notificationBody } from '../../lib/play/room-notify';
-import { type RoomMessage, type RoomStateAnswer } from '../../lib/play/room-sync';
+import { type RoomMessage, type RoomStateAnswer, type RoomTaskCard } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
 import { Player } from '../play/Player';
 import './room.css';
@@ -107,6 +107,88 @@ export function feedOf(view: PlayOpen): FeedProps | null {
     if (found) return found;
   }
   return null;
+}
+
+/** AC-25 · «1:05:09» or «05:09»: the time left, as it is told on the page. */
+export function leftText(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${two(m)}:${two(sec)}`;
+}
+
+/** AC-25 · the clock of the server, ticking every second: the device's own clock plus how far it is from the server's. */
+function useServerNow(skew: number): number {
+  const [now, setNow] = useState(() => Date.now() + skew);
+  useEffect(() => {
+    setNow(Date.now() + skew);
+    const id = window.setInterval(() => setNow(Date.now() + skew), 1000);
+    return () => window.clearInterval(id);
+  }, [skew]);
+  return now;
+}
+
+/** AC-25 · the common countdown of the room and the member's tasks: the same time for everybody, counted by the clock of the server. */
+function TasksCard({ code, tasks, deadlineAt, skew, onDone }: { code: string; tasks: RoomTaskCard[]; deadlineAt: number | null; skew: number; onDone: (task: RoomTaskCard) => void }) {
+  const now = useServerNow(skew);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (deadlineAt === null && tasks.length === 0) return null;
+  const complete = async (task: RoomTaskCard) => {
+    setBusy(task.id);
+    setError(null);
+    try {
+      await api(`/rooms/${encodeURIComponent(code)}/tasks/${encodeURIComponent(task.id)}/complete`, { method: 'POST', body: {} });
+      onDone(task);
+    } catch (e) {
+      setError(isApiError(e) ? errorText(e) : 'Не удалось отметить задание. Попробуйте ещё раз.');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const left = (at: number) => at - now;
+  return (
+    <section className="rm-tasks" data-testid="room-tasks" aria-label="Задания">
+      {deadlineAt !== null && (
+        <p className="rm-deadline" data-testid="room-deadline" data-over={left(deadlineAt) <= 0 ? 'true' : 'false'}>
+          {left(deadlineAt) > 0 ? (
+            <>
+              До конца игры <strong data-testid="room-deadline-left">{leftText(left(deadlineAt))}</strong>
+            </>
+          ) : (
+            <strong data-testid="room-deadline-left">Время вышло</strong>
+          )}
+        </p>
+      )}
+      {tasks.length > 0 && <p className="rm-kicker">Ваши задания</p>}
+      {error && (
+        <p role="alert" className="rm-error" data-testid="room-task-error">
+          {error}
+        </p>
+      )}
+      <ul className="rm-task-list">
+        {tasks.map((t) => (
+          <li key={t.id} className="rm-task" data-testid="room-task" data-status={t.status} data-overdue={t.overdue || (t.status === 'OPEN' && t.dueAt !== null && left(t.dueAt) <= 0) ? 'true' : 'false'}>
+            <span className="rm-task-text">{t.text}</span>
+            <span className="rm-task-meta">
+              {t.status === 'DONE' ? 'Выполнено' : t.dueAt === null ? 'Без срока' : left(t.dueAt) > 0 ? <>Осталось <span data-testid="room-task-left">{leftText(left(t.dueAt))}</span></> : 'Срок вышел'}
+              {t.points ? ` · ${t.points > 0 ? '+' : ''}${t.points} ${plural(Math.abs(t.points), 'балл', 'балла', 'баллов')}` : ''}
+            </span>
+            {t.status === 'OPEN' &&
+              (t.selfComplete ? (
+                <button type="button" className="rm-btn rm-small" disabled={busy === t.id} onClick={() => void complete(t)} data-testid="room-task-done">
+                  Выполнено
+                </button>
+              ) : (
+                <small>Выполнение отмечает организатор.</small>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function RoomGame({ code, onStatus, onFeed, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
@@ -262,6 +344,9 @@ export function RoomScreen({ code }: { code: string }) {
   const [votes, setVotes] = useState<RoomVoteCard[]>([]);
   /** AC-21 · the roles this member knows (from the poll of `state`): their own and the explicit or revealed ones. */
   const [roles, setRoles] = useState<NonNullable<RoomStateAnswer['roles']>>({ mine: null, others: [] });
+  /** AC-25 · the tasks of this member and the clock of the game (from the poll of `state`). */
+  const [tasks, setTasks] = useState<RoomTaskCard[]>([]);
+  const [clock, setClock] = useState<{ skew: number; deadlineAt: number | null }>({ skew: 0, deadlineAt: null });
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
   const unread = useRef(0);
@@ -532,6 +617,7 @@ export function RoomScreen({ code }: { code: string }) {
             {roles.mine.secret && <small>Это тайная роль: другие её не видят, пока её не раскроют.</small>}
           </section>
         )}
+        <TasksCard code={code} tasks={tasks} deadlineAt={clock.deadlineAt} skew={clock.skew} onDone={(task) => setTasks((old) => old.map((x) => (x.id === task.id ? { ...x, status: 'DONE' as const } : x)))} />
         {feedProps === null && <RoomMessages messages={messages} meId={me.id} />}
         <RoomGame
           code={code}
@@ -543,6 +629,8 @@ export function RoomScreen({ code }: { code: string }) {
             takeEvents(answer, me.id);
             setVotes(answer.votes ?? []);
             setRoles(answer.roles ?? { mine: null, others: [] });
+            setTasks(answer.tasks ?? []);
+            setClock((old) => (old.skew === (answer.skew ?? 0) && old.deadlineAt === (answer.clock?.deadlineAt ?? null) ? old : { skew: answer.skew ?? 0, deadlineAt: answer.clock?.deadlineAt ?? null }));
           }}
         />
         <details className="rm-members" open>

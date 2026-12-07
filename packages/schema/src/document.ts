@@ -3,7 +3,7 @@ import { type Block, Block as BlockSchema } from './blocks.js';
 import { walkBlocks } from './walk.js';
 import { SCHEMA_VERSION } from './ids.js';
 import { Id, MediaRef, int, num } from './primitives.js';
-import { Condition, Rule, Variable } from './scenario.js';
+import { Condition, ROOM_MOMENT, Rule, Variable } from './scenario.js';
 import { Fill } from './style.js';
 import { ThemeTokens } from './theme.js';
 import { MediaByAnswer, ParticlesConfig, Transition } from './transitions.js';
@@ -40,7 +40,8 @@ export const Screen = z.strictObject({
   mediaByAnswer: MediaByAnswer.optional(),
   branches: z.array(BranchRule).max(50).default([]),
   rules: z.array(Rule).max(200).default([]),
-  timer: z.strictObject({ seconds: int(1, 3600), onExpire: BranchTarget }).optional(),
+  /** `toRoomDeadline` (AC-25) — in a game the timer runs to the deadline of the room, the same for everybody; `seconds` is the time outside a game. */
+  timer: z.strictObject({ seconds: int(1, 3600), onExpire: BranchTarget, toRoomDeadline: z.boolean().optional() }).optional(),
 });
 export type Screen = z.infer<typeof Screen>;
 
@@ -90,6 +91,18 @@ export const RoomRole = z.strictObject({
 });
 export type RoomRole = z.infer<typeof RoomRole>;
 
+/**
+ * AC-25 · the one deadline of a room (ADR-191): a moment on the clock of the game (`at`) or `amount` minutes or hours after its start. It is
+ * counted on the server, so every member sees the same time left; a timer of a screen or a block, a task and a rule «в срок комнаты» read it.
+ */
+export const RoomDeadline = z.strictObject({
+  mode: z.enum(['at', 'afterStart']),
+  at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
+  amount: int(1, 10000).optional(),
+  unit: z.enum(['minutes', 'hours']).optional(),
+});
+export type RoomDeadline = z.infer<typeof RoomDeadline>;
+
 /** TR-19 · the time zones of Russia the clock of a game may be set to (the creator's one). */
 export const ROOM_TIME_ZONES = [
   'Europe/Kaliningrad',
@@ -115,6 +128,8 @@ export const RoomSettings = z.strictObject({
   serviceMembers: z.array(ServiceMember).max(SERVICE_MEMBERS_MAX).optional(),
   /** AC-21 · the roles of the game. */
   roles: z.array(RoomRole).max(ROOM_ROLES_MAX).optional(),
+  /** AC-25 · the common countdown of the room; absent — the game has none. */
+  deadline: RoomDeadline.optional(),
   /** TR-19 · the clock of «в момент» and «каждый день в …»: the time zone of the creator; absent — Moscow. */
   timeZone: z.enum(ROOM_TIME_ZONES).optional(),
 });

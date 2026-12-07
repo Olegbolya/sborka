@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './columns.js';
 import { projectVersions, projects } from './projects.js';
 import { users } from './users.js';
@@ -95,7 +95,7 @@ export const roomMembers = pgTable(
  * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
  * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
  * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
- * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only; 'ROLE' — a role was dealt, given or revealed (AC-21), `memberId` — whose, `text` — what happened with the name of the role, for the organizer only (never sent to a member). Votes and the feed of the members come with P13.5…P13.7.
+ * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only; 'ROLE' — a role was dealt, given or revealed (AC-21), `memberId` — whose, `text` — what happened with the name of the role, for the organizer only (never sent to a member); 'TASK' — a task was given out or done (AC-25), `memberId` — whose, `text` — what happened, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(
@@ -193,4 +193,35 @@ export const roomVoteBallots = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('room_vote_ballots_one_uq').on(t.voteId, t.voterId)],
+);
+
+/**
+ * AC-25 · a task of a member (ADR-191): given by a rule of the room (`key` — the key of the action that gives it; one task of a key to
+ * one member) with the text, the term (`dueAt`, the clock of the server) and the points, which go to the variable `variableId` when it is
+ * done. `status`: 'OPEN' / 'DONE'; `doneBy`: 'member' (by themselves), 'organizer', 'rule' (an action of a rule); `doneById` — the member
+ * or the organizer user who did it.
+ */
+export const roomTasks = pgTable(
+  'room_tasks',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => roomMembers.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    dueAt: ts('due_at'),
+    points: doublePrecision('points'),
+    variableId: text('variable_id'),
+    selfComplete: boolean('self_complete').notNull().default(true),
+    status: text('status').notNull().default('OPEN'),
+    doneAt: ts('done_at'),
+    doneBy: text('done_by'),
+    doneById: text('done_by_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('room_tasks_one_uq').on(t.roomId, t.key, t.memberId), index('room_tasks_member_idx').on(t.roomId, t.memberId)],
 );

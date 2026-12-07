@@ -6,3 +6,5 @@ export * from './room-rules.js';
 export * from './draw-pairs.js';
 export * from './room-votes.js';
 export * from './room-roles.js';
+export * from './room-tasks.js';
+export * from './room-clock.js';

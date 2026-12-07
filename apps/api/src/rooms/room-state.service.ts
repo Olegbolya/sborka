@@ -2,12 +2,13 @@ import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gt, gte, inArray } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { type RoomChangeView, type RoomState, type RoomValues, type RoomViewer, type Rng, type VariableValue, type RoleView, applyRoomAction, roleView, roomChangeFor, roomValuesFor, visibleRoles } from '@blokum/engine';
+import { type RoomChangeView, type RoomState, type RoomValues, type RoomViewer, type Rng, type VariableValue, type RoleView, type TaskView, applyRoomAction, roleView, roomChangeFor, roomValuesFor, visibleRoles } from '@blokum/engine';
 import { type ProjectDocument, type Variable, createId } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 import { PlayService } from '../play/play.service.js';
 import { DB } from '../tokens.js';
 import { RoomRulesService } from './room-rules.service.js';
+import { type RoomClockView, RoomTasksService } from './room-tasks.service.js';
 import { type RoomVoteView, RoomVotesService } from './room-votes.service.js';
 import { type MemberRow, type RoomRow, RoomsService } from './rooms.service.js';
 
@@ -61,7 +62,7 @@ export interface RoomMessageDeletedView {
 export interface RoomNoticeView {
   seq: number;
   at: string;
-  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE';
+  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK';
   text: string;
 }
 
@@ -83,6 +84,9 @@ export interface RoomStateAnswer {
   votes: RoomVoteView[];
   /** AC-21 · the roles this member knows: their own (a secret one too) and the ones of others that are explicit or were revealed. Never a secret role of another member. */
   roles: { mine: RoleView | null; others: Array<{ memberId: string; role: RoleView }> };
+  /** AC-25 · the tasks of this member (nobody else's) and the clock of the game: the time of the server and the common deadline. */
+  tasks: TaskView[];
+  clock: RoomClockView;
 }
 
 export interface RoomJournal {
@@ -135,6 +139,7 @@ export class RoomStateService {
     private readonly play: PlayService,
     private readonly rules: RoomRulesService,
     private readonly votes: RoomVotesService,
+    private readonly tasks: RoomTasksService,
   ) {}
 
   /**
@@ -190,17 +195,20 @@ export class RoomStateService {
     const votes = await this.votes.viewsFor(room, { kind: 'member', id: me.id, status: me.status }, now);
     // AC-21 · the roles are not kept either: a role dealt or revealed shows at once, and each reader gets only what they may know.
     const roles = await this.rolesFor(room, me.id, me.status === 'EXCLUDED');
+    // AC-25 · the tasks and the clock are not kept either: the countdown must come with the time of the server of this very answer.
+    const tasks = me.status === 'EXCLUDED' ? [] : await this.tasks.mine(room, me.id, now);
+    const clock = await this.tasks.clock(room, now);
     const hit = this.cache.get(key);
-    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles };
+    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock };
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
     const answer = await this.build(room, viewer, since);
     // AC-24 · an excluded member stays a viewer: the feed (messages, no values of the game) and the results of the votes, nothing more.
     if (me.status === 'EXCLUDED') {
       const events = answer.events.filter((e) => e.kind === 'MESSAGE' || e.kind === 'MESSAGE_DELETED');
-      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles });
+      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock });
     }
-    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles });
+    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock });
   }
 
   /** AC-21 · the roles `memberId` may know: the own role and the explicit or revealed ones of the others; an excluded member knows none. */
@@ -335,7 +343,7 @@ export class RoomStateService {
       return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null };
     }
     if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
-    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
+    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
     if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
     if (!change) return null;

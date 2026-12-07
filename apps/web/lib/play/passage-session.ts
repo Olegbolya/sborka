@@ -7,6 +7,7 @@ import {
   type ValueParser,
   type ScoreTotals,
   type RoomActionRef,
+  type RoomClock,
   type RoomState,
   answerQuestion,
   applyRoomAction,
@@ -18,6 +19,7 @@ import {
   goBack,
   navigate,
   normalizeAnswer,
+  roomDateCheck,
   runText,
   screenTimer,
   scoreTotals,
@@ -128,7 +130,8 @@ export class PassageSession {
     // A rule that never fits: the engine then skips the result screens at «дальше» and finishes after the last other screen.
     this.flowDoc = this.scoring === 'server' ? { ...doc, results: doc.screens.filter((sc) => sc.kind === 'result').map((sc) => ({ kind: 'scoreRange' as const, id: `skip_${sc.id}`, key: '', screenId: sc.id, min: Number.POSITIVE_INFINITY, max: Number.POSITIVE_INFINITY })) } : doc;
     const seed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
-    this.now = options.now ?? Date.now;
+    this.rawNow = options.now ?? Date.now;
+    this.now = () => this.rawNow() + this.skew;
     this.rng = createRng(seed);
     this.runtime = createRuntime(doc, { seed, ...(options.parseValue ? { parseValue: options.parseValue } : {}), randomSource: options.hooks?.random ? { next: options.hooks.random.next } : { next: () => Math.random() }, ...(options.hooks?.random ? { drawWheel: options.hooks.random.drawWheel } : {}), startedAt: this.now(), ...(options.debug ? { debug: options.debug } : {}) });
     this.store = new RuntimeStore(this.runtime, (effects) => this.onEffects(effects), options.scheduler);
@@ -144,7 +147,12 @@ export class PassageSession {
     this.armTimer();
   }
 
+  private readonly rawNow: () => number;
+  /** The time of this passage: the clock of the device corrected by how far it is from the server's (CN-07, AC-25), so a clock set wrong changes nothing in a room. */
   private readonly now: () => number;
+  private skew = 0;
+  private deadlineAt: number | null = null;
+  private roomClock: RoomClock | null = null;
 
   subscribe = (fn: () => void): (() => void) => {
     this.listeners.add(fn);
@@ -154,7 +162,7 @@ export class PassageSession {
   getSnapshot = (): PassageView => this.view;
 
   private env() {
-    return { now: this.now(), rng: this.rng, random: { next: () => Math.random() } };
+    return { now: this.now(), rng: this.rng, random: { next: () => Math.random() }, ...(this.roomClock ? { roomDate: roomDateCheck(this.roomClock) } : {}) };
   }
 
   /** Flow state with what the runtime knows now (it owns answers and variables). */
@@ -211,6 +219,22 @@ export class PassageSession {
     const { variableId, after } = r.change;
     // After the step that asked for it: the variable changes as a separate step, its «переменная изменилась» rules run then.
     queueMicrotask(() => this.setVariable(variableId, after));
+  }
+
+  /**
+   * CN-07, AC-25 · the clock of the game from the server: how far the device's clock is from it, the common deadline and the clock of the game.
+   * The windows «по дате» and the timers «до срока комнаты» then follow the server, and the timer of the screen is set again.
+   */
+  setRoomClock(clock: { skew: number; deadlineAt: number | null; timeZone: string }): void {
+    const first = this.roomClock === null;
+    const moved = Math.abs(clock.skew - this.skew) > 500 || clock.deadlineAt !== this.deadlineAt;
+    this.skew = clock.skew;
+    this.deadlineAt = clock.deadlineAt;
+    this.roomClock = { now: this.now, timeZone: clock.timeZone, deadlineAt: clock.deadlineAt };
+    this.runtime.setRoomClock(this.roomClock);
+    if (!first && !moved) return;
+    this.armTimer();
+    this.publish();
   }
 
   /** AC-21 · the member's own role in the room changed (dealt, given): the texts with `{{моя_роль}}` show it at once. */
@@ -411,11 +435,11 @@ export class PassageSession {
   private armTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const t = this.ended ? null : screenTimer(this.doc, this.flow);
+    const t = this.ended ? null : screenTimer(this.doc, this.flow, this.deadlineAt);
     if (!t) return;
     this.timer = setTimeout(() => {
       try {
-        const nav = expireTimer(this.flowDoc, this.synced(), this.env());
+        const nav = expireTimer(this.flowDoc, this.synced(), this.env(), this.deadlineAt);
         this.arrive(nav.state, nav.to);
       } catch (e) {
         if (!(e instanceof FlowError)) throw e;

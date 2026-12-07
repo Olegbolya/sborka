@@ -30,6 +30,8 @@ export interface FlowEnv {
   /** Live visibility from the runtime; without it `initiallyHidden` and `visibleIf` decide. */
   isVisible?: (blockId: string) => boolean;
   blockState?: ConditionContext['blockState'];
+  /** CN-07 · «сейчас позже / раньше даты» by the clock of the server, in a room. */
+  roomDate?: ConditionContext['roomDate'];
 }
 
 export interface Navigation {
@@ -62,6 +64,7 @@ const contextOf = (doc: ProjectDocument, state: FlowState, env: FlowEnv): Condit
   rng: env.rng,
   random: env.random,
   ...(env.blockState ? { blockState: env.blockState } : {}),
+  ...(env.roomDate ? { roomDate: env.roomDate } : {}),
 });
 
 /** A new passage: first screen, initial values of variables (VR-01). */
@@ -189,9 +192,12 @@ export function goBack(doc: ProjectDocument, state: FlowState, env: FlowEnv): Na
 }
 
 /** Timer of the current screen as data (L-06); null when the screen has none. */
-export function screenTimer(doc: ProjectDocument, state: FlowState): { seconds: number; endsAt: number; onExpire: BranchTarget } | null {
+export function screenTimer(doc: ProjectDocument, state: FlowState, deadlineAt: number | null = null): { seconds: number; endsAt: number; onExpire: BranchTarget } | null {
   const timer = screenById(doc, state.screenId)?.timer;
-  return timer ? { seconds: timer.seconds, endsAt: state.screenStartedAt + timer.seconds * 1000, onExpire: timer.onExpire } : null;
+  if (!timer) return null;
+  // AC-25 · in a room the timer of the screen may run to the deadline of the room (by the clock of the server); without one it runs `seconds`.
+  if (timer.toRoomDeadline && deadlineAt !== null) return { seconds: Math.max(0, Math.round((deadlineAt - state.screenStartedAt) / 1000)), endsAt: deadlineAt, onExpire: timer.onExpire };
+  return { seconds: timer.seconds, endsAt: state.screenStartedAt + timer.seconds * 1000, onExpire: timer.onExpire };
 }
 
 /** Allowed early arrival of the «time is up» event (clock drift and network), in ms. */
@@ -201,9 +207,9 @@ export const TIMER_TOLERANCE_MS = 1000;
  * Time of the screen is up (L-06): goes where the creator set, without the required-answer check.
  * The server refuses an expiry that comes noticeably before the end — a protection against skipping.
  */
-export function expireTimer(doc: ProjectDocument, state: FlowState, env: FlowEnv): Navigation {
+export function expireTimer(doc: ProjectDocument, state: FlowState, env: FlowEnv, deadlineAt: number | null = null): Navigation {
   currentScreen(doc, state);
-  const timer = screenTimer(doc, state);
+  const timer = screenTimer(doc, state, deadlineAt);
   if (!timer) throw new FlowError('NO_TIMER', 'На этом экране нет таймера');
   if (env.now + TIMER_TOLERANCE_MS < timer.endsAt) throw new FlowError('TIMER_NOT_EXPIRED', 'Время ещё не вышло');
   return goToTarget(doc, state, timer.onExpire, env);

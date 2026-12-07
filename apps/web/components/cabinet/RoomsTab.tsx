@@ -27,7 +27,7 @@ type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
 type JournalNotice =
   | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
   | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
-  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE'; text: string };
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK'; text: string };
 type JournalEvent = JournalChange | JournalNotice;
 interface JournalChange {
   seq: number;
@@ -193,7 +193,7 @@ function RoomJournal({ journal }: { journal: Journal }) {
               </>
             ) : e.kind === 'ALARM' ? (
               <strong>Тревога: {e.text}</strong>
-            ) : e.kind === 'MEMBER_STATUS' || e.kind === 'ROLE' ? (
+            ) : e.kind === 'MEMBER_STATUS' || e.kind === 'ROLE' || e.kind === 'TASK' ? (
               <>{e.text}</>
             ) : (
               <>правило не выполнено: {e.text}</>
@@ -274,6 +274,65 @@ function RoomRoles({ base, panel, active, onPanel, setError }: { base: string; p
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+interface TasksPanel {
+  tasks: Array<{ id: string; key: string; memberId: string; memberName: string; text: string; dueAt: number | null; points: number | null; selfComplete: boolean; status: 'OPEN' | 'DONE'; overdue: boolean; doneBy: 'member' | 'organizer' | 'rule' | null }>;
+  clock: { now: number; deadlineAt: number | null; timeZone: string };
+}
+
+const DONE_BY = { member: 'сам участник', organizer: 'организатор', rule: 'правило' } as const;
+
+/**
+ * AC-25 · the tasks of the game for its organizer: the common deadline, every task with whose it is, its term and points, and «Отметить
+ * выполненным» for any open one (the points go to the member, the journal tells who marked it). The terms are the server's.
+ */
+function RoomTasks({ base, panel, active, onPanel, setError }: { base: string; panel: TasksPanel; active: boolean; onPanel: (p: TasksPanel) => void; setError: (e: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  if (panel.tasks.length === 0 && panel.clock.deadlineAt === null) return null;
+  const at = (ms: number) => new Date(ms).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const complete = async (id: string) => {
+    setError('');
+    setBusy(id);
+    try {
+      await send(`${base}/tasks/${id}/complete`, {});
+      onPanel(await request<TasksPanel>('GET', `${base}/tasks`));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div data-testid="room-tasks-panel" style={{ marginTop: 12, borderTop: '1px solid var(--border, #eee)', paddingTop: 8 }}>
+      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Задания</h4>
+      {panel.clock.deadlineAt !== null && (
+        <p style={{ ...note, margin: '0 0 6px' }} data-testid="room-tasks-deadline">
+          Общий срок игры: {at(panel.clock.deadlineAt)}
+        </p>
+      )}
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14, display: 'grid', gap: 6 }}>
+        {panel.tasks.map((t) => (
+          <li key={t.id} data-testid={`room-task-row-${t.id}`} data-status={t.status} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <span style={{ overflowWrap: 'anywhere', flex: '1 1 200px' }}>
+              <strong>{t.memberName}</strong>: {t.text}
+              <span style={note}>
+                {' '}
+                {t.status === 'DONE' ? `выполнено (${t.doneBy ? DONE_BY[t.doneBy] : '—'})` : t.overdue ? 'срок вышел' : t.dueAt === null ? 'без срока' : `срок: ${at(t.dueAt)}`}
+                {t.points ? ` · ${t.points > 0 ? '+' : ''}${t.points} ${plural(Math.abs(t.points), 'балл', 'балла', 'баллов')}` : ''}
+                {t.selfComplete ? '' : ' · отмечает организатор'}
+              </span>
+            </span>
+            {active && t.status === 'OPEN' && (
+              <button type="button" style={btnSecondary} disabled={busy === t.id} onClick={() => void complete(t.id)} data-testid={`room-task-complete-${t.id}`}>
+                Отметить выполненным
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -495,6 +554,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
   const [draws, setDraws] = useState<Draw[]>([]);
   const [votes, setVotes] = useState<VotesPanel | null>(null);
   const [rolesPanel, setRolesPanel] = useState<RolesPanel | null>(null);
+  const [tasksPanel, setTasksPanel] = useState<TasksPanel | null>(null);
   /** AC-24 · what happens to the points of a member excluded by hand. */
   const [points, setPoints] = useState<'freeze' | 'reset'>('freeze');
   const [live, setLive] = useState<Room>(room);
@@ -513,6 +573,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setDraws((await request<{ draws: Draw[] }>('GET', `/projects/${projectId}/rooms/${room.code}/draws`)).draws);
       setVotes(await request<VotesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/votes`));
       setRolesPanel(await request<RolesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/roles`));
+      setTasksPanel(await request<TasksPanel>('GET', `/projects/${projectId}/rooms/${room.code}/tasks`));
     }
   }, [projectId, room.code, open]);
 
@@ -651,6 +712,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
         </label>
       )}
       {open && votes && <RoomVotes base={`/projects/${projectId}/rooms/${room.code}`} panel={votes} services={(members ?? []).filter((m) => m.isService)} active={active} onPanel={setVotes} setError={setError} />}
+      {open && tasksPanel && <RoomTasks base={`/projects/${projectId}/rooms/${room.code}`} panel={tasksPanel} active={active} onPanel={setTasksPanel} setError={setError} />}
       {open && rolesPanel && <RoomRoles base={`/projects/${projectId}/rooms/${room.code}`} panel={rolesPanel} active={active} onPanel={setRolesPanel} setError={setError} />}
       {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
       {open && journal && <RoomJournal journal={journal} />}

@@ -28,7 +28,7 @@ export type Target = z.infer<typeof Target>;
  * TR-17, TR-18 · the events of a room («Совместная игра», §17) a rule can wait for: `voteCast` — a vote was given (the event is about the
  * member who voted, never about whom), `voteClosed` — a vote closed (about the winner, when there is one).
  */
-export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed'] as const;
+export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed', 'taskDone'] as const;
 /** TR-18 · how a vote closed: one winner, a tie of the first places, or nobody voted. */
 export const VOTE_OUTCOMES = ['winner', 'tie', 'none'] as const;
 export type VoteOutcome = (typeof VOTE_OUTCOMES)[number];
@@ -72,7 +72,7 @@ export const Trigger = z.discriminatedUnion('kind', [
    * TR-17 · an event of a room: it happens on the server and the rule runs there, for the whole room. `count` — «собралось N
    * участников»; `variableId` — the room variable that changed.
    */
-  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional(), outcome: z.enum(VOTE_OUTCOMES).optional(), voteBlockId: Id.optional() }),
+  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional(), outcome: z.enum(VOTE_OUTCOMES).optional(), voteBlockId: Id.optional(), taskKey: Id.optional() }),
   /**
    * TR-19 · by the time of a room, on the server, even if nobody has the page open: `at` — at a moment on the clock of the time zone of
    * the game; `afterStart` / `afterEvent` — `amount` minutes or hours after the start of the game or after an event of the room;
@@ -80,7 +80,7 @@ export const Trigger = z.discriminatedUnion('kind', [
    */
   z.strictObject({
     kind: z.literal('roomTime'),
-    mode: z.enum(['at', 'afterStart', 'afterEvent', 'daily']),
+    mode: z.enum(['at', 'afterStart', 'afterEvent', 'daily', 'deadline']),
     at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
     amount: int(1, 10000).optional(),
     unit: z.enum(['minutes', 'hours']).optional(),
@@ -284,6 +284,27 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     kind: z.literal('roles'),
     command: z.enum(['deal', 'change', 'reveal']),
     roleId: Id.optional(),
+    who: z.enum(['subject', 'actor', 'all']).default('subject'),
+  }),
+  /**
+   * AC-25 · a task (ADR-191): `issue` — give the task `key` (text, to whom: everybody / the member of the event / the one who did it / a role,
+   * the term, the points and who may mark it done); `complete` — mark the task `key` done for the member of the event (or the one who did it,
+   * or everybody who has it). Points go to the variable `variableId` of the room of the one who did the task.
+   */
+  z.strictObject({
+    kind: z.literal('task'),
+    command: z.enum(['issue', 'complete']),
+    key: Id,
+    text: z.string().trim().max(300).optional(),
+    to: z.enum(['all', 'subject', 'actor', 'role']).default('all'),
+    roleId: Id.optional(),
+    due: z.enum(['none', 'deadline', 'after', 'at']).default('none'),
+    amount: int(1, 10000).optional(),
+    unit: z.enum(['minutes', 'hours']).optional(),
+    at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
+    points: num(-100000, 100000).optional(),
+    variableId: Id.optional(),
+    selfComplete: z.boolean().default(true),
     who: z.enum(['subject', 'actor', 'all']).default('subject'),
   }),
   z.strictObject({

@@ -1,5 +1,5 @@
 'use client';
-import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, ROOM_ROLES_MAX, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, type RoomDeadline, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, ROOM_ROLES_MAX, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
@@ -353,8 +353,78 @@ function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
             options={ROOM_TIME_ZONE_TITLES}
             onChange={(v) => set({ timeZone: v }, 'Часы игры')}
           />
+          <DeadlineBlock deadline={room.deadline} />
           <ServiceMembersBlock members={room.serviceMembers ?? []} />
           <RolesBlock roles={room.roles ?? []} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * AC-25 · «Общий срок»: the one countdown of the room, the same for everybody (counted by the clock of the server): a moment on the clock
+ * of the game or so long after its start. The timer of a screen, a timer block, a task and the rule «в срок комнаты» may count to it.
+ */
+function DeadlineBlock({ deadline }: { deadline: RoomDeadline | undefined }) {
+  const apply = useEditor((s) => s.apply);
+  const put = (next: RoomDeadline | undefined, label: string) =>
+    apply(
+      setSettings((s) => {
+        const room = s.room ?? { enabled: true, journal: 'organizer' as const };
+        const { deadline: _drop, ...rest } = room;
+        return { ...s, room: next ? { ...rest, deadline: next } : rest };
+      }),
+      { label },
+    );
+  const tomorrow = () => {
+    const d = new Date(Date.now() + 86_400_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T18:00`;
+  };
+  return (
+    <div className="ed-section" data-testid="room-deadline-settings">
+      <h3>Общий срок игры</h3>
+      <p className="ed-hint">Один обратный отсчёт на всю комнату: у всех участников он показывает одно и то же время, даже если часы на телефонах идут по-разному. К нему можно привязать таймер экрана, блок «Таймер», задания и правило «Время игры → в срок комнаты».</p>
+      <Toggle control="settings.room.deadline" label="В игре есть общий срок" value={deadline !== undefined} onChange={(v) => put(v ? { mode: 'afterStart', amount: 1, unit: 'hours' } : undefined, 'Общий срок игры')} />
+      {deadline && (
+        <>
+          <SelectInput<RoomDeadline['mode']>
+            control="settings.room.deadline.mode"
+            label="Когда наступает срок"
+            value={deadline.mode}
+            options={[
+              ['afterStart', 'Через время после начала игры'],
+              ['at', 'В момент по часам игры'],
+            ]}
+            onChange={(v) => put(v === 'at' ? { mode: 'at', at: deadline.at ?? tomorrow() } : { mode: 'afterStart', amount: deadline.amount ?? 1, unit: deadline.unit ?? 'hours' }, 'Общий срок игры')}
+          />
+          {deadline.mode === 'afterStart' ? (
+            <>
+              <NumberInput control="settings.room.deadline.amount" label="Через сколько" value={deadline.amount ?? 1} min={1} max={10000} step={1} onChange={(n) => put({ ...deadline, amount: Math.max(1, Math.min(10000, Math.round(n))) }, 'Общий срок игры')} />
+              <SelectInput<NonNullable<RoomDeadline['unit']>>
+                control="settings.room.deadline.unit"
+                label="Чего"
+                value={deadline.unit ?? 'hours'}
+                options={[
+                  ['minutes', 'минут'],
+                  ['hours', 'часов'],
+                ]}
+                onChange={(v) => put({ ...deadline, unit: v }, 'Общий срок игры')}
+              />
+            </>
+          ) : (
+            <label className="ed-field" data-control="settings.room.deadline.at">
+              <span>Дата и время по часам игры</span>
+              <input
+                type="datetime-local"
+                aria-label="Дата и время срока"
+                value={deadline.at ?? ''}
+                onChange={(e) => {
+                  if (e.target.value !== '') put({ ...deadline, at: e.target.value.slice(0, 16) }, 'Общий срок игры');
+                }}
+              />
+            </label>
+          )}
         </>
       )}
     </div>

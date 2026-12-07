@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type Db, type RoomJobSink, runRoomEvent } from '@blokum/db';
-import { type RoomEvent, startJobs } from '@blokum/engine';
+import { type RoomEvent, roomDeadlineAt, startJobs, zonedToUtc } from '@blokum/engine';
 import type { Logger } from '@blokum/observability';
 import type { ProjectDocument } from '@blokum/schema';
 import { DB, LOGGER, ROOM_SCHEDULE } from '../tokens.js';
@@ -30,7 +30,10 @@ export class RoomRulesService {
 
   /** TR-19 · the jobs of a room from its start: «в момент», «через N от начала», the first «каждый день». */
   async scheduleStart(roomId: string, doc: ProjectDocument, startedAt: Date): Promise<void> {
-    const jobs = startJobs(doc, doc.settings.room?.timeZone ?? 'Europe/Moscow', startedAt.getTime()).map((j) => ({ roomId, ...j }));
+    const timeZone = doc.settings.room?.timeZone ?? 'Europe/Moscow';
+    // AC-25 · «в срок комнаты»: the rules that wait for the deadline of the room are set on its moment.
+    const deadlineAt = roomDeadlineAt(doc.settings.room?.deadline, timeZone, startedAt.getTime(), zonedToUtc);
+    const jobs = startJobs(doc, timeZone, startedAt.getTime(), deadlineAt).map((j) => ({ roomId, ...j }));
     try {
       await this.sink(jobs);
     } catch (err) {

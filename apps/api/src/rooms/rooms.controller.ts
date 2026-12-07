@@ -10,6 +10,7 @@ import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomDrawService } from './room-draw.service.js';
 import { RoomRolesService } from './room-roles.service.js';
+import { RoomTasksService } from './room-tasks.service.js';
 import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
@@ -49,6 +50,7 @@ export class RoomsController {
     private readonly roomMembers: RoomMembersService,
     private readonly roomFeed: RoomFeedService,
     private readonly roomVotes: RoomVotesService,
+    private readonly roomTasks: RoomTasksService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -122,6 +124,13 @@ export class RoomsController {
     return this.roomVotes.cast(code, cookieOf(req, roomCookieName(code)), voteId, body ?? {});
   }
 
+  /** AC-25 · a member marks their own task done (if the task allows it); the answer is the task. */
+  @Post(':code/tasks/:taskId/complete')
+  @HttpCode(200)
+  completeTask(@Param('code') code: string, @Param('taskId') taskId: string, @Req() req: Request) {
+    return this.roomTasks.complete(code, cookieOf(req, roomCookieName(code)), taskId);
+  }
+
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
   @Get(':code/play')
   play(@Param('code') code: string, @Req() req: Request) {
@@ -171,6 +180,7 @@ export class ProjectRoomsController {
     private readonly roomDraw: RoomDrawService,
     private readonly roomRoles: RoomRolesService,
     private readonly roomVotes: RoomVotesService,
+    private readonly roomTasks: RoomTasksService,
   ) {}
 
   /** B-28, D-23 · the blocks of votes, the votes of the game and the journal of the ballots (who voted for whom — for the organizer only). */
@@ -225,6 +235,19 @@ export class ProjectRoomsController {
   @HttpCode(200)
   swap(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown; a?: unknown; b?: unknown }, @CurrentUser() user: RequestUser) {
     return this.roomDraw.swap(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-25 · the tasks of the game with whose they are, and the clock of the game. */
+  @Get(':code/tasks')
+  tasks(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomTasks.panel(user.id, projectId, code);
+  }
+
+  /** AC-25 · the organizer marks a task done. */
+  @Post(':code/tasks/:taskId/complete')
+  @HttpCode(200)
+  completeTaskByOrganizer(@Param('projectId') projectId: string, @Param('code') code: string, @Param('taskId') taskId: string, @CurrentUser() user: RequestUser) {
+    return this.roomTasks.completeByOrganizer(user.id, projectId, code, taskId);
   }
 
   /** AC-21 · who holds which role: the roles of the game and the members with theirs. */

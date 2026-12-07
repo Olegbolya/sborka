@@ -3,6 +3,8 @@ import { type VariableValue, evaluateCondition } from './flow/conditions.js';
 import { formatValue } from './flow/substitute.js';
 import { runDraw } from './draw-pairs.js';
 import { type RoleHolder, dealRoles, memberStatusOf } from './room-roles.js';
+import { zonedToUtc } from './zoned.js';
+import { type TaskInfo, awardTaskPoints, taskDueAt, taskHolders, taskRecipients } from './room-tasks.js';
 import { excludeMember } from './room-votes.js';
 import { type Rng } from './random.js';
 import { type RoomChange, type RoomState, roomValue } from './room.js';
@@ -15,6 +17,7 @@ import { applyVariableOp } from './runtime/runtime.js';
  * run changes and says. The server keeps the lock, the journal and the limit of runs; nothing here touches a database or a clock.
  */
 
+export { zonedToUtc };
 export type RoomTrigger = Extract<Trigger, { kind: 'room' }>;
 export type RoomTimeTrigger = Extract<Trigger, { kind: 'roomTime' }>;
 export type SendMessage = Extract<Action, { kind: 'sendMessage' }>;
@@ -50,13 +53,16 @@ export interface RoomEvent {
   /** TR-18 · how the vote that closed ended; `voteBlockId` — the block it was opened from. */
   outcome?: 'winner' | 'tie' | 'none';
   voteBlockId?: string;
+  /** AC-25 · the key of the task that was done. */
+  taskKey?: string;
 }
 
 /** The members who play and are in the game: what «собралось N участников» counts. */
 export const playersInGame = (members: readonly RoomMemberInfo[]): number => members.filter((m) => !m.isService && m.status === 'IN_GAME').length;
 
 /** Does the trigger of the rule wait for this event. «Собралось N» is a join that brought the players to N or more. */
-export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined; outcome?: string | undefined; voteBlockId?: string | undefined }, event: RoomEvent): boolean {
+export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined; outcome?: string | undefined; voteBlockId?: string | undefined; taskKey?: string | undefined }, event: RoomEvent): boolean {
+  if (trigger.event === 'taskDone') return event.kind === 'taskDone' && (trigger.taskKey === undefined || trigger.taskKey === event.taskKey);
   if (trigger.event === 'voteClosed') return event.kind === 'voteClosed' && (trigger.outcome === undefined || trigger.outcome === event.outcome) && (trigger.voteBlockId === undefined || trigger.voteBlockId === event.voteBlockId);
   if (trigger.event === 'gathered') return event.kind === 'joined' && (event.players ?? 0) >= (trigger.count ?? 2);
   if (trigger.event === 'variableChange') return event.kind === 'variableChange' && (trigger.variableId === undefined || trigger.variableId === event.variableId);
@@ -96,25 +102,6 @@ export interface RoomJob {
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
-/** The offset of the time zone from UTC at a moment, in ms (Moscow: +3 h). */
-function zoneOffset(timeZone: string, at: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(at));
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-  return asUtc - Math.floor(at / 1000) * 1000;
-}
-
-/** A time on the clock of a time zone (`2026-12-31T18:00` or with seconds) as a moment in UTC. */
-export function zonedToUtc(local: string, timeZone: string): number {
-  const [date = '', time = ''] = local.split('T');
-  const [y = 0, mo = 1, d = 1] = date.split('-').map(Number);
-  const [h = 0, mi = 0, s = 0] = time.split(':').map(Number);
-  const naive = Date.UTC(y, mo - 1, d, h, mi, s);
-  // The offset is taken at the guess and once more at the result: right also on a day the clock of the zone moved.
-  const first = naive - zoneOffset(timeZone, naive);
-  return naive - zoneOffset(timeZone, first);
-}
-
 /** «Каждый день в ЧЧ:ММ»: the first such moment after `after`. */
 export function nextDaily(time: string, timeZone: string, after: number): number {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(after));
@@ -127,8 +114,8 @@ export function nextDaily(time: string, timeZone: string, after: number): number
 /** «Через N минут / часов» in ms. */
 export const roomDelayMs = (t: Pick<RoomTimeTrigger, 'amount' | 'unit'>): number => (t.amount ?? 1) * (t.unit === 'hours' ? 60 * MINUTE : MINUTE);
 
-/** The jobs a room has from its start: «в момент» (not past), «через N от начала», the first «каждый день». */
-export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number): RoomJob[] {
+/** The jobs a room has from its start: «в момент» (not past), «через N от начала», the first «каждый день», «в срок комнаты». */
+export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number, deadlineAt: number | null = null): RoomJob[] {
   const jobs: RoomJob[] = [];
   for (const rule of allRules(doc)) {
     if (!rule.enabled || rule.when.kind !== 'roomTime') continue;
@@ -137,6 +124,8 @@ export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number): R
     if (t.mode === 'at' && t.at) at = zonedToUtc(t.at, timeZone);
     if (t.mode === 'afterStart') at = startedAt + roomDelayMs(t);
     if (t.mode === 'daily' && t.time) at = nextDaily(t.time, timeZone, startedAt);
+    // AC-25 · «в срок комнаты»: the moment of the deadline of the room, the same for every rule that waits for it.
+    if (t.mode === 'deadline') at = deadlineAt;
     if (at !== null && at >= startedAt) jobs.push({ ruleId: rule.id, at, actor: null, subject: null });
   }
   return jobs;
@@ -187,7 +176,15 @@ export interface RoomRunInput {
   /** CN-07 · the moment of the run (ms since 1970) and the time zone of the game, for «сейчас позже / раньше даты». */
   now?: number;
   timeZone?: string;
+  /** AC-25 · the deadline of the room (ms since 1970, UTC) and the tasks the members have now. */
+  deadlineAt?: number | null;
+  tasks?: readonly TaskInfo[];
 }
+
+/** AC-25 · a task a run gave out or closed: the server writes it. */
+export type TaskOutcome =
+  | { op: 'issue'; key: string; memberId: string; text: string; dueAt: number | null; points: number | null; variableId: string | null; selfComplete: boolean }
+  | { op: 'complete'; key: string; memberId: string; text: string };
 
 export interface RoomRunResult {
   state: RoomState;
@@ -197,6 +194,8 @@ export interface RoomRunResult {
   statuses: Array<{ memberId: string; status: 'EXCLUDED' | 'IN_GAME' }>;
   /** AC-21 · the roles this run dealt, changed or revealed: the server writes them. `how` — what happened to the role. */
   roles: Array<{ memberId: string; role: string | null; revealed: boolean; how: 'deal' | 'change' | 'reveal' }>;
+  /** AC-25 · the tasks this run gave out or marked done (each done task already paid its points into `changes`). */
+  tasks: TaskOutcome[];
   /** «Изменилась переменная» of the room for each change: the rules of the room wait for these too. */
   events: RoomEvent[];
   /** What could not be done (a value that did not fit, a message nobody gets): the organizer sees it in the journal. */
@@ -245,7 +244,7 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
  */
 export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const { doc, rule, event, members, rng } = input;
-  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], roles: [], events: [], problems: [] };
+  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], roles: [], tasks: [], events: [], problems: [] };
   // The members as the run goes on: an exclusion of an earlier action is seen by the later ones.
   const people = members.map((m) => ({ ...m }));
   const about = subjectOf(event);
@@ -298,6 +297,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       else if (a.kind === 'drawPairs') drawPairs(a);
       else if (a.kind === 'excludeMember') exclude(a);
       else if (a.kind === 'roles') roleAction(a);
+      else if (a.kind === 'task') taskAction(a);
       else out.problems.push('Это действие правило комнаты не выполняет');
     }
     return true;
@@ -431,6 +431,40 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       return;
     }
     if (p.role !== a.roleId) set(p.id, a.roleId, false, 'change');
+  };
+  // AC-25 · give a task out (once to a member: the same key again does not give it twice) or mark it done for a member, paying its points.
+  const taskAction = (a: Extract<Action, { kind: 'task' }>) => {
+    const known = [...(input.tasks ?? []), ...out.tasks.filter((x) => x.op === 'issue').map((x) => ({ key: x.key, memberId: x.memberId }))];
+    if (a.command === 'issue') {
+      const to = taskRecipients(a, people, event);
+      if (to.length === 0) {
+        out.problems.push('Задание некому выдать: подходящих участников в игре нет');
+        return;
+      }
+      const deadlineAt = input.deadlineAt ?? null;
+      const dueAt = taskDueAt(a, { now, deadlineAt, timeZone, zoned: zonedToUtc });
+      if (a.due === 'deadline' && dueAt === null) out.problems.push('У игры нет общего срока — задание выдано без срока');
+      for (const memberId of to) {
+        if (known.some((k) => k.key === a.key && k.memberId === memberId)) continue;
+        out.tasks.push({ op: 'issue', key: a.key, memberId, text: a.text ?? '', dueAt, points: a.points ?? null, variableId: a.variableId ?? null, selfComplete: a.selfComplete });
+      }
+      return;
+    }
+    const holders = taskHolders(a.who, input.tasks ?? [], a.key, event).filter((t) => !out.tasks.some((x) => x.op === 'complete' && x.key === a.key && x.memberId === t.memberId));
+    if (holders.length === 0) out.problems.push('Отмечать некому: такого невыполненного задания у участника нет');
+    for (const t of holders) {
+      const paid = awardTaskPoints(doc.variables, out.state, t, people.find((m) => m.id === t.memberId));
+      if (!paid.ok) out.problems.push(paid.error);
+      else {
+        out.state = paid.state;
+        if (paid.change) {
+          out.changes.push({ ruleId: rule.id, ...paid.change });
+          out.events.push({ kind: 'variableChange', actor: null, subject: t.memberId, variableId: paid.change.variableId });
+        }
+      }
+      out.tasks.push({ op: 'complete', key: a.key, memberId: t.memberId, text: t.text });
+      out.events.push({ kind: 'taskDone', actor: null, subject: t.memberId, taskKey: a.key });
+    }
   };
   walk(rule.do, 0);
   return out;
