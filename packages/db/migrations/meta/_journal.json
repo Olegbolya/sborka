@@ -344,6 +344,13 @@
       "when": 1796671920011,
       "tag": "0048_famous_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796673241354,
+      "tag": "0049_third_clint_barton",
+      "breakpoints": true
     }
   ]
 }

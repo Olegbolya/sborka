@@ -7,7 +7,9 @@ import './board.css';
 interface BoardData {
   title: string;
   slug: string;
-  groupBy: 'teams' | 'participants';
+  groupBy: 'teams' | 'participants' | 'room';
+  /** D-22 · the prize of the first place of a game; null — none. */
+  prize?: string | null;
   metricTitle: string;
   aggregate: 'sum' | 'avg';
   frozen: boolean;
@@ -136,7 +138,7 @@ export function BoardScreen({ code }: { code: string }) {
             {data.frozen && <span className="bd-frozen" data-testid="board-frozen">Итоги подведены</span>}
           </h1>
           <p className="bd-sub">
-            {what} · прохождений: <span data-testid="board-total">{data.total}</span>
+            {what} · {data.groupBy === 'room' ? 'игроков' : 'прохождений'}: <span data-testid="board-total">{data.total}</span>
           </p>
         </div>
         <div className="bd-tools">
@@ -152,12 +154,19 @@ export function BoardScreen({ code }: { code: string }) {
         </div>
       </header>
 
+      {data.prize ? (
+        <p className="bd-prize" data-testid="board-prize">
+          Приз: <strong>{data.prize}</strong>
+          {data.frozen && rows[0] ? <span data-testid="board-winner"> · победитель — {rows[0].name}</span> : null}
+        </p>
+      ) : null}
+
       {rows.length === 0 ? (
-        <p className="bd-empty" data-testid="board-empty">Пока никто не закончил. Как только кто-то пройдёт до конца, он появится здесь.</p>
+        <p className="bd-empty" data-testid="board-empty">{data.groupBy === 'room' ? 'Игроков с очками пока нет. Как только они появятся, места покажутся здесь.' : 'Пока никто не закончил. Как только кто-то пройдёт до конца, он появится здесь.'}</p>
       ) : (
         <ol className="bd-list" style={{ height: rows.length * rowH, fontSize: fontPx, listStyle: 'none', margin: 0, padding: 0 }} data-testid="board-rows">
           {rows.map((r, i) => (
-            <li key={r.id} className="bd-row" data-top={r.rank <= 3} data-testid="board-row" style={{ height: rowH - 8, transform: `translateY(${i * rowH}px)` }}>
+            <li key={r.id} className="bd-row" data-top={r.rank <= 3} data-winner={data.groupBy === 'room' && r.rank === 1} data-testid="board-row" style={{ height: rowH - 8, transform: `translateY(${i * rowH}px)` }}>
               <span className="bd-rank">{r.rank}</span>
               <span className="bd-name">
                 {r.name}

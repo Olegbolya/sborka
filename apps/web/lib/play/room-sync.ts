@@ -21,8 +21,18 @@ export interface RoomStateAnswer {
   /** AC-25 · the tasks of this member and the clock of the game: the time of the server and the common deadline. */
   tasks?: RoomTaskCard[];
   clock?: { now: number; deadlineAt: number | null; timeZone: string };
+  /** D-22 · the table of places of the game, if the organizer switched it on. */
+  scores?: RoomScores | null;
   /** Filled by `RoomSync`: how far the clock of this device is behind the server's (ms) — add it to the device's time to get the server's. */
   skew?: number;
+}
+
+/** D-22 · the places of the game: the real names (the players know each other), the prize, whether the game is over. */
+export interface RoomScores {
+  title: string;
+  prize: string | null;
+  over: boolean;
+  rows: Array<{ key: string; rank: number; name: string; value: number }>;
 }
 
 /** AC-25 · a task as the member sees it; `dueAt` is in the time of the server. */

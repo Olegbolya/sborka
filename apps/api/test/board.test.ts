@@ -214,7 +214,7 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     expect(text).not.toContain('correct');
     expect(text).not.toContain('optionIds');
     expect(text).not.toContain('"score":');
-    expect(Object.keys(board).sort()).toEqual(['aggregate', 'frozen', 'groupBy', 'metric', 'metricTitle', 'rows', 'slug', 'theme', 'title', 'total', 'updatedAt']);
+    expect(Object.keys(board).sort()).toEqual(['aggregate', 'frozen', 'groupBy', 'metric', 'metricTitle', 'prize', 'rows', 'slug', 'theme', 'title', 'total', 'updatedAt']);
   });
 
   it('D-15 · BD-03 · команды: три прохождения двух команд дают правильные суммы, средние и число участников', async () => {

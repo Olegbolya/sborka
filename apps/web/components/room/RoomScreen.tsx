@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
 import { RoomChime, badgedTitle, isNotable, notificationBody } from '../../lib/play/room-notify';
-import { type RoomMessage, type RoomStateAnswer, type RoomTaskCard } from '../../lib/play/room-sync';
+import { type RoomMessage, type RoomScores, type RoomStateAnswer, type RoomTaskCard } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
 import { Player } from '../play/Player';
 import './room.css';
@@ -191,6 +191,39 @@ function TasksCard({ code, tasks, deadlineAt, skew, onDone }: { code: string; ta
   );
 }
 
+/** D-22 · the table of places: the first place is lit, the own row is marked, the prize is shown; when the game is over — who won. */
+function ScoresCard({ scores, meId }: { scores: RoomScores | null; meId: string }) {
+  if (!scores) return null;
+  const winners = scores.rows.filter((r) => r.rank === 1);
+  return (
+    <section className="rm-scores" data-testid="room-scores" aria-label="Таблица баллов">
+      <p className="rm-kicker">Таблица баллов: {scores.title}</p>
+      {scores.prize ? (
+        <p className="rm-prize" data-testid="room-prize">
+          Приз: <strong>{scores.prize}</strong>
+          {scores.over && winners.length > 0 ? <span data-testid="room-winner"> · победил(а): {winners.map((w) => w.name).join(', ')}</span> : null}
+        </p>
+      ) : null}
+      {scores.rows.length === 0 ? (
+        <p className="rm-empty">Очков пока ни у кого нет.</p>
+      ) : (
+        <ol className="rm-score-list">
+          {scores.rows.map((r) => (
+            <li key={r.key} className="rm-score" data-testid="room-score" data-rank={r.rank} data-winner={r.rank === 1 ? 'true' : 'false'} data-me={r.key === meId ? 'true' : 'false'}>
+              <span className="rm-score-rank">{r.rank}</span>
+              <span className="rm-score-name">
+                {r.name}
+                {r.key === meId ? ' (вы)' : ''}
+              </span>
+              <span className="rm-score-value">{r.value}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function RoomGame({ code, onStatus, onFeed, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
   const [view, setView] = useState<PlayOpen | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -346,6 +379,7 @@ export function RoomScreen({ code }: { code: string }) {
   const [roles, setRoles] = useState<NonNullable<RoomStateAnswer['roles']>>({ mine: null, others: [] });
   /** AC-25 · the tasks of this member and the clock of the game (from the poll of `state`). */
   const [tasks, setTasks] = useState<RoomTaskCard[]>([]);
+  const [scores, setScores] = useState<RoomScores | null>(null);
   const [clock, setClock] = useState<{ skew: number; deadlineAt: number | null }>({ skew: 0, deadlineAt: null });
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
@@ -618,6 +652,7 @@ export function RoomScreen({ code }: { code: string }) {
           </section>
         )}
         <TasksCard code={code} tasks={tasks} deadlineAt={clock.deadlineAt} skew={clock.skew} onDone={(task) => setTasks((old) => old.map((x) => (x.id === task.id ? { ...x, status: 'DONE' as const } : x)))} />
+        <ScoresCard scores={scores} meId={me.id} />
         {feedProps === null && <RoomMessages messages={messages} meId={me.id} />}
         <RoomGame
           code={code}
@@ -630,6 +665,7 @@ export function RoomScreen({ code }: { code: string }) {
             setVotes(answer.votes ?? []);
             setRoles(answer.roles ?? { mine: null, others: [] });
             setTasks(answer.tasks ?? []);
+            setScores(answer.scores ?? null);
             setClock((old) => (old.skew === (answer.skew ?? 0) && old.deadlineAt === (answer.clock?.deadlineAt ?? null) ? old : { skew: answer.skew ?? 0, deadlineAt: answer.clock?.deadlineAt ?? null }));
           }}
         />
