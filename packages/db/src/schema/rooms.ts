@@ -68,7 +68,10 @@ export const roomMembers = pgTable(
     createdNote: text('created_note'),
     /** sha256 of the key of the browser; null for a service member (PL-31), whom nobody plays. */
     keyHash: text('key_hash'),
+    /** AC-21 · the id of the role of the member (in `settings.room.roles` of the document); null — none. */
     role: text('role'),
+    /** AC-21 · a secret role the organizer or a rule made known to everybody. */
+    roleRevealed: boolean('role_revealed').notNull().default(false),
     status: text('status').notNull().default('IN_GAME'),
     isService: boolean('is_service').notNull().default(false),
     /** TS-13 · the hash of the address the member joined from (rotating every day): the limit of joins from one address. */
@@ -92,7 +95,7 @@ export const roomMembers = pgTable(
  * `kind`: 'VARIABLE'; 'PROFILE_VIEW' — a member opened another member's card (PL-30, `memberId` — whose); 'AVATAR' — a member changed
  * the own photo (PL-30); 'MESSAGE' — a message of a rule (AC-23): `actorMemberId` — the service member who speaks, `memberId` — to whom
  * (null — the feed), `text`; 'ALARM' — the rules of the room were stopped (too many runs), for the organizer only; 'RULE_PROBLEM' — what a
- * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only. Votes and the feed of the members come with P13.5…P13.7.
+ * rule could not do, for the organizer only; 'MEMBER_STATUS' — a member was excluded or returned (AC-24), `memberId` — whose, `text` — what happened, for the organizer only; 'ROLE' — a role was dealt, given or revealed (AC-21), `memberId` — whose, `text` — what happened with the name of the role, for the organizer only (never sent to a member). Votes and the feed of the members come with P13.5…P13.7.
  * `actorKind`: 'MEMBER' (a rule of the member's passage), 'ORGANIZER', 'SERVICE' (a service member, through a key of D-24), 'SYSTEM'.
  */
 export const roomEvents = pgTable(

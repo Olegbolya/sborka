@@ -254,6 +254,8 @@ describe('схема покрывает каждое требование P1.1',
     ['CN-04', 'ruleCount'],
     ['CN-05', 'chance'],
     ['CN-06', 'group'],
+    ['CN-07', 'roomMember'],
+    ['CN-07', 'roomDate'],
   ] as const;
   it('CN: у каждого условия схемы есть требование', () => {
     expect([...new Set(kinds(Condition))].sort()).toEqual([...new Set(CONDITIONS.map(([, k]) => k))].sort());
@@ -289,6 +291,7 @@ describe('схема покрывает каждое требование P1.1',
     ['AC-22', 'drawPairs'],
     ['AC-23', 'sendMessage'],
     ['AC-24', 'excludeMember'],
+    ['AC-21', 'roles'],
     ['CN-06', 'if'],
   ] as const;
   it('AC: у каждого действия схемы есть требование', () => {

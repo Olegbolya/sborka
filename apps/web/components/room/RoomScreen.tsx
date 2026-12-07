@@ -58,7 +58,7 @@ function Counter({ n }: { n: number }) {
   );
 }
 
-function Members({ view }: { view: RoomView }) {
+function Members({ view, roles }: { view: RoomView; roles?: Readonly<Record<string, { name: string; description: string }>> }) {
   return (
     <ul className="rm-list" data-testid="room-list">
       {view.list.map((m) => (
@@ -74,6 +74,11 @@ function Members({ view }: { view: RoomView }) {
             {m.name}
             {m.id === view.me?.id ? ' (вы)' : ''}
           </span>
+          {roles?.[m.id] && (
+            <span className="rm-member-role" data-testid={`room-list-role-${m.id}`}>
+              Роль: {roles[m.id]!.name}
+            </span>
+          )}
           <span className={`rm-presence rm-${m.isService ? 'service' : m.presence}`}>{presenceText(m)}</span>
         </li>
       ))}
@@ -255,6 +260,8 @@ export function RoomScreen({ code }: { code: string }) {
   const [feedProps, setFeedProps] = useState<FeedProps | null | undefined>(undefined);
   /** B-28 · the votes of the game as this member sees them (from the poll of `state`). */
   const [votes, setVotes] = useState<RoomVoteCard[]>([]);
+  /** AC-21 · the roles this member knows (from the poll of `state`): their own and the explicit or revealed ones. */
+  const [roles, setRoles] = useState<NonNullable<RoomStateAnswer['roles']>>({ mine: null, others: [] });
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
   const unread = useRef(0);
@@ -429,11 +436,20 @@ export function RoomScreen({ code }: { code: string }) {
     [votes, code],
   );
 
+  // AC-21 · the roles by member: what the cards of the block «Участники» may say.
+  const roleCards = useMemo(() => {
+    const out: Record<string, { name: string; description: string }> = {};
+    for (const o of roles.others) out[o.memberId] = { name: o.role.name, description: o.role.description };
+    if (roles.mine && view?.me) out[view.me.id] = { name: roles.mine.name, description: roles.mine.description };
+    return out;
+  }, [roles, view?.me]);
+
   // B-26 · PL-30 · the members of the room as the block «Участники» shows them, with what its cards do.
   const cards = useMemo<RoomRenderState | null>(() => {
     if (!view) return null;
     return {
       votes: voting,
+      roles: roleCards,
       members: view.list,
       meId: view.me?.id ?? null,
       startedAt: view.startedAt,
@@ -456,7 +472,7 @@ export function RoomScreen({ code }: { code: string }) {
         }
       },
     };
-  }, [view, code, feed, voting]);
+  }, [view, code, feed, voting, roleCards]);
 
   const leave = async () => {
     setBusy(true);
@@ -508,6 +524,14 @@ export function RoomScreen({ code }: { code: string }) {
             {error}
           </p>
         )}
+        {roles.mine && (
+          <section className="rm-role" data-testid="room-my-role" aria-label="Ваша роль">
+            <p className="rm-kicker">Ваша роль</p>
+            <strong data-testid="room-my-role-name">{roles.mine.name}</strong>
+            {roles.mine.description !== '' && <span>{roles.mine.description}</span>}
+            {roles.mine.secret && <small>Это тайная роль: другие её не видят, пока её не раскроют.</small>}
+          </section>
+        )}
         {feedProps === null && <RoomMessages messages={messages} meId={me.id} />}
         <RoomGame
           code={code}
@@ -518,11 +542,12 @@ export function RoomScreen({ code }: { code: string }) {
             if (answer.status !== 'ACTIVE' || answer.me.status !== 'IN_GAME') void refresh();
             takeEvents(answer, me.id);
             setVotes(answer.votes ?? []);
+            setRoles(answer.roles ?? { mine: null, others: [] });
           }}
         />
         <details className="rm-members" open>
           <summary>Участники</summary>
-          <Members view={view} />
+          <Members view={view} roles={roleCards} />
         </details>
       </div>
     );

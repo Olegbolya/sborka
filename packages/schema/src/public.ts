@@ -43,6 +43,8 @@ export function toPublicDocument(doc: ProjectDocument): PublicDocument {
   const copy = structuredClone(doc);
   const rules = [...copy.rules, ...copy.screens.flatMap((s) => [...s.rules, ...[...walkBlocks(s.blocks)].flatMap((b) => b.rules)])];
   for (const rule of rules) rule.do = rule.do.map(stripAction);
+  // AC-21 · the roles of the game (their words and numbers) are told to a member by the server, only their own — not by the document.
+  if (copy.settings.room?.roles) delete copy.settings.room.roles;
   return {
     ...copy,
     screens: copy.screens.map((s) => ({ ...s, blocks: s.blocks.map(stripBlock) })),

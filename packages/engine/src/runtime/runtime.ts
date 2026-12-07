@@ -1093,6 +1093,7 @@ export class Runtime {
       case 'sendMessage':
       case 'drawPairs':
       case 'excludeMember':
+      case 'roles':
         // AC-23, AC-22, AC-24 · a message, a draw and an exclusion of a room are made by the server in a rule of the room (TR-17, TR-19); a browser does nothing.
         return true;
       case 'effect': {

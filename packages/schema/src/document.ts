@@ -73,6 +73,23 @@ export const ServiceMember = z.strictObject({
 });
 export type ServiceMember = z.infer<typeof ServiceMember>;
 
+export const ROOM_ROLES_MAX = 20;
+
+/**
+ * AC-21 · a role of the game the creator writes: the name and the words the member sees, «тайная» (only its holder, the organizer and the
+ * owner know it, until it is revealed) or «явная» (everybody sees it at once), «служебная» (never dealt by chance — only given by the
+ * organizer or by a rule), and how many members get it when the roles are dealt (absent — the ones left over).
+ */
+export const RoomRole = z.strictObject({
+  id: Id,
+  name: z.string().trim().min(1).max(30),
+  description: z.string().trim().max(300).default(''),
+  secret: z.boolean().default(true),
+  service: z.boolean().default(false),
+  count: int(0, 500).optional(),
+});
+export type RoomRole = z.infer<typeof RoomRole>;
+
 /** TR-19 · the time zones of Russia the clock of a game may be set to (the creator's one). */
 export const ROOM_TIME_ZONES = [
   'Europe/Kaliningrad',
@@ -96,6 +113,8 @@ export const RoomSettings = z.strictObject({
   journal: z.enum(ROOM_JOURNAL_READERS).default('organizer'),
   /** PL-31 · the characters every room of the project has from its start. */
   serviceMembers: z.array(ServiceMember).max(SERVICE_MEMBERS_MAX).optional(),
+  /** AC-21 · the roles of the game. */
+  roles: z.array(RoomRole).max(ROOM_ROLES_MAX).optional(),
   /** TR-19 · the clock of «в момент» and «каждый день в …»: the time zone of the creator; absent — Moscow. */
   timeZone: z.enum(ROOM_TIME_ZONES).optional(),
 });

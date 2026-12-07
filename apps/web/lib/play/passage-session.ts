@@ -112,6 +112,8 @@ export class PassageSession {
   private totals: ScoreTotals | null = null;
   /** D-18 · the place on the board, as the server said it at the end of the passage. */
   private board: { place: number | null; total: number } | null = null;
+  /** AC-21 · the name of the role of the member in the room, as the server says it: `{{моя_роль}}`. */
+  private roleName = '';
   private completedOnServer = false;
   private completing = false;
   private entryOverlay: MediaOverlay | null = null;
@@ -209,6 +211,13 @@ export class PassageSession {
     const { variableId, after } = r.change;
     // After the step that asked for it: the variable changes as a separate step, its «переменная изменилась» rules run then.
     queueMicrotask(() => this.setVariable(variableId, after));
+  }
+
+  /** AC-21 · the member's own role in the room changed (dealt, given): the texts with `{{моя_роль}}` show it at once. */
+  setRoleName(name: string): void {
+    if (name === this.roleName) return;
+    this.roleName = name;
+    this.publish();
   }
 
   /** PL-28 · the values of the room the server sent: the shared ones and the member's own; each change runs its rules. */
@@ -415,7 +424,7 @@ export class PassageSession {
   }
 
   /** L-04, L-05 · what a variable, an answer or «баллы», «результат»… in a text stands for now. */
-  textValue = (run: Parameters<typeof runText>[0]): string | null => runText(run, { doc: this.doc, state: this.synced(), now: this.now(), ...(this.totals ? { totals: this.totals } : {}), ...(this.board ? { board: this.board } : {}) });
+  textValue = (run: Parameters<typeof runText>[0]): string | null => runText(run, { doc: this.doc, state: this.synced(), now: this.now(), ...(this.totals ? { totals: this.totals } : {}), ...(this.board ? { board: this.board } : {}), ...(this.roleName ? { roleName: this.roleName } : {}) });
 
   /** PL-24 · the server did not give the place: the answer is taken back (it does not count and «дальше» waits for another one) and the person is told. */
   takeBack(blockId: string, message: string): void {

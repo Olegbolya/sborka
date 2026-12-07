@@ -99,6 +99,8 @@ export interface RoomRenderState {
   feed?: RoomFeedState;
   /** B-28 · the votes of the room. */
   votes?: RoomVotesState;
+  /** AC-21 · the roles this member may know, by member: their own and the explicit or revealed ones of the others. Never another's secret one. */
+  roles?: Readonly<Record<string, { name: string; description: string }>>;
 }
 
 export interface RenderContextValue {

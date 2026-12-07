@@ -98,7 +98,18 @@ const Scalar = z.union([z.number(), z.string().max(1000), z.boolean()]);
 
 /** The conditions that are not groups; the editor of scenarios compares its list with these. */
 export const ConditionLeaf = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('variable'), variableId: Id, op: z.enum(COMPARE_OPS), value: Scalar.optional() }), // CN-01
+  z.strictObject({
+    kind: z.literal('variable'),
+    variableId: Id,
+    op: z.enum(COMPARE_OPS),
+    value: Scalar.optional(),
+    /** CN-07 · in a rule of a room: whose value of «у каждого своя» — of the member who did it or of the one the event is about; absent — the latter. */
+    of: z.enum(['actor', 'subject']).optional(),
+  }), // CN-01
+  /** CN-07 · the role or the status of a member of the room: `value` — the id of a role, or `IN_GAME` / `EXCLUDED` / `LEFT` / `SERVICE`; `none` — no role. */
+  z.strictObject({ kind: z.literal('roomMember'), of: z.enum(['actor', 'subject']).default('subject'), field: z.enum(['role', 'status']), op: z.enum(['eq', 'ne']).default('eq'), value: z.string().min(1).max(40) }),
+  /** CN-07 · «сейчас позже / раньше даты» on the clock of the game, checked on the server (the clock of a phone is not asked). */
+  z.strictObject({ kind: z.literal('roomDate'), op: z.enum(['after', 'before']), at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ') }),
   z.strictObject({
     kind: z.literal('answer'),
     questionBlockId: Id,
@@ -264,6 +275,17 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
    * who did it. An excluded member stays a viewer — sees the feed and the results, does not play or vote. `points`: the member's numbers
    * («у каждого своя») stay frozen as they were, or are reset to the starting ones. A service member is never excluded (PL-31).
    */
+  /**
+   * AC-21 · roles: `deal` — dealt by chance among the members who play (the roles of the game with their numbers; «служебные» are skipped),
+   * `change` — the member the event is about (or who did it) gets role `roleId`, `reveal` — a secret role becomes known to everybody (of that
+   * member, or of all who have one).
+   */
+  z.strictObject({
+    kind: z.literal('roles'),
+    command: z.enum(['deal', 'change', 'reveal']),
+    roleId: Id.optional(),
+    who: z.enum(['subject', 'actor', 'all']).default('subject'),
+  }),
   z.strictObject({
     kind: z.literal('excludeMember'),
     mode: z.enum(['exclude', 'return']).default('exclude'),

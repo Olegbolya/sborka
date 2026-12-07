@@ -8,6 +8,8 @@ export interface Names {
   screens: Map<string, string>;
   /** PL-31 · the service members of the game, who speak in the messages of the rules (AC-23). */
   services?: Map<string, string>;
+  /** AC-21 · the roles of the game by id. */
+  roles?: Map<string, string>;
 }
 
 export function namesOf(doc: ProjectDocument): Names {
@@ -16,6 +18,7 @@ export function namesOf(doc: ProjectDocument): Names {
     variables: new Map(doc.variables.map((v) => [v.id, v.name])),
     screens: new Map(doc.screens.map((s) => [s.id, s.name])),
     services: new Map((doc.settings.room?.serviceMembers ?? []).map((m) => [m.id, m.name])),
+    roles: new Map((doc.settings.room?.roles ?? []).map((r) => [r.id, r.name])),
   };
 }
 
@@ -122,7 +125,14 @@ const OPS: Record<string, string> = { eq: '=', ne: '≠', gt: '>', lt: '<', gte:
 export function describeCondition(c: Condition, n: Names): string {
   switch (c.kind) {
     case 'variable':
-      return `${variable(n, c.variableId)} ${OPS[c.op]!}${c.op === 'empty' || c.value === undefined ? '' : ` ${String(c.value)}`}`;
+      return `${c.of === 'actor' ? 'у того, кто это сделал: ' : ''}${variable(n, c.variableId)} ${OPS[c.op]!}${c.op === 'empty' || c.value === undefined ? '' : ` ${String(c.value)}`}`;
+    case 'roomMember': {
+      const who = c.of === 'actor' ? 'у того, кто это сделал' : 'у того, о ком событие';
+      const value = c.field === 'role' ? (c.value === 'none' ? 'без роли' : q(n.roles?.get(c.value) ?? 'роль удалена')) : ({ IN_GAME: 'в игре', EXCLUDED: 'исключён', LEFT: 'вышел', SERVICE: 'служебный' }[c.value] ?? c.value);
+      return `${who} ${c.field === 'role' ? 'роль' : 'статус'} ${c.op === 'eq' ? '=' : '≠'} ${value}`;
+    }
+    case 'roomDate':
+      return `сейчас ${c.op === 'after' ? 'позже' : 'раньше'} ${c.at.replace('T', ' ')}`;
     case 'answer':
       return `ответ на ${block(n, c.questionBlockId)}: ${c.op === 'correct' ? 'верный' : c.op === 'wrong' ? 'неверный' : c.op === 'empty' ? 'пусто' : c.op === 'selected' ? 'выбран вариант' : c.op === 'notSelected' ? 'вариант не выбран' : c.op === 'taken' ? 'вариант занят' : c.op === 'free' ? 'в варианте есть места' : `${c.op === 'eq' ? '=' : c.op === 'contains' ? 'содержит' : c.op === 'scoreGte' ? 'баллов ≥' : 'баллов ≤'} ${String(c.value ?? '')}`}`;
     case 'blockState':
@@ -192,6 +202,12 @@ export function describeAction(a: Action, n: Names): string {
     }
     case 'drawPairs':
       return `жеребьёвка пар в ${variable(n, a.variableId)}${a.filter ? ` среди тех, у кого ${describeCondition(a.filter, n)}` : ''}${a.notify ? ', каждому лично' : ''}`;
+    case 'roles':
+      return a.command === 'deal'
+        ? 'раздать роли случайно'
+        : a.command === 'change'
+          ? `дать роль ${q(n.roles?.get(a.roleId ?? '') ?? 'роль не выбрана')} ${a.who === 'actor' ? 'тому, кто это сделал' : 'тому, о ком событие'}`
+          : `раскрыть роль ${a.who === 'all' ? 'всех участников' : a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
     case 'excludeMember':
       return `${a.mode === 'return' ? 'вернуть в игру' : `исключить из игры (баллы ${a.points === 'reset' ? 'обнулить' : 'заморозить'})`} ${a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
     case 'if':

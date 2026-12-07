@@ -103,7 +103,7 @@ const EDITOR_PARTS: Record<string, [list: 'TR' | 'CN' | 'AC' | 'BH', kind: strin
   'AC-01': ['AC', 'visibility'], 'AC-02': ['AC', 'setProperty'], 'AC-03': ['AC', 'move'], 'AC-04': ['AC', 'setVariable'], 'AC-05': ['AC', 'goTo'], 'AC-06': ['AC', 'media'],
   'AC-07': ['AC', 'effect'], 'AC-08': ['AC', 'mediaOverlay'], 'AC-09': ['AC', 'spawn'], 'AC-10': ['AC', 'destroy'], 'AC-11': ['AC', 'wait'], 'AC-12': ['AC', 'repeat'],
   'AC-13': ['AC', 'timer'], 'AC-14': ['AC', 'record'], 'AC-15': ['AC', 'finish'], 'AC-16': ['AC', 'openLink'], 'AC-17': ['AC', 'copyText'], 'AC-18': ['AC', 'interaction'],
-  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'], 'AC-22': ['AC', 'drawPairs'], 'AC-23': ['AC', 'sendMessage'],
+  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'], 'AC-21': ['AC', 'roles'], 'AC-22': ['AC', 'drawPairs'], 'AC-23': ['AC', 'sendMessage'],
   'BH-01': ['BH', 'drag'], 'BH-02': ['BH', 'flee'], 'BH-03': ['BH', 'scratch'], 'BH-04': ['BH', 'move'], 'BH-05': ['BH', 'spawner'], 'BH-06': ['BH', 'wheel'], 'BH-07': ['BH', 'flip'], 'BH-08': ['BH', 'follow'],
 };
 

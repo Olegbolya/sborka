@@ -27,7 +27,7 @@ type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
 type JournalNotice =
   | { seq: number; at: string; kind: 'MESSAGE'; from: { kind: ActorKind; memberId: string | null; name: string }; to: string | null; text: string; replyTo: { seq: number; name: string; text: string | null } | null; deleted: boolean }
   | { seq: number; at: string; kind: 'MESSAGE_DELETED'; target: number; by: string }
-  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS'; text: string };
+  | { seq: number; at: string; kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE'; text: string };
 type JournalEvent = JournalChange | JournalNotice;
 interface JournalChange {
   seq: number;
@@ -193,7 +193,7 @@ function RoomJournal({ journal }: { journal: Journal }) {
               </>
             ) : e.kind === 'ALARM' ? (
               <strong>Тревога: {e.text}</strong>
-            ) : e.kind === 'MEMBER_STATUS' ? (
+            ) : e.kind === 'MEMBER_STATUS' || e.kind === 'ROLE' ? (
               <>{e.text}</>
             ) : (
               <>правило не выполнено: {e.text}</>
@@ -201,6 +201,79 @@ function RoomJournal({ journal }: { journal: Journal }) {
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+interface RolesPanel {
+  roles: Array<{ id: string; name: string; description: string; secret: boolean; service: boolean; count?: number }>;
+  members: Array<{ memberId: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED'; isService: boolean; roleId: string | null; revealed: boolean }>;
+}
+
+/**
+ * AC-21 · the roles of the game for its organizer: who holds which role (a secret one is shown here and nowhere else), «Раздать роли»
+ * again, a role given by hand, «Раскрыть» of one or of all. Every change goes to the journal below — who, when, what.
+ */
+function RoomRoles({ base, panel, active, onPanel, setError }: { base: string; panel: RolesPanel; active: boolean; onPanel: (p: RolesPanel) => void; setError: (e: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const act = async (path: string, body?: unknown) => {
+    setError('');
+    setBusy(true);
+    try {
+      onPanel(await send<RolesPanel>(`${base}/roles/${path}`, body ?? {}));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (panel.roles.length === 0) return null;
+  const select = { padding: '7px 8px', fontSize: 14, borderRadius: 8, border: '1px solid var(--border, #ddd)', background: 'transparent', color: 'inherit', minWidth: 0, maxWidth: '100%' } as const;
+  const nameOf = (id: string | null) => panel.roles.find((r) => r.id === id);
+  return (
+    <div data-testid="room-roles" style={{ marginTop: 12, borderTop: '1px solid var(--border, #eee)', paddingTop: 8 }}>
+      <h4 style={{ margin: '0 0 6px', fontSize: 14 }}>Роли</h4>
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14, display: 'grid', gap: 6 }}>
+        {panel.members.map((m) => {
+          const role = nameOf(m.roleId);
+          return (
+            <li key={m.memberId} data-testid={`room-role-row-${m.memberId}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <span style={{ overflowWrap: 'anywhere', flex: '1 1 120px' }}>
+                {m.name}
+                {m.isService ? ' (служебный)' : m.status === 'EXCLUDED' ? ' (исключён)' : ''}
+              </span>
+              {active && m.status !== 'EXCLUDED' ? (
+                <select style={select} value={m.roleId ?? ''} disabled={busy} aria-label={`Роль участника ${m.name}`} onChange={(e) => void act('assign', { memberId: m.memberId, roleId: e.target.value === '' ? null : e.target.value })} data-testid={`room-role-select-${m.memberId}`}>
+                  <option value="">без роли</option>
+                  {panel.roles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <strong>{role?.name ?? 'без роли'}</strong>
+              )}
+              {role?.secret && m.roleId && <span style={note}>{m.revealed ? 'раскрыта всем' : 'тайная'}</span>}
+              {active && role?.secret && m.roleId && !m.revealed && (
+                <button type="button" style={btnSecondary} disabled={busy} onClick={() => void act('reveal', { memberId: m.memberId })} data-testid={`room-role-reveal-${m.memberId}`}>
+                  Раскрыть
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {active && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+          <button type="button" style={btnSecondary} disabled={busy} onClick={() => void act('deal')} data-testid="room-roles-deal">
+            Раздать роли заново
+          </button>
+          <button type="button" style={btnSecondary} disabled={busy} onClick={() => void act('reveal', { memberId: 'all' })} data-testid="room-roles-reveal-all">
+            Раскрыть все роли
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -421,6 +494,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
   const [journal, setJournal] = useState<Journal | null>(null);
   const [draws, setDraws] = useState<Draw[]>([]);
   const [votes, setVotes] = useState<VotesPanel | null>(null);
+  const [rolesPanel, setRolesPanel] = useState<RolesPanel | null>(null);
   /** AC-24 · what happens to the points of a member excluded by hand. */
   const [points, setPoints] = useState<'freeze' | 'reset'>('freeze');
   const [live, setLive] = useState<Room>(room);
@@ -438,6 +512,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setJournal(await request<Journal>('GET', `/projects/${projectId}/rooms/${room.code}/journal`));
       setDraws((await request<{ draws: Draw[] }>('GET', `/projects/${projectId}/rooms/${room.code}/draws`)).draws);
       setVotes(await request<VotesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/votes`));
+      setRolesPanel(await request<RolesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/roles`));
     }
   }, [projectId, room.code, open]);
 
@@ -576,6 +651,7 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
         </label>
       )}
       {open && votes && <RoomVotes base={`/projects/${projectId}/rooms/${room.code}`} panel={votes} services={(members ?? []).filter((m) => m.isService)} active={active} onPanel={setVotes} setError={setError} />}
+      {open && rolesPanel && <RoomRoles base={`/projects/${projectId}/rooms/${room.code}`} panel={rolesPanel} active={active} onPanel={setRolesPanel} setError={setError} />}
       {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
       {open && journal && <RoomJournal journal={journal} />}
     </section>

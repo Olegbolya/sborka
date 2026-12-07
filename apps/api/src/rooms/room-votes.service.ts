@@ -66,7 +66,9 @@ export interface RoomVotesPanel {
   ballots: RoomVoteBallotView[];
 }
 
-const infoOf = (rows: MemberRow[]): Array<RoomMemberInfo & { role: string | null }> => rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef, role: m.role }));
+/** AC-21 · the members for the rules; the `role` of the filter «только участники с ролью» is the name of the role the creator gave. */
+const infoOf = (rows: MemberRow[], roles: ReadonlyArray<{ id: string; name: string }> = []): Array<RoomMemberInfo & { role: string | null }> =>
+  rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef, role: roles.find((r) => r.id === m.role)?.name ?? null, roleRevealed: m.roleRevealed }));
 
 const asState = (raw: unknown): RoomState => {
   const s = (raw ?? {}) as Partial<RoomState>;
@@ -160,7 +162,11 @@ export class RoomVotesService {
       const [open] = await tx.select({ id: schema.roomVotes.id }).from(schema.roomVotes).where(and(eq(schema.roomVotes.roomId, room.id), eq(schema.roomVotes.blockId, block.id), eq(schema.roomVotes.status, 'OPEN')));
       if (open) throw fail(409, 'VOTE_OPEN', 'Это голосование уже идёт — закройте его, чтобы начать новое.');
       const rows = await tx.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, room.id));
-      const candidates = voteCandidates(infoOf(rows), { candidates: p.candidates, role: p.role });
+      // AC-21 · the list of candidates is seen by everybody: a filter by a secret role would tell who holds it, so it is refused.
+      const wanted = p.role.trim().toLocaleLowerCase('ru-RU');
+      const named = wanted === '' ? undefined : (doc.settings.room?.roles ?? []).find((r) => r.name.toLocaleLowerCase('ru-RU') === wanted);
+      if (named?.secret) throw fail(400, 'SECRET_ROLE', `Кандидатов нельзя отбирать по тайной роли «${named.name}»: список кандидатов увидят все и узнают, у кого она. Сделайте роль явной или не отбирайте по ней.`);
+      const candidates = voteCandidates(infoOf(rows, doc.settings.room?.roles), { candidates: p.candidates, role: p.role });
       if (candidates.length < 2) throw fail(400, 'FEW_CANDIDATES', `Для голосования нужно хотя бы 2 участника, а подходит ${candidates.length}.`);
       await tx.insert(schema.roomVotes).values({ id: createId(), roomId: room.id, blockId: block.id, title: p.title, anonymous: p.anonymous, results: p.results, allowSelf: p.allowSelf, candidates, closesAt: p.durationMinutes > 0 ? new Date(now.getTime() + p.durationMinutes * 60_000) : null, createdAt: now });
       const seq = locked.seq + 1;

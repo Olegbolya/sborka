@@ -1,9 +1,9 @@
 'use client';
-import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
+import { type BranchRule, type ProjectDocument, ROOM_MEMBERS_MAX, type ROOM_TIME_ZONES, type RoomSettings, ROOM_ROLES_MAX, SERVICE_MEMBERS_MAX, type ValidationIssue, analyzeScreenGraph, createId, validateDocument } from '@blokum/schema';
 import { useMemo, useState } from 'react';
 import { newBranch, resultScreens, setBranches, setResults, setSettings } from '../../lib/editor/logic';
 import { layoutGraph } from '../../lib/editor/graph';
-import { addServiceMember, patchServiceMember, removeServiceMember } from '../../lib/editor/room';
+import { addRole, addServiceMember, patchRole, patchServiceMember, removeRole, removeServiceMember } from '../../lib/editor/room';
 import { MediaField } from './MediaPicker';
 import { locateIssue } from '../../lib/editor/issue-location';
 import { ConditionEditor } from './ConditionEditor';
@@ -354,8 +354,44 @@ function RoomSettingsBlock({ doc }: { doc: ProjectDocument }) {
             onChange={(v) => set({ timeZone: v }, 'Часы игры')}
           />
           <ServiceMembersBlock members={room.serviceMembers ?? []} />
+          <RolesBlock roles={room.roles ?? []} />
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * AC-21 · «Роли»: the roles of the game. «Тайная» — only its holder (and the organizer) knows it until it is revealed; «явная» — everybody
+ * sees it at once; «служебная» — never dealt by chance, only given by the organizer or by a rule. The number — how many members get it
+ * when the roles are dealt; empty — the ones left over.
+ */
+function RolesBlock({ roles }: { roles: NonNullable<RoomSettings['roles']> }) {
+  const apply = useEditor((s) => s.apply);
+  return (
+    <div className="ed-subsection" data-testid="room-roles">
+      <h3>Роли</h3>
+      <p className="ed-hint">Роли раздаёт правило «Роли → раздать» или организатор. Тайную роль знает только её владелец и организатор, пока её не раскроют; явную видят все. Участнику роль можно показать подстановкой {'{{моя_роль}}'}.</p>
+      {roles.map((r, i) => (
+        <div className="ed-card" key={r.id} data-testid={`room-role-${i}`}>
+          <TextInput control={`role-${i}.name`} label={`Роль ${i + 1}: название`} value={r.name} max={30} onChange={(v) => v.trim() && apply(patchRole(r.id, { name: v }), { label: 'Название роли' })} />
+          <TextInput control={`role-${i}.description`} label={`Роль ${i + 1}: что видит её владелец`} value={r.description} max={300} onChange={(v) => apply(patchRole(r.id, { description: v }), { label: 'Описание роли' })} />
+          <Toggle control={`role-${i}.secret`} label={`Роль ${i + 1}: тайная (другие её не видят)`} value={r.secret} onChange={(v) => apply(patchRole(r.id, { secret: v }), { label: 'Тайная роль' })} />
+          <Toggle control={`role-${i}.service`} label={`Роль ${i + 1}: служебная (случайно не раздаётся)`} value={r.service} onChange={(v) => apply(patchRole(r.id, { service: v }), { label: 'Служебная роль' })} />
+          {!r.service && (
+            <>
+              <Toggle control={`role-${i}.rest`} label={`Роль ${i + 1}: достаётся оставшимся`} value={r.count === undefined} onChange={(v) => apply(patchRole(r.id, { count: v ? null : 1 }), { label: 'Сколько ролей' })} />
+              {r.count !== undefined && <NumberInput control={`role-${i}.count`} label={`Роль ${i + 1}: сколько участников получат`} value={r.count} min={0} max={500} step={1} onChange={(n) => apply(patchRole(r.id, { count: Math.max(0, Math.round(n)) }), { label: 'Сколько ролей' })} />}
+            </>
+          )}
+          <button type="button" className="ed-btn small" onClick={() => apply(removeRole(r.id), { label: 'Удалить роль' })}>
+            Удалить «{r.name}»
+          </button>
+        </div>
+      ))}
+      <button type="button" className="ed-btn small" disabled={roles.length >= ROOM_ROLES_MAX} onClick={() => apply(addRole(), { label: 'Добавить роль' })}>
+        Добавить роль
+      </button>
     </div>
   );
 }

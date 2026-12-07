@@ -97,7 +97,9 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
     if (!version) return { ran: 0, jobs: [], stopped: false };
     const doc = version.document as unknown as ProjectDocument;
     const rows = await tx.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, roomId));
-    const members: RoomMemberInfo[] = rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef }));
+    const members: RoomMemberInfo[] = rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef, role: m.role, roleRevealed: m.roleRevealed }));
+    const roles = doc.settings.room?.roles ?? [];
+    const timeZone = doc.settings.room?.timeZone ?? 'Europe/Moscow';
     const [recent] = await tx.select({ n: count() }).from(schema.roomRuleRuns).where(and(eq(schema.roomRuleRuns.roomId, roomId), gte(schema.roomRuleRuns.createdAt, new Date(now.getTime() - MINUTE))));
     let runs = recent?.n ?? 0;
     let state = asState(room.state);
@@ -124,7 +126,7 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
         if (inserted.length === 0) continue;
         runs += 1;
         ran += 1;
-        const result = runRoomRule({ doc, rule, event: e, state, members, rng });
+        const result = runRoomRule({ doc, rule, event: e, state, members, rng, roles, now: now.getTime(), timeZone });
         state = result.state;
         for (const c of result.changes) write({ kind: 'VARIABLE', actorKind: 'SYSTEM', ruleId: c.ruleId, variableId: c.variableId, memberId: c.memberId, before: c.before, after: c.after, note: c.note, noteHidden: c.noteHidden });
         for (const m of result.messages) write({ kind: 'MESSAGE', actorKind: actorKindOf(m.from), actorMemberId: m.speakerId, ruleId: m.ruleId, memberId: m.to, text: m.text });
@@ -134,6 +136,17 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
           const m = members.find((x) => x.id === st.memberId);
           if (m) m.status = st.status;
           write({ kind: 'MEMBER_STATUS', actorKind: 'SYSTEM', ruleId: rule.id, memberId: st.memberId, text: st.status === 'EXCLUDED' ? 'Исключён из игры правилом' : 'Возвращён в игру правилом' });
+        }
+        // AC-21 · a role dealt, given or revealed by a rule: written here under the lock; the journal tells it to the organizer only.
+        for (const ro of result.roles) {
+          await tx.update(schema.roomMembers).set({ role: ro.role, roleRevealed: ro.revealed }).where(and(eq(schema.roomMembers.id, ro.memberId), eq(schema.roomMembers.roomId, roomId)));
+          const m = members.find((x) => x.id === ro.memberId);
+          if (m) {
+            m.role = ro.role;
+            m.roleRevealed = ro.revealed;
+          }
+          const roleName = roles.find((x) => x.id === ro.role)?.name;
+          write({ kind: 'ROLE', actorKind: 'SYSTEM', ruleId: rule.id, memberId: ro.memberId, text: ro.how === 'reveal' ? `роль «${roleName ?? ''}» раскрыта всем` : roleName ? `получил(а) роль «${roleName}»` : 'роль снята' });
         }
         if (result.problems.length > 0) write({ kind: 'RULE_PROBLEM', actorKind: 'SYSTEM', ruleId: rule.id, text: `Правило «${rule.name ?? rule.id}»: ${result.problems.join('; ')}`.slice(0, 1000) });
         queue.push(...result.events);

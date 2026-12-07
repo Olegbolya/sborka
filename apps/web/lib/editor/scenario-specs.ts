@@ -47,6 +47,7 @@ export type SField =
   | { t: 'pathText'; key: string; label: string; optional?: boolean }
   /** PL-31 · a service member of the game (AC-23: who speaks). */
   | { t: 'serviceMember'; key: string; label: string; optional?: boolean }
+  | { t: 'role'; key: string; label: string; optional?: boolean }
   /** TR-19 · a date and a time on the clock of the game. */
   | { t: 'moment'; key: string; label: string; optional?: boolean }
   /** TR-19 · a time of the day, ЧЧ:ММ. */
@@ -453,6 +454,24 @@ export const ACTIONS: readonly PartSpec[] = [
     make: (c) => {
       const own = c.doc.variables.find((v) => v.room?.scope === 'member' && v.type === 'text');
       return { kind: 'drawPairs', variableId: own?.id ?? firstVariable(c), notify: true, text: 'Тебе выпал {{пара}}' };
+    },
+  },
+  {
+    kind: 'roles',
+    title: 'Роли: раздать, сменить, раскрыть',
+    hint: 'Совместная игра: «раздать» — случайно, как заданы числа в «Логика → Совместная игра → Роли»; «сменить» — одну роль участнику; «раскрыть» — тайная роль становится известной всем',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'command', label: 'Что сделать', options: [['deal', 'раздать роли случайно'], ['change', 'дать роль участнику'], ['reveal', 'раскрыть роль всем']] },
+      { t: 'role', key: 'roleId', label: 'Какую роль дать' },
+      { t: 'select', key: 'who', label: 'Кому', options: [['subject', 'тому, о ком событие'], ['actor', 'тому, кто это сделал'], ['all', 'всем (только «раскрыть»)']] },
+    ],
+    make: (c) => ({ kind: 'roles', command: 'deal', who: 'subject', ...(c.doc.settings.room?.roles?.[0] ? { roleId: c.doc.settings.room.roles[0].id } : {}) }),
+    // The role is named only by «дать роль»; «раздать» needs nobody; «сменить» is for one member.
+    normalize: (v) => {
+      const { roleId, ...rest } = v as { command?: string; roleId?: string; who?: string };
+      const who = rest.command === 'deal' ? 'subject' : rest.command === 'change' && rest.who === 'all' ? 'subject' : rest.who;
+      return { ...rest, ...(who ? { who } : {}), ...(rest.command === 'change' && roleId ? { roleId } : {}) };
     },
   },
   {

@@ -248,6 +248,12 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   const err = (code: ValidationIssue['code'], path: Path, message: string, severity: ValidationIssue['severity'] = 'error') =>
     issues.push({ code, severity, path, message });
 
+  const roleNames = new Set<string>();
+  (doc.settings.room?.roles ?? []).forEach((r, i) => {
+    const key = r.name.toLocaleLowerCase('ru-RU');
+    if (roleNames.has(key)) err('ROOM_RULE', ['settings', 'room', 'roles', i, 'name'], `Роль «${r.name}» названа дважды — у ролей должны быть разные названия`);
+    roleNames.add(key);
+  });
   const screenIds = new Set(doc.screens.map((s) => s.id));
   const variables = new Set(doc.variables.map((v) => v.id));
   const blockScreen = new Map<string, string>();
@@ -383,8 +389,8 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   return issues;
 }
 
-const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'drawPairs', 'excludeMember', 'if', 'repeat']);
-const ROOM_CONDITIONS: ReadonlySet<Condition['kind']> = new Set(['variable', 'chance', 'group']);
+const ROOM_ACTIONS: ReadonlySet<Action['kind']> = new Set(['setVariable', 'sendMessage', 'drawPairs', 'excludeMember', 'roles', 'if', 'repeat']);
+const ROOM_CONDITIONS: ReadonlySet<Condition['kind']> = new Set(['variable', 'chance', 'group', 'roomMember', 'roomDate']);
 /** TR-17 · the events that are about a member: a rule of such an event may change «у каждого своя» and write to that member. */
 const MEMBER_EVENTS: ReadonlySet<string> = new Set(['joined', 'left', 'gathered', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed']);
 
@@ -399,11 +405,20 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
   const variables = new Map(doc.variables.map((v) => [v.id, v]));
   const services = new Set((doc.settings.room?.serviceMembers ?? []).map((m) => m.id));
   const name = rule.name ? `«${rule.name}»` : 'комнаты';
+  const roles = new Map((doc.settings.room?.roles ?? []).map((r) => [r.id, r]));
   if (!room) {
+    const memberOnly = (c: Condition | undefined, p: Path) => {
+      for (const cond of walkConditions(c)) {
+        if (cond.kind === 'roomMember' || cond.kind === 'roomDate' || (cond.kind === 'variable' && cond.of !== undefined)) err('ROOM_RULE', p, 'Роль, статус, дату игры и значение другого участника проверяет только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+      }
+    };
+    memberOnly(rule.if, [...path, 'if']);
     for (const [a, p] of walkActions(rule.do, [...path, 'do'])) {
       if (a.kind === 'sendMessage') err('ROOM_RULE', p, 'Сообщение в игре отправляет только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
       if (a.kind === 'drawPairs') err('ROOM_RULE', p, 'Жеребьёвку проводит только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
       if (a.kind === 'excludeMember') err('ROOM_RULE', p, 'Исключает участника только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+      if (a.kind === 'roles') err('ROOM_RULE', p, 'Роли раздаёт только правило комнаты: выберите в «Когда» «Событие в игре» или «Время игры»');
+      for (const c of actionConditions(a)) memberOnly(c, p);
     }
     return;
   }
@@ -427,8 +442,15 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
   const conditions = (c: Condition | undefined, p: Path) => {
     for (const cond of walkConditions(c)) {
       if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `В правиле ${name} условие может смотреть только на переменные комнаты и случайность: ответов и блоков одного участника на сервере нет`);
-      else if (cond.kind === 'variable') {
+      else if (cond.kind === 'roomMember') {
+        if (cond.of === 'subject' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: условие смотрит на участника, о котором событие, а событие ни о каком участнике`);
+        if (cond.field === 'role' && cond.value !== 'none' && !roles.has(cond.value)) err('ROOM_RULE', p, `Правило ${name}: условие смотрит на роль, которой нет в списке ролей игры`);
+        if (cond.field === 'status' && !['IN_GAME', 'EXCLUDED', 'LEFT', 'SERVICE'].includes(cond.value)) err('ROOM_RULE', p, `Правило ${name}: у участника бывает статус «в игре», «исключён», «вышел» или «служебный»`);
+      } else if (cond.kind === 'roomDate') {
+        if (!validMoment(cond.at)) err('ROOM_RULE', p, `Правило ${name}: такой даты нет в календаре`);
+      } else if (cond.kind === 'variable') {
         const v = variables.get(cond.variableId);
+        if (cond.of === 'subject' && v?.room?.scope === 'member' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: событие ни о каком участнике — значение «${v.name}» чужого взять неоткуда`);
         if (v && !v.room) err('ROOM_RULE', p, `Правило ${name} смотрит на переменную «${v.name}» одного участника — на сервере есть только переменные комнаты`);
         else if (v?.room?.scope === 'member' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: переменная «${v.name}» у каждого своя, а событие ни о каком участнике`);
       }
@@ -456,6 +478,13 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
         if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `Правило ${name}: кто участвует в жеребьёвке, решают только переменные комнаты и случайность`);
         else if (cond.kind === 'variable' && variables.get(cond.variableId) && !variables.get(cond.variableId)?.room) err('ROOM_RULE', p, `Правило ${name}: фильтр жеребьёвки смотрит на переменную одного участника — на сервере есть только переменные комнаты`);
       }
+    }
+    if (a.kind === 'roles') {
+      const list = doc.settings.room?.roles ?? [];
+      if (list.length === 0) err('ROOM_RULE', p, `Правило ${name} работает с ролями, а в настройках игры ролей нет: Логика → Прохождение → Совместная игра → Роли`);
+      if (a.command === 'change' && (!a.roleId || !roles.has(a.roleId))) err('ROOM_RULE', p, `Правило ${name}: выберите роль, которую получит участник`);
+      if (a.command !== 'deal' && a.who !== 'all' && !(a.who === 'actor' ? t.kind === 'room' && t.event !== 'allOnline' : aboutMember)) err('ROOM_RULE', p, `Правило ${name}: некому ${a.command === 'reveal' ? 'раскрыть роль' : 'сменить роль'} — событие ни о каком участнике`);
+      if (a.command === 'change' && a.who === 'all') err('ROOM_RULE', p, `Правило ${name}: роль меняют одному участнику — тому, о ком событие, или тому, кто его сделал`);
     }
     if (a.kind === 'excludeMember') {
       const who = a.who === 'actor' ? t.kind === 'room' && t.event !== 'allOnline' : aboutMember;

@@ -484,6 +484,20 @@ function Field({ field, value, onChange, place, ctx }: { field: SField; value: V
         />
       );
     }
+    case 'role': {
+      // AC-21 · the roles the creator wrote in «Логика → Совместная игра → Роли».
+      const roles = ctx.doc.settings.room?.roles ?? [];
+      const current = str(value[field.key], '');
+      return (
+        <SelectInput<string>
+          control={`role:${field.label}`}
+          label={field.label}
+          value={roles.some((r) => r.id === current) ? current : NONE}
+          options={[[NONE, roles.length === 0 ? 'Добавьте роли в «Логика → Совместная игра → Роли»' : current ? 'Роль удалена — выберите другую' : 'Выберите роль'], ...roles.map((r) => [r.id, r.name] as const)]}
+          onChange={(v) => set(field.key, v === NONE ? undefined : v)}
+        />
+      );
+    }
     case 'moment':
     case 'clock': {
       // TR-19 · the date and time (or the time of the day) on the clock of the game; the schema keeps ГГГГ-ММ-ДДTЧЧ:ММ and ЧЧ:ММ.
@@ -621,6 +635,7 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
     }
     if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
     if (spec.kind === 'drawPairs' && f.key === 'text') return value.notify !== false;
+    if (spec.kind === 'roles' && f.key === 'roleId') return value.command === 'change';
     return true;
   };
   return (

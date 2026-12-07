@@ -305,6 +305,47 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
     expect(roomIssues(doc).join('\n')).toContain('Исключает участника только правило комнаты');
   });
 
+  it('AC-21, CN-07 · правило с ролями: раздать, сменить, раскрыть и условия по роли и дате проходят; без ролей в игре, с чужой ролью, вне комнаты — отклоняются', () => {
+    const { doc, screen } = roomDoc();
+    doc.settings.room!.roles = [
+      { id: 'zagovor', name: 'Заговорщик', description: '', secret: true, service: false, count: 2 },
+      { id: 'mirnyi', name: 'Мирный', description: '', secret: true, service: false },
+    ];
+    const gate = { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'zagovor' } as const;
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered', count: 10 }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Раздача' }),
+      createRule({ kind: 'room', event: 'voteClosed', outcome: 'winner' }, [{ kind: 'roles', command: 'reveal', who: 'subject' }, { kind: 'roles', command: 'change', roleId: 'mirnyi', who: 'actor' }], { name: 'Итог', if: { kind: 'group', op: 'and', items: [gate, { kind: 'roomDate', op: 'after', at: '2026-12-24T00:00' }] } }),
+    ];
+    expect(roomIssues(doc)).toEqual([]);
+    // No such role, no role at all in the game, a role changed for «all», a member that the event is not about.
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'change', roleId: 'net_takoi', who: 'subject' }], { name: 'Чужая' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите роль');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [{ kind: 'roles', command: 'reveal', who: 'subject' }], { name: 'Все в сети' })];
+    expect(roomIssues(doc).join('\n')).toContain('некому раскрыть роль');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'change', roleId: 'mirnyi', who: 'all' }], { name: 'Всем' })];
+    expect(roomIssues(doc).join('\n')).toContain('роль меняют одному участнику');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [say], { name: 'Нет роли', if: { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'net_takoi' } })];
+    expect(roomIssues(doc).join('\n')).toContain('роль, которой нет в списке');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [say], { name: 'Без участника', if: gate })];
+    expect(roomIssues(doc).join('\n')).toContain('событие ни о каком участнике');
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Не комната', if: gate })];
+    const outside = roomIssues(doc).join('\n');
+    expect(outside).toContain('Роли раздаёт только правило комнаты');
+    expect(outside).toContain('Роль, статус, дату игры');
+    doc.settings.room!.roles = [];
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Нет ролей' })];
+    expect(roomIssues(doc).join('\n')).toContain('ролей нет');
+  });
+
+  it('AC-21 · у ролей игры разные названия', () => {
+    const { doc } = roomDoc();
+    doc.settings.room!.roles = [
+      { id: 'a', name: 'Мафия', description: '', secret: true, service: false },
+      { id: 'b', name: 'мафия', description: '', secret: true, service: false },
+    ];
+    expect(roomIssues(doc).join('\n')).toContain('названа дважды');
+  });
+
   it('TR-17: совместная игра выключена, «собралось» без числа, изменение не своей переменной', () => {
     const { doc, screen, own } = roomDoc(false);
     screen.rules = [

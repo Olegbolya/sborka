@@ -1,7 +1,8 @@
-import { type Action, type Condition, type RoomEventKind, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
+import { type Action, type Condition, type RoomEventKind, type RoomRole, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
 import { type VariableValue, evaluateCondition } from './flow/conditions.js';
 import { formatValue } from './flow/substitute.js';
 import { runDraw } from './draw-pairs.js';
+import { type RoleHolder, dealRoles, memberStatusOf } from './room-roles.js';
 import { excludeMember } from './room-votes.js';
 import { type Rng } from './random.js';
 import { type RoomChange, type RoomState, roomValue } from './room.js';
@@ -29,6 +30,10 @@ export interface RoomMemberInfo {
   isService: boolean;
   /** PL-31 · the id of the service member in the document; null for a member who plays. */
   serviceRef: string | null;
+  /** AC-21 · the id of the role of the member; absent or null — none. */
+  role?: string | null;
+  /** AC-21 · a secret role that was made known to everybody. */
+  roleRevealed?: boolean;
 }
 
 /**
@@ -177,6 +182,11 @@ export interface RoomRunInput {
   state: RoomState;
   members: readonly RoomMemberInfo[];
   rng: Rng;
+  /** AC-21 · the roles of the game. */
+  roles?: readonly RoomRole[];
+  /** CN-07 · the moment of the run (ms since 1970) and the time zone of the game, for «сейчас позже / раньше даты». */
+  now?: number;
+  timeZone?: string;
 }
 
 export interface RoomRunResult {
@@ -185,6 +195,8 @@ export interface RoomRunResult {
   messages: RoomMessage[];
   /** AC-24 · members excluded or returned by this run: the server writes their status. */
   statuses: Array<{ memberId: string; status: 'EXCLUDED' | 'IN_GAME' }>;
+  /** AC-21 · the roles this run dealt, changed or revealed: the server writes them. `how` — what happened to the role. */
+  roles: Array<{ memberId: string; role: string | null; revealed: boolean; how: 'deal' | 'change' | 'reveal' }>;
   /** «Изменилась переменная» of the room for each change: the rules of the room wait for these too. */
   events: RoomEvent[];
   /** What could not be done (a value that did not fit, a message nobody gets): the organizer sees it in the journal. */
@@ -206,7 +218,7 @@ function conditionValues(variables: Variable[], state: RoomState, memberId: stri
  * that are not hidden, and «у каждого своя» when it is open to all or the message goes to its owner. Anything else is left out: a
  * message must not show what the rules keep secret.
  */
-export function fillRoomText(text: string, input: { variables: Variable[]; state: RoomState; members: readonly RoomMemberInfo[]; event: RoomEvent; to: string | null }): string {
+export function fillRoomText(text: string, input: { variables: Variable[]; state: RoomState; members: readonly RoomMemberInfo[]; event: RoomEvent; to: string | null; roles?: readonly RoomRole[] }): string {
   const name = (id: string | null) => (id ? (input.members.find((m) => m.id === id)?.name ?? '') : '');
   const about = subjectOf(input.event);
   return text.replace(/\{\{\s*([^{}]{1,60}?)\s*\}\}/gu, (_m, key: string) => {
@@ -214,6 +226,11 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
     if (k === 'кто') return name(input.event.actor);
     if (k === 'о_ком' || k === 'о ком') return name(about);
     if (k === 'участников') return String(playersInGame(input.members));
+    // AC-21 · the role of the one who reads: a message to the feed has no reader, and a secret role is never told to anybody else.
+    if (k === 'моя_роль' || k === 'моя роль') {
+      const mine = input.to ? input.members.find((m) => m.id === input.to)?.role : null;
+      return mine ? (input.roles?.find((r) => r.id === mine)?.name ?? '') : '';
+    }
     const def = input.variables.find((v) => v.name.toLocaleLowerCase('ru-RU') === k);
     if (!def?.room || def.room.hidden) return '';
     if (def.room.scope === 'shared') return formatValue(roomValue(def, input.state, null));
@@ -228,11 +245,34 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
  */
 export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const { doc, rule, event, members, rng } = input;
-  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], events: [], problems: [] };
+  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], roles: [], events: [], problems: [] };
   // The members as the run goes on: an exclusion of an earlier action is seen by the later ones.
   const people = members.map((m) => ({ ...m }));
   const about = subjectOf(event);
-  const check = (c: Condition) => evaluateCondition(c, { doc: { screens: [] }, answers: {}, variables: conditionValues(doc.variables, out.state, about), rng, random: rng });
+  const roles = input.roles ?? [];
+  const now = input.now ?? Date.now();
+  const timeZone = input.timeZone ?? 'Europe/Moscow';
+  const memberOf = (of: 'actor' | 'subject'): string | null => (of === 'actor' ? event.actor : about);
+  const check = (c: Condition) =>
+    evaluateCondition(c, {
+      doc: { screens: [] },
+      answers: {},
+      variables: conditionValues(doc.variables, out.state, about),
+      rng,
+      random: rng,
+      // CN-07 · what the server knows: the role and the status of a member, the date of the game, the value of the member who did it.
+      variableOf: (v) => conditionValues(doc.variables, out.state, memberOf(v.of ?? 'subject'))[v.variableId],
+      roomMember: (m) => {
+        const who = people.find((p) => p.id === memberOf(m.of));
+        if (!who) return m.op === 'ne';
+        const have = m.field === 'role' ? (who.role ?? 'none') : memberStatusOf(who);
+        return (have === m.value) === (m.op === 'eq');
+      },
+      roomDate: (d) => {
+        const at = zonedToUtc(d.at, timeZone);
+        return d.op === 'after' ? now > at : now < at;
+      },
+    });
   if (rule.if && !check(rule.if)) return out;
   let steps = 0;
   const walk = (actions: readonly Action[], depth: number): boolean => {
@@ -257,6 +297,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       else if (a.kind === 'sendMessage') sendMessage(a);
       else if (a.kind === 'drawPairs') drawPairs(a);
       else if (a.kind === 'excludeMember') exclude(a);
+      else if (a.kind === 'roles') roleAction(a);
       else out.problems.push('Это действие правило комнаты не выполняет');
     }
     return true;
@@ -307,7 +348,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.problems.push('Личное сообщение некому отправить: у события нет участника');
       return;
     }
-    const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members, event, to }).trim().slice(0, 1000);
+    const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members: people, event, to, roles }).trim().slice(0, 1000);
     if (text === '') {
       out.problems.push('Сообщение оказалось пустым после подстановок');
       return;
@@ -345,6 +386,51 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
     const p = people.find((m) => m.id === target);
     if (p) p.status = r.status;
     out.statuses.push({ memberId: target, status: r.status });
+  };
+  // AC-21 · deal the roles by chance, give one role to a member, make a secret role known: every change is written for the journal.
+  const roleAction = (a: Extract<Action, { kind: 'roles' }>) => {
+    const holder = (p: RoomMemberInfo): RoleHolder => ({ id: p.id, isService: p.isService, status: p.status, role: p.role ?? null, roleRevealed: p.roleRevealed === true });
+    const set = (id: string, role: string | null, revealed: boolean, how: 'deal' | 'change' | 'reveal') => {
+      const p = people.find((m) => m.id === id);
+      if (!p) return;
+      p.role = role;
+      p.roleRevealed = revealed;
+      out.roles.push({ memberId: id, role, revealed, how });
+    };
+    if (a.command === 'deal') {
+      const r = dealRoles(roles, people.map(holder), rng);
+      out.problems.push(...r.problems);
+      // A new deal takes back every dealt role, even from the one who gets none now; a service role stays.
+      const serviceIds = new Set(roles.filter((x) => x.service).map((x) => x.id));
+      const dealt = new Set(r.assignments.map((x) => x.memberId));
+      for (const p of people) if (!p.isService && p.status === 'IN_GAME' && !dealt.has(p.id) && p.role && !serviceIds.has(p.role)) set(p.id, null, false, 'deal');
+      for (const x of r.assignments) set(x.memberId, x.role, false, 'deal');
+      return;
+    }
+    if (a.command === 'reveal' && a.who === 'all') {
+      for (const p of people) if (p.role && !p.isService && !p.roleRevealed) set(p.id, p.role, true, 'reveal');
+      return;
+    }
+    const target = a.who === 'actor' ? event.actor : about;
+    const p = target ? people.find((m) => m.id === target) : undefined;
+    if (!p) {
+      out.problems.push(`${a.command === 'reveal' ? 'Раскрыть роль' : 'Сменить роль'} некому: у события нет участника`);
+      return;
+    }
+    if (a.command === 'reveal') {
+      if (!p.role) out.problems.push(`У участника «${p.name}» нет роли — раскрывать нечего`);
+      else if (!p.roleRevealed) set(p.id, p.role, true, 'reveal');
+      return;
+    }
+    if (!a.roleId || !roles.some((r) => r.id === a.roleId)) {
+      out.problems.push('Роли, которую нужно дать, нет в списке ролей игры');
+      return;
+    }
+    if (p.isService || p.status === 'EXCLUDED') {
+      out.problems.push(`Роль не меняют у ${p.isService ? 'служебного участника' : 'исключённого'} «${p.name}»`);
+      return;
+    }
+    if (p.role !== a.roleId) set(p.id, a.roleId, false, 'change');
   };
   walk(rule.do, 0);
   return out;

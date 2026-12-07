@@ -16,6 +16,16 @@ export interface RoomStateAnswer {
   truncated: boolean;
   /** B-28 · the votes of the game as this member sees them. */
   votes?: RoomVoteCard[];
+  /** AC-21 · the roles this member knows: their own and the explicit or revealed ones of the others. */
+  roles?: { mine: RoomRoleCard | null; others: Array<{ memberId: string; role: RoomRoleCard }> };
+}
+
+/** AC-21 · a role as a member sees it. */
+export interface RoomRoleCard {
+  id: string;
+  name: string;
+  description: string;
+  secret: boolean;
 }
 
 /** A change of a room variable (VR-06), a message (AC-23, B-27) or the deletion of one in the answer of `state`. */
@@ -39,6 +49,8 @@ export interface RoomMessage {
 export interface RoomSyncHooks {
   /** The values of the room the member may see — the shared ones and the member's own — to put in the passage. */
   values: (values: Record<string, unknown>) => void;
+  /** AC-21 · the name of the own role, on every poll (empty — none). */
+  role?: (name: string) => void;
   /** The state of the room and of the member: the page stops the game when it ends or the member is excluded. */
   status?: (answer: RoomStateAnswer) => void;
   /** A change was refused (too often, the game ended): the member is told why, in Russian. */
@@ -115,6 +127,7 @@ export class RoomSync {
       this.since = Math.max(this.since, answer.seq);
       const values = { ...answer.values.shared, ...answer.values.mine };
       if (Object.keys(values).length > 0) this.hooks.values(values);
+      this.hooks.role?.(answer.roles?.mine?.name ?? '');
       this.hooks.status?.(answer);
     } catch {
       // A lost poll changes nothing: the next one asks from the same event.

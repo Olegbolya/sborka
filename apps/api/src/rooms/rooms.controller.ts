@@ -9,6 +9,7 @@ import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomDrawService } from './room-draw.service.js';
+import { RoomRolesService } from './room-roles.service.js';
 import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
@@ -168,6 +169,7 @@ export class ProjectRoomsController {
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
     private readonly roomDraw: RoomDrawService,
+    private readonly roomRoles: RoomRolesService,
     private readonly roomVotes: RoomVotesService,
   ) {}
 
@@ -223,6 +225,33 @@ export class ProjectRoomsController {
   @HttpCode(200)
   swap(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown; a?: unknown; b?: unknown }, @CurrentUser() user: RequestUser) {
     return this.roomDraw.swap(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-21 · who holds which role: the roles of the game and the members with theirs. */
+  @Get(':code/roles')
+  roles(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.view(user.id, projectId, code);
+  }
+
+  /** AC-21 · the roles dealt again by chance. */
+  @Post(':code/roles/deal')
+  @HttpCode(200)
+  dealRoles(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.deal(user.id, projectId, code);
+  }
+
+  /** AC-21 · a role to a member by hand (`roleId` null — none). */
+  @Post(':code/roles/assign')
+  @HttpCode(200)
+  assignRole(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; roleId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.assign(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-21 · a secret role made known to everybody (`memberId` «all» — of everyone who has one). */
+  @Post(':code/roles/reveal')
+  @HttpCode(200)
+  revealRole(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.reveal(user.id, projectId, code, body ?? {});
   }
 
   /** PL-30 · the photo on a card of a member, in the cabinet of the organizer. */

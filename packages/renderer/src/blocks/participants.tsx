@@ -180,6 +180,11 @@ export function ParticipantsContent({ block, css }: { block: Of<'participants'>;
                   <span className="bk-member-status" style={{ fontSize: '0.75em', color: muted }}>
                     {memberStatusText(m)}
                   </span>
+                  {live && room?.roles?.[m.id] && (
+                    <span className="bk-member-role" style={{ fontSize: '0.75em', color: accent, fontWeight: 600 }}>
+                      {`Роль: ${room.roles[m.id]!.name}`}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>
@@ -249,6 +254,12 @@ function MemberCardDialog({ member, mine, startedAt, onClose }: { member: RoomMe
         <span className="bk-member-dialog-time" style={{ color: muted, fontSize: 14 }}>
           {joinedText(member, startedAt)}
         </span>
+        {ctx.room?.roles?.[member.id] && (
+          <span className="bk-member-dialog-role" style={{ fontSize: 14 }}>
+            <strong>{`Роль: ${ctx.room.roles[member.id]!.name}`}</strong>
+            {ctx.room.roles[member.id]!.description !== '' && <span style={{ display: 'block', color: muted }}>{ctx.room.roles[member.id]!.description}</span>}
+          </span>
+        )}
         {mine && change && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 }}>
             <label style={{ ...button, opacity: busy ? 0.6 : 1 }}>
