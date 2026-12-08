@@ -11,6 +11,7 @@ import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js'
 import { RoomDrawService } from './room-draw.service.js';
 import { RoomRolesService } from './room-roles.service.js';
 import { RoomKeysService } from './room-keys.service.js';
+import { RoomExportService } from './room-export.service.js';
 import { RoomLogService } from './room-log.service.js';
 import { RoomTasksService } from './room-tasks.service.js';
 import { RoomVotesService } from './room-votes.service.js';
@@ -194,7 +195,25 @@ export class ProjectRoomsController {
     private readonly roomKeys: RoomKeysService,
     private readonly roomFeed: RoomFeedService,
     private readonly roomLog: RoomLogService,
+    private readonly roomExport: RoomExportService,
   ) {}
+
+  /** D-25 · the results of the game: CSV (UTF-8 with BOM) or XLSX, as the answers (D-06). */
+  @Get(':code/export.csv')
+  async exportCsv(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const file = await this.roomExport.build(user.id, projectId, code, 'csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="igra-${code}.csv"`);
+    res.end(file);
+  }
+
+  @Get(':code/export.xlsx')
+  async exportXlsx(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const file = await this.roomExport.build(user.id, projectId, code, 'xlsx');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="igra-${code}.xlsx"`);
+    res.end(file);
+  }
 
   /** D-23 · the archive of events and entries (simultaneous entries marked), with the stage of the game. */
   @Get(':code/archive')

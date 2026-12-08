@@ -78,6 +78,9 @@ const PASS_FEATURE = 'PASS';
 /** PL-27 · участников в комнате, пока у тарифа нет своего значения `roomMembers` (решение владельца — P13.13). */
 export const ROOM_MEMBERS_DEFAULT = 30;
 
+/** D-25 · игр одного владельца одновременно, пока у тарифа нет своего значения `roomsConcurrent` (решение владельца — P13.13). */
+export const ROOMS_CONCURRENT_DEFAULT = 5;
+
 /**
  * P7.1 · ЕДИНСТВЕННОЕ место, где решается, какой тариф у человека и что ему доступно. Все лимиты (файлы, хранилище, темы,
  * водяной знак, прохождения…) спрашивают тариф здесь. Источник цен и лимитов — таблица `plans`; если строки там нет
@@ -203,6 +206,12 @@ export class EntitlementsService {
   async roomMembersLimit(ownerId: string, projectId: string, now: Date = new Date()): Promise<number> {
     const { plan } = await this.limitsOfProject(ownerId, projectId, now);
     return plan.limits.roomMembers ?? ROOM_MEMBERS_DEFAULT;
+  }
+
+  /** D-25 · что тариф сборки разрешает по «Совместной игре»: включена ли она и сколько игр владельца может идти одновременно. */
+  async roomsAllowance(ownerId: string, projectId: string, now: Date = new Date()): Promise<{ enabled: boolean; concurrent: number; planTitle: string }> {
+    const { plan } = await this.limitsOfProject(ownerId, projectId, now);
+    return { enabled: plan.limits.rooms !== false, concurrent: plan.limits.roomsConcurrent ?? ROOMS_CONCURRENT_DEFAULT, planTitle: plan.title };
   }
 
   /** Включена ли возможность у человека. */

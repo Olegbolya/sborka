@@ -100,6 +100,8 @@ export const RETENTION = {
   appealsYears: 1,
   /** Requests of sign-in codes hold the phone number: kept a day, enough for the limits of frequency (TS-30). */
   otpDays: 1,
+  /** D-25 · the data of a room (names, messages, journal) are kept so many days after the game ends, then destroyed (the owner and the lawyer confirm the term). */
+  roomDays: 30,
 } as const;
 
 /** The date `years` calendar years before `now`. */

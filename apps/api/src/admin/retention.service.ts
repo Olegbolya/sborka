@@ -64,6 +64,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     const note = (kind: string, count: number, basis: string): void => {
       if (count > 0) done.push({ kind, count, basis });
     };
+    note('ROOMS', await this.purgeRooms(now), `Данные комнат совместной игры (имена, переписка, журнал): ${RETENTION.roomDays} дней после завершения игры`);
     note('ANSWERS', await this.purgeAnswers(now), 'Срок хранения ответов по тарифу или по выбору создателя');
     note('PROJECTS', await this.purgeProjects(now), `Удалённые сборки: ${RETENTION.deletedDays} дней на восстановление`);
     note('MEDIA', await this.purgeMedia(now), `Удалённые файлы: ${RETENTION.deletedDays} дней`);
@@ -77,6 +78,32 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     note('OTP', await this.purgeOtp(now), `Запросы кодов входа (номер телефона): ${RETENTION.otpDays} день`);
     for (const d of done) await this.db.insert(schema.destructionLog).values({ kind: d.kind, count: d.count, basis: d.basis, details: { at: now.toISOString() } });
     return done;
+  }
+
+  /**
+   * D-25 · a finished game is kept `RETENTION.roomDays` days (its names, messages, journal, votes, tasks, entries go with the room by the
+   * cascade), then destroyed. The consents of its members end with it; the evidence of the consent stays (152-ФЗ ч. 3 ст. 9). A game
+   * of a project or an owner under a hold is not touched.
+   */
+  private async purgeRooms(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - RETENTION.roomDays * DAY_MS);
+    const rows = await this.db
+      .select({ id: schema.rooms.id })
+      .from(schema.rooms)
+      .innerJoin(schema.projects, eq(schema.projects.id, schema.rooms.projectId))
+      .innerJoin(schema.users, eq(schema.users.id, schema.projects.ownerId))
+      .where(and(eq(schema.rooms.status, 'FINISHED'), isNotNull(schema.rooms.finishedAt), lt(schema.rooms.finishedAt, cutoff), eq(schema.projects.legalHold, false), eq(schema.users.legalHold, false)));
+    for (const part of chunks(rows.map((r) => r.id))) {
+      const members = await this.db.select({ id: schema.roomMembers.id }).from(schema.roomMembers).where(inArray(schema.roomMembers.roomId, part));
+      for (const m of chunks(members.map((x) => x.id))) {
+        await this.db
+          .update(schema.consentRecords)
+          .set({ withdrawnAt: now })
+          .where(and(eq(schema.consentRecords.subjectType, 'PARTICIPANT'), inArray(schema.consentRecords.subjectId, m), isNull(schema.consentRecords.withdrawnAt)));
+      }
+      await this.db.delete(schema.rooms).where(inArray(schema.rooms.id, part));
+    }
+    return rows.length;
   }
 
   /** Answers and events of passages: older than the term of the plan of the owner, or than a shorter term the creator has set. */

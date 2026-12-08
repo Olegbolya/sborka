@@ -40,6 +40,15 @@ describe('P7.1 · Entitlements: тариф человека и сборки', ()
     expect(await svc.has(u, 'watermark', NOW)).toBe(true);
   });
 
+  it('D-25 · «Совместная игра»: пока владелец не назначил значения, на каждом тарифе она включена и идёт не больше 5 игр; значение тарифа сильнее умолчания', async () => {
+    const u = await user();
+    const p = await project(u);
+    expect(await svc.roomsAllowance(u, p, NOW)).toEqual({ enabled: true, concurrent: 5, planTitle: 'Старт' });
+    await db.db.insert(schema.plans).values({ code: 'D25', title: 'Тест D-25', limits: { ...PLANS.find((x) => x.code === 'FREE')!.limits, rooms: false, roomsConcurrent: 2 }, sort: 97, public: false });
+    await subscribe(u, 'D25', 'ACTIVE', at(-1), at(29));
+    expect(await svc.roomsAllowance(u, p, NOW)).toEqual({ enabled: false, concurrent: 2, planTitle: 'Тест D-25' });
+  });
+
   it('P7.1 · каждый тариф отдаёт ровно свои лимиты (строки × тарифы)', async () => {
     for (const p of PLANS) {
       const u = await user();

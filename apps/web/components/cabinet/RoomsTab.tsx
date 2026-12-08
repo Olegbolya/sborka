@@ -839,6 +839,9 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, onNewGame, setEr
             </button>
           ))}
       </div>
+      <p style={note} data-testid="room-export">
+        Итоги игры: <a href={`${base}/export.csv`} download>CSV</a> · <a href={`${base}/export.xlsx`} download>XLSX</a>. Данные игры (имена, переписка, журнал) хранятся 30 дней после её завершения, затем удаляются.
+      </p>
       {!active && onNewGame && (
         <div style={{ marginTop: 12 }}>
           <button type="button" style={btn} onClick={onNewGame} data-testid="room-new-game">

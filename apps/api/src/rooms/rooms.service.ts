@@ -138,6 +138,11 @@ export class RoomsService {
     if (!project.dpaAcceptedAt) throw fail(409, 'DPA_REQUIRED', 'Примите условия поручения обработки персональных данных на вкладке «Оператор ПД» перед началом игры.');
     if (!project.operatorAckAt) throw fail(409, 'OPERATOR_ACK_REQUIRED', 'Подтвердите на вкладке «Оператор ПД», что вы становитесь оператором персональных данных участников, — и начните игру.');
     if (!(await this.play.consentText(projectId, { room: true }))) throw fail(409, 'CONSENT_UNAVAILABLE', 'Текст согласия участника сейчас недоступен. Попробуйте позже.');
+    // D-25 · the plan decides whether the game is on at all and how many games of the owner go at once.
+    const allowance = await this.entitlements.roomsAllowance(project.ownerId, projectId, now);
+    if (!allowance.enabled) throw fail(402, 'PLAN_LIMIT', `«Совместная игра» недоступна на тарифе «${allowance.planTitle}». Перейдите на другой тариф на странице «Тариф и оплата» — и начните игру.`);
+    const [going] = await this.db.select({ n: count() }).from(schema.rooms).where(and(eq(schema.rooms.organizerId, userId), eq(schema.rooms.status, 'ACTIVE')));
+    if ((going?.n ?? 0) >= allowance.concurrent) throw fail(402, 'PLAN_LIMIT', `На тарифе «${allowance.planTitle}» одновременно идёт не больше ${allowance.concurrent} ${plural(allowance.concurrent, 'игры', 'игры', 'игр')}. Завершите одну из них или перейдите на другой тариф.`);
     const limit = await this.entitlements.roomMembersLimit(project.ownerId, projectId, now);
     const maxMembers = Math.min(room.maxMembers ?? limit, limit);
     const roomId = createId();
