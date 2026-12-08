@@ -76,6 +76,8 @@ export interface RoomMessage {
   text: string;
   replyTo: { seq: number; name: string; text: string | null } | null;
   deleted: boolean;
+  /** AC-23, TPL-05 · the button under the message: the member goes to `/t/{slug}` only by pressing it. */
+  link?: { slug: string; label: string };
 }
 
 export interface RoomSyncHooks {

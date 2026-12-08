@@ -133,7 +133,7 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
         const result = runRoomRule({ doc, rule, event: e, state, members, rng, roles, now: now.getTime(), timeZone, deadlineAt, tasks });
         state = result.state;
         for (const c of result.changes) write({ kind: 'VARIABLE', actorKind: 'SYSTEM', ruleId: c.ruleId, variableId: c.variableId, memberId: c.memberId, before: c.before, after: c.after, note: c.note, noteHidden: c.noteHidden });
-        for (const m of result.messages) write({ kind: 'MESSAGE', actorKind: actorKindOf(m.from), actorMemberId: m.speakerId, ruleId: m.ruleId, memberId: m.to, text: m.text });
+        for (const m of result.messages) write({ kind: 'MESSAGE', actorKind: actorKindOf(m.from), actorMemberId: m.speakerId, ruleId: m.ruleId, memberId: m.to, text: m.text, ...(m.link ? { link: m.link } : {}) });
         // AC-24 · an exclusion or a return of a rule: the status of the member is written here, under the lock, and the journal tells it.
         for (const st of result.statuses) {
           await tx.update(schema.roomMembers).set({ status: st.status, leftAt: null }).where(and(eq(schema.roomMembers.id, st.memberId), eq(schema.roomMembers.roomId, roomId)));

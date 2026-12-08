@@ -19,7 +19,7 @@ export type SField =
   | { t: 'variable'; key: string; label: string }
   | { t: 'screen'; key: string; label: string }
   | { t: 'num'; key: string; label: string; min: number; max: number; step?: number; suffix?: string; optional?: boolean }
-  | { t: 'text'; key: string; label: string; max: number; optional?: boolean }
+  | { t: 'text'; key: string; label: string; max: number; optional?: boolean; initial?: string }
   | { t: 'select'; key: string; label: string; options: ReadonlyArray<readonly [string, string]>; optional?: boolean }
   | { t: 'bool'; key: string; label: string }
   /** A number, a text or a yes/no. */
@@ -435,6 +435,8 @@ export const ACTIONS: readonly PartSpec[] = [
       { t: 'select', key: 'from', label: 'От кого', options: [['service', 'от служебного участника'], ['organizer', 'от организатора'], ['system', 'от «Системы»']] },
       { t: 'serviceMember', key: 'serviceId', label: 'Служебный участник' },
       { t: 'text', key: 'text', label: 'Текст сообщения', max: 1000 },
+      { t: 'text', key: 'templateSlug', label: 'Кнопка-ссылка на шаблон: адрес после «/t/» на странице шаблона', max: 80, optional: true, initial: 'adres-shablona' },
+      { t: 'text', key: 'linkLabel', label: 'Подпись кнопки', max: 60 },
     ],
     make: (c) => {
       const first = c.doc.settings.room?.serviceMembers?.[0]?.id;
@@ -442,7 +444,10 @@ export const ACTIONS: readonly PartSpec[] = [
     },
     // Only a message from a service member names one.
     normalize: (v, c) => {
-      const { serviceId, ...rest } = v as { from?: string; serviceId?: string };
+      // The button is the address and the caption together: with the address it gets the usual caption, without it the caption goes.
+      const { serviceId, ...whole } = v as { from?: string; serviceId?: string; templateSlug?: string; linkLabel?: string };
+      const { templateSlug, linkLabel, ...bare } = whole;
+      const rest = templateSlug === undefined ? bare : { ...bare, templateSlug, linkLabel: linkLabel ?? 'Собрать такую же' };
       if (rest.from !== 'service') return rest;
       const id = serviceId ?? c.doc.settings.room?.serviceMembers?.[0]?.id;
       return id ? { ...rest, serviceId: id } : rest;

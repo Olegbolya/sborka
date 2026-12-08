@@ -365,6 +365,13 @@
       "when": 1796710871066,
       "tag": "0051_smiling_ink",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796734783105,
+      "tag": "0052_careless_shockwave",
+      "breakpoints": true
     }
   ]
 }

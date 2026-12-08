@@ -35,6 +35,8 @@ export interface RoomFeedMessage {
   text: string;
   /** The message it answers; `text` null — that one was deleted. */
   replyTo: { seq: number; name: string; text: string | null } | null;
+  /** AC-23, TPL-05 · the button under the message: `/t/{slug}`, followed only by a press of the member. */
+  link?: { slug: string; label: string };
 }
 
 /** PL-32 · the notifications of the browser on this phone: what the member decided, or that the browser has none. */

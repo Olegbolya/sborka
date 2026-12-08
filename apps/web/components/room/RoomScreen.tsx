@@ -229,7 +229,7 @@ function ScoresCard({ scores, meId }: { scores: RoomScores | null; meId: string 
   );
 }
 
-function RoomGame({ code, onStatus, onFeed, cards }: { code: string; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
+function RoomGame({ code, source, onStatus, onFeed, cards }: { code: string; source: string | null; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
   const [view, setView] = useState<PlayOpen | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
@@ -264,7 +264,7 @@ function RoomGame({ code, onStatus, onFeed, cards }: { code: string; onStatus: (
   return (
     <div className="rm-game" data-testid="room-game">
       {fonts && <style dangerouslySetInnerHTML={{ __html: fonts }} />}
-      <Player view={view} proof={{}} source={null} onBlocked={setBlocked} room={{ code, onStatus, cards }} />
+      <Player view={view} proof={{}} source={source} onBlocked={setBlocked} room={{ code, onStatus, cards }} />
     </div>
   );
 }
@@ -277,6 +277,15 @@ const MESSAGES_SHOWN = 3;
  * AC-23 · the messages the rules of the room send (from a service member, the organizer or «Система»): to all, or to this member
  * personally. They come with the poll of the state; a reader of the screen hears each new one.
  */
+/** AC-23, TPL-05 · the button under a message of a rule: the member goes to the public page of the template only by pressing it. */
+function RoomMessageLink({ link }: { link: { slug: string; label: string } }) {
+  return (
+    <a className="rm-btn rm-small rm-message-link" href={`/t/${encodeURIComponent(link.slug)}`} data-testid="room-message-link">
+      {link.label}
+    </a>
+  );
+}
+
 function RoomMessages({ messages: chronological, meId }: { messages: RoomMessage[]; meId: string }) {
   const [all, setAll] = useState(false);
   const messages = useMemo(() => chronological.filter((m) => m.from.kind !== 'MEMBER').reverse(), [chronological]);
@@ -292,6 +301,7 @@ function RoomMessages({ messages: chronological, meId }: { messages: RoomMessage
             {m.to === meId && <span className="rm-message-tag">лично вам</span>}
             <span className="rm-message-time">{new Date(m.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>
             <p className="rm-message-text">{m.text}</p>
+            {m.link && <RoomMessageLink link={m.link} />}
           </li>
         ))}
       </ol>
@@ -362,6 +372,7 @@ function ExcludedView({ code, name, meId, onBack }: { code: string; name: string
               {m.to === meId && <span className="rm-message-tag">лично вам</span>}
               <span className="rm-message-time">{new Date(m.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</span>
               <p className="rm-message-text">{m.text}</p>
+            {m.link && <RoomMessageLink link={m.link} />}
             </li>
           ))}
         </ol>
@@ -371,7 +382,8 @@ function ExcludedView({ code, name, meId, onBack }: { code: string; name: string
 }
 
 /** PL-27, PL-29 · the page `/g/{code}`: the entry with a nick and the consent, then the room with the others and «Покинуть игру». */
-export function RoomScreen({ code }: { code: string }) {
+/** Q-06 · `source` — the code of the access point of the QR or link the member came by (`?s=` of the address), if any. */
+export function RoomScreen({ code, source = null }: { code: string; source?: string | null }) {
   const [view, setView] = useState<RoomView | null>(null);
   const [missing, setMissing] = useState(false);
   /** B-27 · every message the member may see, oldest first. */
@@ -442,7 +454,7 @@ export function RoomScreen({ code }: { code: string }) {
   const join = async (body: { name?: string; consent?: boolean }) => {
     setBusy(true);
     setError(null);
-    const payload: Record<string, unknown> = { ...body };
+    const payload: Record<string, unknown> = { ...body, ...(source ? { source } : {}) };
     try {
       for (;;) {
         try {
@@ -723,6 +735,7 @@ export function RoomScreen({ code }: { code: string }) {
         {feedProps === null && <RoomMessages messages={messages} meId={me.id} />}
         <RoomGame
           code={code}
+          source={source}
           cards={cards}
           onFeed={setFeedProps}
           onStatus={(answer) => {

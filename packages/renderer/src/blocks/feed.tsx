@@ -168,6 +168,11 @@ export function FeedContent({ block, css }: { block: Of<'feed'>; css: BlockCss }
                 <div className="bk-feed-text" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {m.text}
                 </div>
+                {m.link && (
+                  <a className="bk-feed-link" href={`/t/${encodeURIComponent(m.link.slug)}`} style={{ ...small, display: 'inline-block', margin: `${u(4)} 0`, textDecoration: 'none', color: accent, border: `${u(1)} solid ${accent}`, borderRadius: u(8) }}>
+                    {m.link.label}
+                  </a>
+                )}
                 {live && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: u(2), marginLeft: `-${u(6)}` }}>
                     {p.allowReplies && p.allowSend && feed.send && canReply(m, meId) && (

@@ -50,6 +50,8 @@ export interface RoomMessageView {
   text: string;
   replyTo: { seq: number; name: string; text: string | null } | null;
   deleted: boolean;
+  /** AC-23, TPL-05 · the button under a message of a rule: `/t/{slug}`, shown only to the member who may read the message. */
+  link?: { slug: string; label: string };
   /** D-24 · for the organizer only: in whose name a service member wrote — «ключом: <имя>» or the organizer. null — a rule or a member's own. */
   via?: string | null;
 }
@@ -362,7 +364,7 @@ export class RoomStateService {
       if (r.deletedAt && viewer.kind === 'member') return null;
       const q = r.refSeq !== null ? quotes.get(r.refSeq) : undefined;
       const replyTo = q ? { seq: q.seq, name: speaker(q), text: q.deletedAt && viewer.kind === 'member' ? null : (q.text ?? '') } : null;
-      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null, ...(viewer.kind === 'organizer' ? { via: r.viaMemberId === null ? null : r.viaMemberId === 'organizer' ? 'организатор' : (names.get(r.viaMemberId) ?? null) } : {}) };
+      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null, ...(r.link ? { link: r.link } : {}), ...(viewer.kind === 'organizer' ? { via: r.viaMemberId === null ? null : r.viaMemberId === 'organizer' ? 'организатор' : (names.get(r.viaMemberId) ?? null) } : {}) };
     }
     if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
     if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;

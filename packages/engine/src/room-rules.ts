@@ -162,6 +162,8 @@ export interface RoomMessage {
   speakerId: string | null;
   to: string | null;
   text: string;
+  /** AC-23, TPL-05 · the button under the message: the address of a template (`/t/{slug}`) and its caption. */
+  link?: { slug: string; label: string };
 }
 
 export interface RoomRunInput {
@@ -353,7 +355,8 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.problems.push('Сообщение оказалось пустым после подстановок');
       return;
     }
-    out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text });
+    const label = a.linkLabel ? fillRoomText(a.linkLabel, { variables: doc.variables, state: out.state, members: people, event, to, roles }).trim().slice(0, 60) : '';
+    out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text, ...(a.templateSlug && label ? { link: { slug: a.templateSlug, label } } : {}) });
   };
   // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
   const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {

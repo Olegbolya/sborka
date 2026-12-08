@@ -257,6 +257,12 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     from: z.enum(['service', 'organizer', 'system']),
     serviceId: Id.optional(),
     text: z.string().trim().min(1).max(1000),
+    /**
+     * AC-23, TPL-05 · a button under the message to the public page `/t/{templateSlug}` of a template («Собрать такую же»): the member goes
+     * there only by pressing it (§10.8), never by itself. `linkLabel` is the caption of the button; the two go together.
+     */
+    templateSlug: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,79}$/u, 'Адрес шаблона — латинские буквы, цифры и дефис').optional(),
+    linkLabel: z.string().trim().min(1).max(60).optional(),
   }),
   /**
    * AC-22 · «Жеребьёвка пар»: the server draws for every member who plays and passes `filter` (read with that member's values) another

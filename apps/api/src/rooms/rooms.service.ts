@@ -192,12 +192,37 @@ export class RoomsService {
   }
 
   /** PL-27 · Q-02…Q-04 · the QR of the room's address `/g/{code}` in the formats of an access point. */
-  async qr(userId: string, projectId: string, code: string, format: 'svg' | 'png' | 'pdf', opts: { size?: 1024 | 2048 | 4096; layout?: PrintLayout } = {}): Promise<string | Buffer> {
+  async qr(userId: string, projectId: string, code: string, format: 'svg' | 'png' | 'pdf', opts: { size?: 1024 | 2048 | 4096; layout?: PrintLayout; point?: string } = {}): Promise<string | Buffer> {
     const room = await this.roomOfOwner(userId, projectId, code);
-    const url = `${this.config.webUrl}/g/${room.code}`;
+    // Q-06 · the QR of a place (an access point «serial-office-N») carries its code: the entries through it are counted for that point.
+    const point = opts.point ? await this.pointOf(projectId, opts.point) : null;
+    const url = `${this.config.webUrl}/g/${room.code}${point ? `?s=${encodeURIComponent(point.code)}` : ''}`;
     if (format === 'svg') return buildSvg(url, DEFAULT_QR_STYLE, null, true).svg;
     if (format === 'png') return renderPng(url, DEFAULT_QR_STYLE, null, opts.size ?? 1024);
     return renderPdf(await renderPng(url, DEFAULT_QR_STYLE, null, 2048), opts.layout ?? 'a4');
+  }
+
+  /** Q-06 · the access point of the project by its code; null — there is none (a stray code from a link is simply not counted). */
+  private async pointOf(projectId: string, code: string): Promise<{ id: string; code: string } | null> {
+    const [ap] = await this.db.select({ id: schema.accessPoints.id, code: schema.accessPoints.code }).from(schema.accessPoints).where(and(eq(schema.accessPoints.projectId, projectId), eq(schema.accessPoints.code, code)));
+    return ap ?? null;
+  }
+
+  /**
+   * Q-06 · a new member who came by the QR or the link of an access point is an «open» of that point (and of the project) on that day;
+   * the passage of the member brings the point its «начатые» and «завершённые» (`source` of the start of the passage).
+   */
+  private async countEntry(projectId: string, source: unknown, now: Date): Promise<void> {
+    if (typeof source !== 'string' || source === '') return;
+    const ap = await this.pointOf(projectId, source);
+    if (!ap) return;
+    const day = now.toISOString().slice(0, 10);
+    for (const accessPointId of [ap.id, '']) {
+      await this.db
+        .insert(schema.projectStatsDaily)
+        .values({ projectId, day, accessPointId, opens: 1 })
+        .onConflictDoUpdate({ target: [schema.projectStatsDaily.projectId, schema.projectStatsDaily.day, schema.projectStatsDaily.accessPointId], set: { opens: sql`${schema.projectStatsDaily.opens} + 1` } });
+    }
   }
 
   // ── The member ──────────────────────────────────────────────────────────
@@ -221,7 +246,7 @@ export class RoomsService {
    * nick (2–30 characters, not caught by the stop words) and the consent (B-20); the entries from one address are limited per hour, past
    * the limit with SmartCaptcha (TS-13); the places are counted under a lock of the room, so a crowd at the QR never goes over the limit.
    */
-  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null }> {
+  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null }> {
     const room = await this.roomByCode(code);
     if (room.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — войти в неё уже нельзя.');
     const known = await this.memberByCookie(room, cookie);
@@ -273,6 +298,7 @@ export class RoomsService {
       });
     });
     const token = `${memberId}.${key}`;
+    await this.countEntry(room.projectId, body.source, now).catch(() => undefined);
     await this.rules.fire(room.id, { kind: 'joined', actor: memberId, subject: memberId }, now);
     return { view: await this.view(code, token, now), key: token };
   }

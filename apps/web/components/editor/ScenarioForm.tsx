@@ -464,7 +464,7 @@ function Field({ field, value, onChange, place, ctx }: { field: SField; value: V
     }
     case 'text': {
       const body = <TextInput control={`text:${field.label}`} label={field.label} value={str(value[field.key], '')} max={field.max} onChange={(t) => set(field.key, t)} />;
-      return field.optional ? optionalToggle(field.key, field.label, () => '', value[field.key] !== undefined, body) : body;
+      return field.optional ? optionalToggle(field.key, field.label, () => field.initial ?? '', value[field.key] !== undefined, body) : body;
     }
     case 'pathText': {
       const body = <TextInput control={`text:${field.label}`} label={field.label} value={str(value[field.key], '')} max={4000} onChange={(t) => set(field.key, t || undefined)} />;
@@ -650,6 +650,7 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
       if (f.key === 'count') return value.mode === 'afterEvent' && value.event === 'gathered';
     }
     if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
+    if (spec.kind === 'sendMessage' && f.key === 'linkLabel') return value.templateSlug !== undefined;
     if (spec.kind === 'drawPairs' && f.key === 'text') return value.notify !== false;
     if (spec.kind === 'roles' && f.key === 'roleId') return value.command === 'change';
     // AC-25 · «выдать» asks for the text, whom, the term and the points; «отметить» — which task and for whom.

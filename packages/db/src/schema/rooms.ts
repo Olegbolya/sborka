@@ -125,6 +125,8 @@ export const roomEvents = pgTable(
     noteHidden: boolean('note_hidden').notNull().default(false),
     /** AC-23 · the text of a message, of an alarm or of a problem of a rule. */
     text: text('text'),
+    /** AC-23, TPL-05 · the button under a message of a rule: the address of a template (`/t/{slug}`) and the caption. */
+    link: jsonb('link').$type<{ slug: string; label: string }>(),
     /** B-29 · what a system line is about, for the filter of the journal: 'VOTE' — a vote opened or closed. null — nothing in particular. */
     topic: text('topic'),
     /** B-27 · a message — the one it answers; MESSAGE_DELETED — the message deleted. */

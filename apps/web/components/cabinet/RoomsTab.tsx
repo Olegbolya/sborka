@@ -660,7 +660,7 @@ function RoomVotes({ base, panel, services, active, onPanel, setError }: { base:
 }
 
 /** PL-27 · one game: the live counter, the address and its QR, the members with «в сети» (PL-29), «Завершить игру». */
-function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; setError: (e: string) => void }) {
+function RoomCard({ projectId, room, open, onToggle, onChanged, onNewGame, setError }: { projectId: string; room: Room; open: boolean; onToggle: () => void; onChanged: () => void; onNewGame?: () => void; setError: (e: string) => void }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [journal, setJournal] = useState<Journal | null>(null);
   const [draws, setDraws] = useState<Draw[]>([]);
@@ -678,8 +678,20 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
   const [confirm, setConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const active = live.status === 'ACTIVE';
-  const url = `${window.location.origin}/g/${room.code}`;
+  /** Q-06 · the access points of the project: the QR of a place (e.g. «serial-office-3») counts the entries through it in its statistics. */
+  const [places, setPlaces] = useState<Array<{ code: string; label: string; kind: string; active: boolean }>>([]);
+  const [place, setPlace] = useState('');
+  const url = `${window.location.origin}/g/${room.code}${place ? `?s=${encodeURIComponent(place)}` : ''}`;
   const base = `/api/v1/projects/${projectId}/rooms/${room.code}`;
+  const pointQuery = (first: boolean) => (place ? `${first ? '?' : '&'}point=${encodeURIComponent(place)}` : '');
+
+  useEffect(() => {
+    if (!active) return;
+    void request<Array<{ code: string; label: string; kind: string; active: boolean }>>('GET', `/projects/${projectId}/access-points`).then(
+      (list) => setPlaces(list.filter((x) => x.active)),
+      () => setPlaces([]),
+    );
+  }, [active, projectId]);
 
   const load = useCallback(async () => {
     const d = await request<Room & { list: Member[] }>('GET', `/projects/${projectId}/rooms/${room.code}`);
@@ -766,12 +778,26 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       </p>
       {active && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start', marginTop: 12 }}>
-          <img src={`${base}/qr.svg`} alt="QR-код входа в игру" width={148} height={148} style={{ background: '#fff', borderRadius: 8 }} data-testid="room-qr" />
+          <img src={`${base}/qr.svg${pointQuery(true)}`} alt="QR-код входа в игру" width={148} height={148} style={{ background: '#fff', borderRadius: 8 }} data-testid="room-qr" />
           <div style={{ minWidth: 0, flex: '1 1 220px' }}>
             <p style={{ margin: '0 0 6px', fontSize: 14 }}>Участники входят по ссылке или QR:</p>
             <a href={url} target="_blank" rel="noopener noreferrer" style={{ wordBreak: 'break-all', fontSize: 14 }} data-testid="room-link">
               {url}
             </a>
+            {places.length > 0 && (
+              <label style={{ display: 'grid', gap: 4, marginTop: 8, fontSize: 14 }}>
+                Метка входа (точка доступа)
+                <select value={place} onChange={(e) => setPlace(e.target.value)} data-testid="room-place" style={{ minHeight: 40, fontSize: 15 }}>
+                  <option value="">Без метки</option>
+                  {places.map((x) => (
+                    <option key={x.code} value={x.code}>
+                      {x.label || (x.kind === 'QR' ? 'QR-код' : 'Ссылка')}
+                    </option>
+                  ))}
+                </select>
+                <span style={note}>Входы по этому QR и ссылке попадут в статистику выбранной точки на вкладке «Аналитика» — например, по офису или съёмочной площадке.</span>
+              </label>
+            )}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               <button
                 type="button"
@@ -787,8 +813,8 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
               </button>
             </div>
             <p style={note}>
-              Скачать QR: <a href={`${base}/qr.png?size=1024`} download>PNG 1024</a> · <a href={`${base}/qr.png?size=2048`} download>2048</a> · <a href={`${base}/qr.png?size=4096`} download>4096</a> · <a href={`${base}/qr.svg`} download>SVG</a> · PDF:{' '}
-              <a href={`${base}/qr.pdf?layout=a4`} download>A4</a> · <a href={`${base}/qr.pdf?layout=a6`} download>A6</a> · <a href={`${base}/qr.pdf?layout=cards`} download>карточки</a>
+              Скачать QR: <a href={`${base}/qr.png?size=1024${pointQuery(false)}`} download>PNG 1024</a> · <a href={`${base}/qr.png?size=2048${pointQuery(false)}`} download>2048</a> · <a href={`${base}/qr.png?size=4096${pointQuery(false)}`} download>4096</a> · <a href={`${base}/qr.svg${pointQuery(true)}`} download>SVG</a> · PDF:{' '}
+              <a href={`${base}/qr.pdf?layout=a4${pointQuery(false)}`} download>A4</a> · <a href={`${base}/qr.pdf?layout=a6${pointQuery(false)}`} download>A6</a> · <a href={`${base}/qr.pdf?layout=cards${pointQuery(false)}`} download>карточки</a>
             </p>
           </div>
         </div>
@@ -813,6 +839,14 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
             </button>
           ))}
       </div>
+      {!active && onNewGame && (
+        <div style={{ marginTop: 12 }}>
+          <button type="button" style={btn} onClick={onNewGame} data-testid="room-new-game">
+            Начать новую игру
+          </button>
+          <p style={note}>Новая игра — из той же сборки, с новым QR и ссылкой; участники и итоги этой игры останутся здесь.</p>
+        </div>
+      )}
       {confirm && <p style={note}>После завершения никто больше не войдёт; участники и итоги останутся — их можно будет посмотреть.</p>}
       {open && (
         <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0' }} data-testid="room-members">
@@ -910,8 +944,8 @@ export function RoomsTab({ projectId, setError }: { projectId: string; setError:
         </button>
       )}
       {state.rooms.length === 0 && state.enabled && <p style={note}>Игр пока не было.</p>}
-      {state.rooms.map((r) => (
-        <RoomCard key={r.code} projectId={projectId} room={r} open={open === r.code} onToggle={() => setOpen(open === r.code ? null : r.code)} onChanged={() => void load()} setError={setError} />
+      {state.rooms.map((r, i) => (
+        <RoomCard key={r.code} projectId={projectId} room={r} open={open === r.code} onToggle={() => setOpen(open === r.code ? null : r.code)} onChanged={() => void load()} onNewGame={i === 0 && state.enabled && !state.rooms.some((x) => x.status === 'ACTIVE') ? () => void start() : undefined} setError={setError} />
       ))}
     </div>
   );

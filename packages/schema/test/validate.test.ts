@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  Action,
   createBlock,
   createDocument,
   createRule,
@@ -432,6 +433,20 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
       'Правило комнаты: переменная «Очки» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять',
       'Правило комнаты: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту',
     ]);
+  });
+
+  it('AC-23 · TPL-05: кнопка-ссылка в сообщении — адрес шаблона и подпись только вместе, адрес — латиницей', () => {
+    const { doc, screen } = roomDoc();
+    const withButton = (extra: Record<string, unknown>) => [createRule({ kind: 'room', event: 'joined' }, [{ ...say, ...extra }])];
+    screen.rules = withButton({ templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' });
+    expect(roomIssues(doc)).toEqual([]);
+    expect(validateDocument(doc).filter((i) => i.severity === 'error')).toEqual([]);
+    screen.rules = withButton({ templateSlug: 'ofis-kvest' });
+    expect(roomIssues(doc)).toContain('Правило комнаты: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки');
+    screen.rules = withButton({ linkLabel: 'Собрать такую же' });
+    expect(roomIssues(doc)).toContain('Правило комнаты: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки');
+    expect(Action.safeParse({ ...say, templateSlug: 'Офис', linkLabel: 'x' }).success).toBe(false);
+    expect(Action.safeParse({ ...say, templateSlug: 'https://evil.example/', linkLabel: 'x' }).success).toBe(false);
   });
 
   it('TR-17: правило комнаты не меняет экран одного участника и не смотрит на его ответы и переменные', () => {

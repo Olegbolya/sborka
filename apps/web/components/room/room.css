@@ -298,6 +298,12 @@ img.rm-avatar {
   font-size: 15px;
   line-height: 1.45;
 }
+.rm-message-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: #fff;
+}
 
 .rm-vote {
   margin: 12px 0;

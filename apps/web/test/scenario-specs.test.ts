@@ -163,3 +163,25 @@ describe('AC-25 · задания и срок комнаты в редактор
     expect(issuedTasks(doc)).toEqual([{ key: (made as { key: string }).key, text: 'Найдите ёлку' }]);
   });
 });
+
+describe('AC-23, TPL-05 · кнопка-ссылка в сообщении: редактор держит адрес и подпись вместе', () => {
+  const spec = ACTIONS.find((a) => a.kind === 'sendMessage')!;
+  const ctx = context();
+  const base = { kind: 'sendMessage', to: 'feed', from: 'system', text: 'Нас уже {{участников}}!' };
+
+  it('AC-23 · с адресом шаблона подпись получает обычное значение, без адреса подпись уходит; результат проходит схему', () => {
+    const on = spec.normalize!({ ...base, templateSlug: 'ofis-kvest' }, ctx);
+    expect(on).toMatchObject({ templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' });
+    expect(() => Action.parse(on)).not.toThrow();
+    const off = spec.normalize!({ ...base, linkLabel: 'Собрать такую же' }, ctx);
+    expect(off).not.toHaveProperty('linkLabel');
+    expect(off).not.toHaveProperty('templateSlug');
+    expect(() => Action.parse(off)).not.toThrow();
+  });
+
+  it('AC-23 · в тексте правила видно, что у сообщения есть кнопка', () => {
+    const n = namesOf(ctx.doc);
+    expect(describeAction({ ...base, templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' } as never, n)).toContain('с кнопкой «Собрать такую же»');
+    expect(describeAction(base as never, n)).not.toContain('с кнопкой');
+  });
+});

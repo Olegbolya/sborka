@@ -206,6 +206,17 @@ describe('AC-23 · один запуск правила комнаты', () => {
   });
 });
 
+describe('AC-23, TPL-05 · кнопка-ссылка в сообщении правила', () => {
+  const withLink = (label: string) => ({ ...say('Понравилась игра?', 'actor', 'system'), templateSlug: 'ofis-kvest', linkLabel: label });
+
+  it('AC-23, TPL-05 · сообщение несёт адрес шаблона и подпись кнопки; в подписи работают подстановки; без кнопки поля нет', () => {
+    const doc = roomDoc([rule({ kind: 'room', event: 'joined' }, [withLink('{{кто}}, собери такую же'), say('Просто текст', 'feed', 'system')], { id: 'ssylka' })]);
+    const out = runRoomRule({ doc, rule: doc.rules[0]!, event: joined('m_anya', 2), state: emptyRoomState(), members, rng: createRng(7) });
+    expect(out.messages.map((m) => m.link)).toEqual([{ slug: 'ofis-kvest', label: 'Аня, собери такую же' }, undefined]);
+    expect(out.messages[1]).not.toHaveProperty('link');
+  });
+});
+
 describe('TR-17, TR-19, AC-23 · проверка правил комнаты перед публикацией', () => {
   const issues = (rules: RuleInput[], vars: Variable[] = [], room = true) => {
     const doc = roomDoc(rules, vars);

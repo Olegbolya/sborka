@@ -72,7 +72,7 @@ export class RoomsController {
   /** PL-27 · «Войти в игру»: a nick and the consent; the same browser comes back as the same member. */
   @Post(':code/join')
   @HttpCode(200)
-  async join(@Param('code') code: string, @Body() body: { name?: unknown; consent?: unknown; captchaToken?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
+  async join(@Param('code') code: string, @Body() body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
     const { view, key } = await this.rooms.join(code, body ?? {}, cookieOf(req, roomCookieName(code)), ip);
     if (key) res.setHeader('Set-Cookie', `${roomCookieName(code)}=${key}; Path=${roomCookiePath(code)}; HttpOnly; SameSite=Lax; Max-Age=${ROOM_COOKIE_MAX_AGE_S}${this.secure() ? '; Secure' : ''}`);
     return view;
@@ -380,9 +380,9 @@ export class ProjectRoomsController {
 
   /** Q-04 · PNG 1024/2048/4096. */
   @Get(':code/qr.png')
-  async png(@Param('projectId') projectId: string, @Param('code') code: string, @Query('size') size: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+  async png(@Param('projectId') projectId: string, @Param('code') code: string, @Query('size') size: string | undefined, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
     const chosen = ([1024, 2048, 4096].includes(Number(size)) ? Number(size) : 1024) as 1024 | 2048 | 4096;
-    const buf = await this.rooms.qr(user.id, projectId, code, 'png', { size: chosen });
+    const buf = await this.rooms.qr(user.id, projectId, code, 'png', { size: chosen, ...(point ? { point } : {}) });
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}-${chosen}.png"`);
     res.end(buf);
@@ -390,8 +390,8 @@ export class ProjectRoomsController {
 
   /** Q-04 · SVG. */
   @Get(':code/qr.svg')
-  async svg(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
-    const svg = await this.rooms.qr(user.id, projectId, code, 'svg');
+  async svg(@Param('projectId') projectId: string, @Param('code') code: string, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const svg = await this.rooms.qr(user.id, projectId, code, 'svg', point ? { point } : {});
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}.svg"`);
     res.end(svg);
@@ -399,9 +399,9 @@ export class ProjectRoomsController {
 
   /** Q-04 · a sheet for print: a4, a6 or cards. */
   @Get(':code/qr.pdf')
-  async pdf(@Param('projectId') projectId: string, @Param('code') code: string, @Query('layout') layout: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+  async pdf(@Param('projectId') projectId: string, @Param('code') code: string, @Query('layout') layout: string | undefined, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
     const chosen = (PRINT_LAYOUTS as readonly string[]).includes(layout ?? '') ? (layout as PrintLayout) : 'a4';
-    const buf = await this.rooms.qr(user.id, projectId, code, 'pdf', { layout: chosen });
+    const buf = await this.rooms.qr(user.id, projectId, code, 'pdf', { layout: chosen, ...(point ? { point } : {}) });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}-${chosen}.pdf"`);
     res.end(buf);

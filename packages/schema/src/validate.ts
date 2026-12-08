@@ -533,6 +533,7 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
     if (a.kind === 'sendMessage') {
       if (a.to !== 'feed' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту`);
       if (a.from === 'service' && (!a.serviceId || !services.has(a.serviceId))) err('ROOM_RULE', p, `Правило ${name}: выберите служебного участника, от имени которого сообщение`);
+      if (!a.templateSlug !== !a.linkLabel) err('ROOM_RULE', p, `Правило ${name}: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки`);
     }
   }
 }
