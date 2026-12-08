@@ -38,6 +38,7 @@ const LABELS: Record<BlockType, string> = {
   participants: 'Участники',
   feed: 'Лента',
   vote: 'Голосование',
+  journal: 'Журнал',
 };
 
 const CELL = 56;

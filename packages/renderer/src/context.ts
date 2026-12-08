@@ -87,6 +87,29 @@ export interface RoomVotesState {
   excluded: boolean;
 }
 
+/** B-29 · one line of the journal of the room as the block shows it. */
+export interface RoomLogLine {
+  key: string;
+  at: string;
+  type: 'entries' | 'values' | 'messages' | 'votes' | 'stage' | 'admin';
+  who: string | null;
+  text: string;
+  deleted: boolean;
+}
+
+/** B-29 · the journal the member may read (the server decides who may) and the filter of its lines; `allowed` false — the block shows nothing. */
+export interface RoomLogState {
+  allowed: boolean;
+  lines: readonly RoomLogLine[];
+  /** The kind of lines shown now; 'all' — every kind. */
+  type: 'all' | RoomLogLine['type'];
+  more: boolean;
+  loading: boolean;
+  problem: string | null;
+  setType: (type: RoomLogState['type']) => void;
+  showMore: () => void;
+}
+
 /** §17 · the room the passage is played in: its members and what the cards may do (B-26, PL-30). */
 export interface RoomRenderState {
   members: readonly RoomMemberCard[];
@@ -101,6 +124,8 @@ export interface RoomRenderState {
   feed?: RoomFeedState;
   /** B-28 · the votes of the room. */
   votes?: RoomVotesState;
+  /** B-29 · the journal of the room. */
+  journal?: RoomLogState;
   /** AC-21 · the roles this member may know, by member: their own and the explicit or revealed ones of the others. Never another's secret one. */
   roles?: Readonly<Record<string, { name: string; description: string }>>;
 }

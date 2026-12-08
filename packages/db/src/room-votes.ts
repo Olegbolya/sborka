@@ -45,7 +45,7 @@ export async function closeRoomVote(db: Db, voteId: string, by: 'organizer' | 'd
     const members = await tx.select({ id: schema.roomMembers.id, name: schema.roomMembers.name }).from(schema.roomMembers).where(and(eq(schema.roomMembers.roomId, vote.roomId), inArray(schema.roomMembers.id, vote.candidates)));
     await tx.update(schema.roomVotes).set({ status: 'CLOSED', outcome: tally.outcome, winners: tally.winners, closedAt: now, closedBy: by }).where(eq(schema.roomVotes.id, vote.id));
     const seq = room.seq + 1;
-    await tx.insert(schema.roomEvents).values({ id: createId(), roomId: vote.roomId, seq, kind: 'MESSAGE', actorKind: 'SYSTEM', text: closingText(vote.title, tally.outcome, tally.winners, new Map(members.map((m) => [m.id, m.name])), tally.counts, tally.total).slice(0, 1000), createdAt: now });
+    await tx.insert(schema.roomEvents).values({ id: createId(), roomId: vote.roomId, seq, kind: 'MESSAGE', actorKind: 'SYSTEM', topic: 'VOTE', text: closingText(vote.title, tally.outcome, tally.winners, new Map(members.map((m) => [m.id, m.name])), tally.counts, tally.total).slice(0, 1000), createdAt: now });
     await tx.update(schema.rooms).set({ seq }).where(eq(schema.rooms.id, vote.roomId));
     const event: RoomEvent = { kind: 'voteClosed', actor: null, subject: tally.outcome === 'winner' ? tally.winners[0]! : null, outcome: tally.outcome, voteBlockId: vote.blockId };
     return { roomId: vote.roomId, event };

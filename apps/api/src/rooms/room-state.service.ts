@@ -1,4 +1,5 @@
 import { type HeldKey, RoomKeysService } from './room-keys.service.js';
+import { RoomLogService } from './room-log.service.js';
 import { BoardService } from '../board/board.service.js';
 import { randomInt } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
@@ -94,6 +95,10 @@ export interface RoomStateAnswer {
   /** D-22 · the table of places of the game (real names, the prize); null — the organizer has not switched it on. Not for an excluded viewer. */
   /** D-24 · the service members this member may write for (a live key); not cached. */
   keys: HeldKey[];
+  /** D-23 · the stage of the game the organizer named; null — none. Not cached. */
+  stage: string | null;
+  /** B-29 · the block «Журнал» of the game lets this member read the journal. Not cached. */
+  logAllowed: boolean;
   scores: Awaited<ReturnType<BoardService['roomScores']>>;
 }
 
@@ -149,6 +154,7 @@ export class RoomStateService {
     private readonly votes: RoomVotesService,
     private readonly tasks: RoomTasksService,
     private readonly keys: RoomKeysService,
+    private readonly log: RoomLogService,
     @Optional() private readonly board?: BoardService,
   ) {}
 
@@ -211,17 +217,20 @@ export class RoomStateService {
     // D-22 · the table is computed by the board service, which keeps its own work cheap; it follows the game at once.
     const scores = me.status === 'EXCLUDED' ? null : ((await this.board?.roomScores(room.projectId).catch(() => null)) ?? null);
     const held = await this.keys.heldBy(room, me);
+    // D-23, B-29 · the stage and the right to read the journal follow the organizer at once, like the keys.
+    const stage = room.stage;
+    const logAllowed = await this.log.mayRead(room, me);
     const hit = this.cache.get(key);
-    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock, scores, keys: held };
+    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed };
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
     const answer = await this.build(room, viewer, since);
     // AC-24 · an excluded member stays a viewer: the feed (messages, no values of the game) and the results of the votes, nothing more.
     if (me.status === 'EXCLUDED') {
       const events = answer.events.filter((e) => e.kind === 'MESSAGE' || e.kind === 'MESSAGE_DELETED');
-      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held });
+      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed });
     }
-    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held });
+    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed });
   }
 
   /** AC-21 · the roles `memberId` may know: the own role and the explicit or revealed ones of the others; an excluded member knows none. */

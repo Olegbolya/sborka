@@ -33,6 +33,7 @@ export const CATALOG: CatalogEntry[] = [
   { type: 'participants', title: 'Участники', hint: 'Карточки игроков совместной игры', group: 'control' },
   { type: 'feed', title: 'Лента', hint: 'Общий чат и личные сообщения совместной игры', group: 'control' },
   { type: 'vote', title: 'Голосование', hint: 'Участники голосуют за участника: один голос, срок, итоги с процентами', group: 'control' },
+  { type: 'journal', title: 'Журнал', hint: 'События игры: изменения, входы, голосования, сообщения', group: 'control' },
   { type: 'singleChoice', title: 'Выбор одного варианта', hint: '2–30 вариантов', group: 'questions' },
   { type: 'multiChoice', title: 'Выбор нескольких', hint: 'С минимумом и максимумом', group: 'questions' },
   { type: 'textInput', title: 'Текстовый ответ', hint: 'Короткий или длинный', group: 'questions' },
@@ -258,6 +259,11 @@ export const PROP_SPECS: Record<BlockType, PropsSpec> = {
       },
       { t: 'num', key: 'durationMinutes', label: 'Закрыть через (минут, 0 — пока организатор не закроет)', min: 0, max: 10080, step: 1 },
       { t: 'bool', key: 'allowSelf', label: 'Можно голосовать за себя' },
+    ],
+  },
+  journal: {
+    fields: [
+      { t: 'text', key: 'title', label: 'Заголовок журнала', max: 100 },
     ],
   },
   singleChoice: {

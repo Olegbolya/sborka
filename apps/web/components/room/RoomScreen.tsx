@@ -1,5 +1,5 @@
 'use client';
-import { type FeedNotifications, type RoomFeedState, type RoomRenderState, type RoomVoteCard, outcomeText } from '@blokum/renderer';
+import { type FeedNotifications, type RoomFeedState, type RoomLogLine, type RoomLogState, type RoomRenderState, type RoomVoteCard, outcomeText } from '@blokum/renderer';
 import { type Block } from '@blokum/schema';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
@@ -20,6 +20,8 @@ interface RoomView {
   full: boolean;
   me: { id: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED' } | null;
   startedAt: string;
+  /** D-23 · the stage of the game the organizer named; null — none. */
+  stage: string | null;
   list: Array<{ id: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED'; presence: Presence; isService: boolean; joinedAt: string; avatarUrl: string | null; created: string | null }>;
 }
 
@@ -28,6 +30,9 @@ const POLL_VISIBLE_MS = 3000;
 const POLL_HIDDEN_MS = 15000;
 /** B-26 · while the game is on the page, the list of members (cards, «в сети») is asked every 5 s — new members appear as they join. */
 const POLL_PLAYING_MS = 5000;
+/** B-29 · the journal is asked again this often (the entries of others do not move the number of the game) and when the game moves. */
+const LOG_POLL_MS = 10_000;
+const LOG_PAGE = 100;
 /** PL-30 · the photo of a member: at most 10 МБ (the server says the same). */
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const NAME_MAX = 30;
@@ -381,6 +386,17 @@ export function RoomScreen({ code }: { code: string }) {
   const [tasks, setTasks] = useState<RoomTaskCard[]>([]);
   const [scores, setScores] = useState<RoomScores | null>(null);
   const [keys, setKeys] = useState<Array<{ serviceId: string; name: string }>>([]);
+  /** D-23 · the stage the poll of `state` brought (null — none); undefined — not asked yet: the page's own view tells. */
+  const [stage, setStage] = useState<string | null | undefined>(undefined);
+  /** B-29 · the journal: may this member read it, which kind and how many lines, and the lines. */
+  const [logAllowed, setLogAllowed] = useState(false);
+  const [logSeq, setLogSeq] = useState(0);
+  const [logType, setLogType] = useState<RoomLogState['type']>('all');
+  const [logLimit, setLogLimit] = useState(LOG_PAGE);
+  const [logLines, setLogLines] = useState<RoomLogLine[]>([]);
+  const [logMore, setLogMore] = useState(false);
+  const [logLoading, setLogLoading] = useState(false);
+  const [logProblem, setLogProblem] = useState<string | null>(null);
   const [clock, setClock] = useState<{ skew: number; deadlineAt: number | null }>({ skew: 0, deadlineAt: null });
   const [permission, setPermission] = useState<FeedNotifications>(() => (typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'));
   const chime = useRef(new RoomChime());
@@ -506,6 +522,49 @@ export function RoomScreen({ code }: { code: string }) {
     };
   }, []);
 
+  // B-29 · the lines of the journal for the block «Журнал»: asked when the member may read it, again when the game moves and every 10 s.
+  useEffect(() => {
+    if (!logAllowed) return;
+    let stopped = false;
+    const load = async () => {
+      setLogLoading(true);
+      try {
+        const page = await api<{ items: RoomLogLine[]; more: boolean }>(`/rooms/${encodeURIComponent(code)}/log?type=${logType === 'all' ? '' : logType}&limit=${logLimit}`);
+        if (stopped) return;
+        setLogLines(page.items);
+        setLogMore(page.more);
+        setLogProblem(null);
+      } catch (e) {
+        if (!stopped) setLogProblem(errorText(e));
+      } finally {
+        if (!stopped) setLogLoading(false);
+      }
+    };
+    void load();
+    const id = window.setInterval(() => void load(), LOG_POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [code, logAllowed, logType, logLimit, logSeq]);
+
+  const journal = useMemo<RoomLogState>(
+    () => ({
+      allowed: logAllowed,
+      lines: logLines,
+      type: logType,
+      more: logMore,
+      loading: logLoading,
+      problem: logProblem,
+      setType: (type) => {
+        setLogType(type);
+        setLogLimit(LOG_PAGE);
+      },
+      showMore: () => setLogLimit((n) => Math.min(1000, n + LOG_PAGE)),
+    }),
+    [logAllowed, logLines, logType, logMore, logLoading, logProblem],
+  );
+
   // B-27 · the feed of the room for the block «Лента»: what the member may see and what the member may do with it.
   const feed = useMemo<RoomFeedState>(() => {
     const path = `/rooms/${encodeURIComponent(code)}/messages`;
@@ -570,6 +629,7 @@ export function RoomScreen({ code }: { code: string }) {
     if (!view) return null;
     return {
       votes: voting,
+      journal,
       roles: roleCards,
       members: view.list,
       meId: view.me?.id ?? null,
@@ -593,7 +653,7 @@ export function RoomScreen({ code }: { code: string }) {
         }
       },
     };
-  }, [view, code, feed, voting, roleCards]);
+  }, [view, code, feed, voting, roleCards, journal]);
 
   const leave = async () => {
     setBusy(true);
@@ -635,6 +695,11 @@ export function RoomScreen({ code }: { code: string }) {
             <span>
               <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{view.members} {plural(view.members, 'участник', 'участника', 'участников')}</span>
             </span>
+            {(stage === undefined ? view.stage : stage) && (
+              <span className="rm-stage" data-testid="room-stage">
+                Этап: <strong>{stage === undefined ? view.stage : stage}</strong>
+              </span>
+            )}
           </div>
           <button type="button" className="rm-btn rm-secondary rm-small" disabled={busy} onClick={() => void leave()} data-testid="room-leave">
             Покинуть игру
@@ -669,6 +734,9 @@ export function RoomScreen({ code }: { code: string }) {
             setTasks(answer.tasks ?? []);
             setScores(answer.scores ?? null);
             setKeys((old) => (JSON.stringify(old) === JSON.stringify(answer.keys ?? []) ? old : (answer.keys ?? [])));
+            setStage(answer.stage ?? null);
+            setLogAllowed(answer.logAllowed === true);
+            setLogSeq(answer.seq);
             setClock((old) => (old.skew === (answer.skew ?? 0) && old.deadlineAt === (answer.clock?.deadlineAt ?? null) ? old : { skew: answer.skew ?? 0, deadlineAt: answer.clock?.deadlineAt ?? null }));
           }}
         />
@@ -684,6 +752,11 @@ export function RoomScreen({ code }: { code: string }) {
       <p className="rm-kicker">Совместная игра</p>
       <h1>{view.title}</h1>
       <Counter n={view.members} />
+      {view.stage && (
+        <p className="rm-stage" data-testid="room-stage">
+          Этап: <strong>{view.stage}</strong>
+        </p>
+      )}
       {error && (
         <p role="alert" className="rm-error" data-testid="room-error">
           {error}

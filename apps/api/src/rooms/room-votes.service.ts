@@ -170,7 +170,7 @@ export class RoomVotesService {
       if (candidates.length < 2) throw fail(400, 'FEW_CANDIDATES', `Для голосования нужно хотя бы 2 участника, а подходит ${candidates.length}.`);
       await tx.insert(schema.roomVotes).values({ id: createId(), roomId: room.id, blockId: block.id, title: p.title, anonymous: p.anonymous, results: p.results, allowSelf: p.allowSelf, candidates, closesAt: p.durationMinutes > 0 ? new Date(now.getTime() + p.durationMinutes * 60_000) : null, createdAt: now });
       const seq = locked.seq + 1;
-      await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'MESSAGE', actorKind: 'SYSTEM', text: `Голосование началось: «${p.title}».`.slice(0, 1000), createdAt: now });
+      await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'MESSAGE', actorKind: 'SYSTEM', topic: 'VOTE', text: `Голосование началось: «${p.title}».`.slice(0, 1000), createdAt: now });
       await tx.update(schema.rooms).set({ seq }).where(eq(schema.rooms.id, room.id));
     });
     return this.panel(userId, projectId, code, now);

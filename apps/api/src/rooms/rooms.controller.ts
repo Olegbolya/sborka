@@ -11,6 +11,7 @@ import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js'
 import { RoomDrawService } from './room-draw.service.js';
 import { RoomRolesService } from './room-roles.service.js';
 import { RoomKeysService } from './room-keys.service.js';
+import { RoomLogService } from './room-log.service.js';
 import { RoomTasksService } from './room-tasks.service.js';
 import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
@@ -52,6 +53,7 @@ export class RoomsController {
     private readonly roomFeed: RoomFeedService,
     private readonly roomVotes: RoomVotesService,
     private readonly roomTasks: RoomTasksService,
+    private readonly roomLog: RoomLogService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -132,6 +134,13 @@ export class RoomsController {
     return this.roomTasks.complete(code, cookieOf(req, roomCookieName(code)), taskId);
   }
 
+  /** B-29 · the journal of the game for a member the block «Журнал» lets read it (403 for anybody else). */
+  @Get(':code/log')
+  log(@Param('code') code: string, @Query('type') type: string | undefined, @Query('limit') limit: string | undefined, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.roomLog.forMember(code, cookieOf(req, roomCookieName(code)), { type, limit });
+  }
+
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
   @Get(':code/play')
   play(@Param('code') code: string, @Req() req: Request) {
@@ -184,7 +193,21 @@ export class ProjectRoomsController {
     private readonly roomTasks: RoomTasksService,
     private readonly roomKeys: RoomKeysService,
     private readonly roomFeed: RoomFeedService,
+    private readonly roomLog: RoomLogService,
   ) {}
+
+  /** D-23 · the archive of events and entries (simultaneous entries marked), with the stage of the game. */
+  @Get(':code/archive')
+  archive(@Param('projectId') projectId: string, @Param('code') code: string, @Query('type') type: string | undefined, @Query('limit') limit: string | undefined, @CurrentUser() user: RequestUser) {
+    return this.roomLog.archive(user.id, projectId, code, { type, limit });
+  }
+
+  /** D-23 · the stage of the game: a name the members see, or empty to clear it. */
+  @Post(':code/stage')
+  @HttpCode(200)
+  stage(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { stage?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomLog.setStage(user.id, projectId, code, body ?? {});
+  }
 
   /** D-24 · the keys of the service members: who holds which, since when; and who may be blocked. */
   @Get(':code/keys')

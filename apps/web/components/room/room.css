@@ -472,3 +472,13 @@ img.rm-avatar {
 .rm-score-value {
   font-variant-numeric: tabular-nums;
 }
+
+/* D-23 · the stage of the game, named by the organizer. */
+.rm-stage {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.rm-stage strong {
+  color: var(--fg);
+}

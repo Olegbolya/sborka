@@ -198,6 +198,7 @@ export async function sweepRoomPresence(db: Db, sink: RoomJobSink, now = new Dat
     .set({ awayNotedAt: now })
     .where(and(eq(schema.roomMembers.status, 'IN_GAME'), eq(schema.roomMembers.isService, false), isNull(schema.roomMembers.awayNotedAt), lt(schema.roomMembers.lastSeenAt, new Date(now.getTime() - ROOM_GONE_MS)), sql`${schema.roomMembers.roomId} in (select id from rooms where status = 'ACTIVE')`))
     .returning({ id: schema.roomMembers.id, roomId: schema.roomMembers.roomId });
+  if (gone.length > 0) await db.insert(schema.roomEntries).values(gone.map((m) => ({ id: createId(), roomId: m.roomId, memberId: m.id, kind: 'AWAY', ipHash: null, createdAt: now })));
   for (const m of gone) {
     const out = await runRoomEvent(db, m.roomId, { kind: 'left', actor: m.id, subject: m.id }, { now });
     await sink(out.jobs);

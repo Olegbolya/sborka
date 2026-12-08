@@ -5,7 +5,7 @@ const SHOTS = 'e2e/__screenshots__';
 
 test.describe('S-00: сетка «все блоки × ключевые свойства»', () => {
   for (const theme of ['light', 'dark'] as const) {
-    test(`S-00: 25 типов блоков × 6 свойств рисуются без ошибок (${theme === 'light' ? 'светлая' : 'тёмная'} тема)`, async ({ page }, info) => {
+    test(`S-00: 26 типов блоков × 6 свойств рисуются без ошибок (${theme === 'light' ? 'светлая' : 'тёмная'} тема)`, async ({ page }, info) => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('console', (m) => {

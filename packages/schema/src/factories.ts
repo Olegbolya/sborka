@@ -22,6 +22,7 @@ const SIZES: Partial<Record<BlockType, [number, number]>> = {
   participants: [350, 320],
   feed: [350, 420],
   vote: [350, 300],
+  journal: [350, 360],
   contacts: [326, 220],
   consent: [326, 48],
 };
@@ -42,6 +43,7 @@ const LABELS: Record<BlockType, string> = {
   participants: 'Участники',
   feed: 'Лента',
   vote: 'Голосование',
+  journal: 'Журнал',
   singleChoice: 'Вопрос с одним ответом',
   multiChoice: 'Вопрос с несколькими ответами',
   textInput: 'Текстовый ответ',

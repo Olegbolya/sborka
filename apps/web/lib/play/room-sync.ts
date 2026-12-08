@@ -25,6 +25,10 @@ export interface RoomStateAnswer {
   scores?: RoomScores | null;
   /** D-24 · the service members this member may write for. */
   keys?: Array<{ serviceId: string; name: string }>;
+  /** D-23 · the stage of the game the organizer named; null — none. */
+  stage?: string | null;
+  /** B-29 · the setting of the game lets this member read the journal. */
+  logAllowed?: boolean;
   /** Filled by `RoomSync`: how far the clock of this device is behind the server's (ms) — add it to the device's time to get the server's. */
   skew?: number;
 }

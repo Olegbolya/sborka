@@ -159,6 +159,11 @@ export const BLOCK_PROPS = {
     /** A member may vote for themselves. */
     allowSelf: z.boolean().default(false),
   }), // B-28
+  journal: z.strictObject({
+    /** The heading over the lines. */
+    title: z.string().trim().min(1).max(100).default('Журнал'),
+    // Who reads it is the setting of the game (`settings.room.journal`), not of the block: the server checks it.
+  }), // B-29
 } as const;
 
 export type BlockType = keyof typeof BLOCK_PROPS;
@@ -191,6 +196,7 @@ export const BLOCK_TYPE_IDS: Record<BlockType, string> = {
   participants: 'B-26',
   feed: 'B-27',
   vote: 'B-28',
+  journal: 'B-29',
 };
 
 /** Blocks whose answer is stored in a participant session. */

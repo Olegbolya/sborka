@@ -39,6 +39,9 @@ export const rooms = pgTable(
     seq: integer('seq').notNull().default(0),
     /** TR-17 · «все в сети» was told to the rules and nobody has gone quiet since: the event comes again only after someone does. */
     allOnline: boolean('all_online').notNull().default(false),
+    /** D-23 · the stage of the game as the organizer named it («Знакомство», «Голосование»…): members see it on the page; null — none. */
+    stage: text('stage'),
+    stageAt: ts('stage_at'),
     startedAt: ts('started_at').notNull().defaultNow(),
     finishedAt: ts('finished_at'),
     createdAt: createdAt(),
@@ -122,6 +125,8 @@ export const roomEvents = pgTable(
     noteHidden: boolean('note_hidden').notNull().default(false),
     /** AC-23 · the text of a message, of an alarm or of a problem of a rule. */
     text: text('text'),
+    /** B-29 · what a system line is about, for the filter of the journal: 'VOTE' — a vote opened or closed. null — nothing in particular. */
+    topic: text('topic'),
     /** B-27 · a message — the one it answers; MESSAGE_DELETED — the message deleted. */
     refSeq: integer('ref_seq'),
     /** D-24 · a message of a service member written through a key: the member whose key it was (the organizer's journal says «ключом: …»). */
@@ -251,4 +256,26 @@ export const roomKeys = pgTable(
     revokedBy: text('revoked_by'),
   },
   (t) => [uniqueIndex('room_keys_live_uq').on(t.roomId, t.serviceMemberId, t.holderMemberId).where(sql`${t.revokedAt} is null`), index('room_keys_holder_idx').on(t.holderMemberId)],
+);
+
+/**
+ * D-23, B-29 · the archive of entries of a room (ADR-194): every time a member came in, came back or went out, with the hash of the
+ * address of that moment (rotating every day, TS-13), so the organizer sees entries from one address at the same time. A separate log
+ * from `room_events`: it never moves the number of the room, so the polls of the members do not wake up on a stranger's entry.
+ * `kind`: 'JOINED' (a new member), 'RETURNED' (the same browser came back, also after «Покинуть игру»), 'LEFT' («Покинуть игру»),
+ * 'AWAY' (no poll for 2 min).
+ */
+export const roomEntries = pgTable(
+  'room_entries',
+  {
+    id: id(),
+    roomId: text('room_id')
+      .notNull()
+      .references(() => rooms.id, { onDelete: 'cascade' }),
+    memberId: text('member_id').notNull(),
+    kind: text('kind').notNull(),
+    ipHash: text('ip_hash'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('room_entries_room_idx').on(t.roomId, t.createdAt)],
 );

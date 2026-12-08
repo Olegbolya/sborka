@@ -54,6 +54,8 @@ export interface RoomSummary {
   online: number;
   startedAt: string;
   finishedAt: string | null;
+  /** D-23 · the stage of the game; null — none. */
+  stage: string | null;
 }
 
 /** What the page `/g/{code}` gets: the counter for everybody, the list only for a member (and its own entry). */
@@ -67,6 +69,8 @@ export interface RoomPublicView {
   me: { id: string; name: string; status: MemberStatus } | null;
   /** When the game began: «создан …» of a service member without its own caption (PL-31). */
   startedAt: string;
+  /** D-23 · the stage of the game the organizer named; null — none. */
+  stage: string | null;
   list: RoomMemberView[];
 }
 
@@ -225,7 +229,11 @@ export class RoomsService {
       if (known.status === 'EXCLUDED') throw fail(403, 'EXCLUDED', 'Вас исключили из этой игры.');
       await this.db.update(schema.roomMembers).set({ status: 'IN_GAME', lastSeenAt: now, leftAt: null, awayNotedAt: null }).where(eq(schema.roomMembers.id, known.id));
       // TR-17 · «вошёл» is also a member who left by «Покинуть игру» and came back.
-      if (known.status === 'LEFT') await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
+      if (known.status === 'LEFT') {
+        // D-23 · the archive of entries keeps the return with the address of that moment.
+        await this.db.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId: known.id, kind: 'RETURNED', ipHash: hashIp(ip, now, 64), createdAt: now });
+        await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
+      }
       return { view: await this.view(code, cookie, now), key: null };
     }
     // The project may have been blocked or unpublished since the game began: nobody new comes in then.
@@ -251,6 +259,8 @@ export class RoomsService {
       const [taken] = await tx.select({ n: count() }).from(schema.roomMembers).where(and(eq(schema.roomMembers.roomId, room.id), eq(schema.roomMembers.isService, false)));
       if ((taken?.n ?? 0) >= room.maxMembers) throw fail(409, 'ROOM_FULL', `В игре уже ${room.maxMembers} ${plural(room.maxMembers, 'участник', 'участника', 'участников')} — мест больше нет.`);
       await tx.insert(schema.roomMembers).values({ id: memberId, roomId: room.id, name, keyHash: keyHash(key), ipHash, joinedAt: now, lastSeenAt: now });
+      // D-23 · the archive of entries: the new member and the address they came from (a hash that changes every day, TS-13).
+      await tx.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId, kind: 'JOINED', ipHash, createdAt: now });
       // 152-ФЗ ч. 3 ст. 9 · the evidence of the consent stays after the room is deleted (no foreign key on the subject).
       await tx.insert(schema.consentRecords).values({
         subjectType: 'PARTICIPANT',
@@ -274,6 +284,7 @@ export class RoomsService {
     if (!me) throw fail(403, 'NOT_A_MEMBER', 'Вы не участник этой игры.');
     if (room.status === 'ACTIVE' && me.status === 'IN_GAME') {
       await this.db.update(schema.roomMembers).set({ status: 'LEFT', leftAt: now }).where(eq(schema.roomMembers.id, me.id));
+      await this.db.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId: me.id, kind: 'LEFT', ipHash: null, createdAt: now });
       await this.rules.fire(room.id, { kind: 'left', actor: me.id, subject: me.id }, now);
     }
     return this.publicView(room, await this.memberByCookie(room, cookie), now);
@@ -355,6 +366,7 @@ export class RoomsService {
       full: places >= room.maxMembers,
       me: me ? { id: me.id, name: me.name, status: me.status as MemberStatus } : null,
       startedAt: room.startedAt.toISOString(),
+      stage: room.stage,
       // B-26 · the excluded stay in the list: the block «Участники» shows them under its filter «исключённые».
       list: sees ? members.map((m) => this.memberView(m, now, ready.has(m.id) ? `/api/v1/rooms/${room.code}/members/${m.id}/avatar?v=${m.avatarMediaId}` : null)) : [],
     };
@@ -370,6 +382,7 @@ export class RoomsService {
       online: room.status === 'ACTIVE' ? inGame.filter((m) => presenceOf(m, now) === 'online').length : 0,
       startedAt: room.startedAt.toISOString(),
       finishedAt: room.finishedAt?.toISOString() ?? null,
+      stage: room.stage,
     };
   }
 

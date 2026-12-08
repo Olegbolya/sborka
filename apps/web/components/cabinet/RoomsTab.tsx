@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { type Archive, type ArchiveType, RoomArchive, RoomStage } from './RoomArchive';
 
 type Presence = 'online' | 'offline' | 'gone';
 interface Member {
@@ -18,6 +19,7 @@ interface Room {
   online: number;
   startedAt: string;
   finishedAt: string | null;
+  stage: string | null;
 }
 type ActorKind = 'MEMBER' | 'ORGANIZER' | 'SERVICE' | 'SYSTEM';
 /**
@@ -666,6 +668,10 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
   const [rolesPanel, setRolesPanel] = useState<RolesPanel | null>(null);
   const [tasksPanel, setTasksPanel] = useState<TasksPanel | null>(null);
   const [keysPanel, setKeysPanel] = useState<KeysPanel | null>(null);
+  /** D-23 · the archive of events and entries, its filter and size. */
+  const [archive, setArchive] = useState<Archive | null>(null);
+  const [archiveType, setArchiveType] = useState<ArchiveType | 'all'>('all');
+  const [archiveLimit, setArchiveLimit] = useState(100);
   /** AC-24 · what happens to the points of a member excluded by hand. */
   const [points, setPoints] = useState<'freeze' | 'reset'>('freeze');
   const [live, setLive] = useState<Room>(room);
@@ -686,8 +692,9 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setRolesPanel(await request<RolesPanel>('GET', `/projects/${projectId}/rooms/${room.code}/roles`));
       setTasksPanel(await request<TasksPanel>('GET', `/projects/${projectId}/rooms/${room.code}/tasks`));
       setKeysPanel(await request<KeysPanel>('GET', `/projects/${projectId}/rooms/${room.code}/keys`));
+      setArchive(await request<Archive>('GET', `/projects/${projectId}/rooms/${room.code}/archive?type=${archiveType === 'all' ? '' : archiveType}&limit=${archiveLimit}`));
     }
-  }, [projectId, room.code, open]);
+  }, [projectId, room.code, open, archiveType, archiveLimit]);
 
   // The counter moves while people scan the QR: an open game is asked again every 3 s (15 s in a hidden tab).
   useEffect(() => {
@@ -716,6 +723,17 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
       setConfirm(false);
       await load();
       onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  /** D-23 · name the stage of the game (empty — clear it); the page of the members shows it with the next poll. */
+  const setStage = async (name: string) => {
+    setError('');
+    try {
+      await send(`/projects/${projectId}/rooms/${room.code}/stage`, { stage: name });
+      await load();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -823,11 +841,22 @@ function RoomCard({ projectId, room, open, onToggle, onChanged, setError }: { pr
           </select>
         </label>
       )}
+      {open && archive && <RoomStage stage={archive.stage.name} quick={archive.stages} active={active} onSet={setStage} />}
       {open && votes && <RoomVotes base={`/projects/${projectId}/rooms/${room.code}`} panel={votes} services={(members ?? []).filter((m) => m.isService)} active={active} onPanel={setVotes} setError={setError} />}
       {open && keysPanel && <RoomKeys base={`/projects/${projectId}/rooms/${room.code}`} panel={keysPanel} active={active} onPanel={setKeysPanel} setError={setError} />}
       {open && tasksPanel && <RoomTasks base={`/projects/${projectId}/rooms/${room.code}`} panel={tasksPanel} active={active} onPanel={setTasksPanel} setError={setError} />}
       {open && rolesPanel && <RoomRoles base={`/projects/${projectId}/rooms/${room.code}`} panel={rolesPanel} active={active} onPanel={setRolesPanel} setError={setError} />}
       {open && <RoomDraws base={`/projects/${projectId}/rooms/${room.code}`} draws={draws} active={active} onDraws={setDraws} setError={setError} />}
+      {open && archive && (
+        <RoomArchive
+          archive={archive}
+          onType={(type) => {
+            setArchiveType(type);
+            setArchiveLimit(100);
+          }}
+          onMore={() => setArchiveLimit((n) => Math.min(1000, n + 100))}
+        />
+      )}
       {open && journal && <RoomJournal journal={journal} />}
     </section>
   );

@@ -208,6 +208,10 @@ describe('TR-19 · расписание комнат в воркере', () => {
     expect(await sweepRoomPresence(db, sink, later)).toBe(1);
     expect(await sweepRoomPresence(db, sink, new Date(later.getTime() + 5000))).toBe(0);
     expect((await messages(roomId)).map((m) => m.text)).toEqual(['Все в сети', 'Борис вышел(а) из игры']);
+    // D-23 · the archive of entries keeps the silence once: «пропал из сети» of Борис, with no address.
+    const away = await db.select().from(schema.roomEntries).where(eq(schema.roomEntries.roomId, roomId));
+    expect(away.map((e) => e.kind)).toEqual(['AWAY']);
+    expect(away[0]!.ipHash).toBeNull();
     await db.update(schema.roomMembers).set({ lastSeenAt: later, awayNotedAt: null }).where(eq(schema.roomMembers.roomId, roomId));
     expect(await sweepRoomPresence(db, sink, new Date(later.getTime() + 1000))).toBe(1);
     expect((await messages(roomId)).map((m) => m.text)).toEqual(['Все в сети', 'Борис вышел(а) из игры', 'Все в сети']);
