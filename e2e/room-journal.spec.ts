@@ -59,7 +59,7 @@ async function startRoom(page: Page, id: string): Promise<string> {
 }
 
 test.describe('B-29 · D-23 · журнал, архив и этап', () => {
-  test('участники входят подряд с одного адреса → архив подсвечивает; этап виден участникам и записан в журнале; фильтр журнала участника', async ({ page, browser }, info) => {
+  test('B-29 · участники входят подряд с одного адреса → архив подсвечивает; этап виден участникам и записан в журнале; фильтр журнала участника', async ({ page, browser }, info) => {
     test.setTimeout(300_000);
     mkdirSync(SHOTS, { recursive: true });
     const baseURL = info.project.use.baseURL!;
@@ -110,7 +110,7 @@ test.describe('B-29 · D-23 · журнал, архив и этап', () => {
     for (const p of [anna, boris]) await p.ctx.close();
   });
 
-  test('«только организатор»: участник не видит журнал, сервер отказывает; организатор читает архив', async ({ page, browser }, info) => {
+  test('B-29 · «только организатор»: участник не видит журнал, сервер отказывает; организатор читает архив', async ({ page, browser }, info) => {
     test.setTimeout(240_000);
     const baseURL = info.project.use.baseURL!;
     const viewport = info.project.use.viewport ?? PHONE;
