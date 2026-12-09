@@ -59,13 +59,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     return this.db.select().from(schema.destructionLog).orderBy(desc(schema.destructionLog.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
   }
 
+  /** The photos of members destroyed with the rooms of the current run (written to the journal as a line of its own). */
+  private photosPurged = 0;
+
   async run(now = new Date()): Promise<Destroyed[]> {
     const done: Destroyed[] = [];
     const note = (kind: string, count: number, basis: string): void => {
       if (count > 0) done.push({ kind, count, basis });
     };
     note('ROOMS_IDLE', await this.finishIdleRooms(now), `Игры комнат без действий ${RETENTION.roomIdleDays} дней завершаются сами, дальше — ${RETENTION.roomDays} дней хранения`);
+    this.photosPurged = 0;
     note('ROOMS', await this.purgeRooms(now), `Данные комнат совместной игры (имена, переписка, журнал): ${RETENTION.roomDays} дней после завершения игры`);
+    note('ROOM_PHOTOS', this.photosPurged, 'Фото участников игр: удаляются вместе с игрой');
     note('ANSWERS', await this.purgeAnswers(now), 'Срок хранения ответов по тарифу или по выбору создателя');
     note('PROJECTS', await this.purgeProjects(now), `Удалённые сборки: ${RETENTION.deletedDays} дней на восстановление`);
     note('MEDIA', await this.purgeMedia(now), `Удалённые файлы: ${RETENTION.deletedDays} дней`);
@@ -123,7 +128,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       .innerJoin(schema.users, eq(schema.users.id, schema.projects.ownerId))
       .where(and(eq(schema.rooms.status, 'FINISHED'), isNotNull(schema.rooms.finishedAt), lt(schema.rooms.finishedAt, cutoff), eq(schema.projects.legalHold, false), eq(schema.users.legalHold, false)));
     for (const part of chunks(rows.map((r) => r.id))) {
-      await this.purgeMemberPhotos(part);
+      this.photosPurged += await this.purgeMemberPhotos(part);
       const members = await this.db.select({ id: schema.roomMembers.id }).from(schema.roomMembers).where(inArray(schema.roomMembers.roomId, part));
       for (const m of chunks(members.map((x) => x.id))) {
         await this.db
@@ -140,12 +145,13 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    * D-25 · the photo of a member lies among the media of the organizer; it goes together with the game (the file and its variants), not
    * with the account of the organizer. Photos of service members (the library) and files under a hold stay.
    */
-  private async purgeMemberPhotos(roomIds: string[]): Promise<void> {
+  private async purgeMemberPhotos(roomIds: string[]): Promise<number> {
     const photos = await this.db
       .select({ id: schema.media.id, ownerId: schema.media.ownerId, variants: schema.media.variants })
       .from(schema.roomMembers)
       .innerJoin(schema.media, eq(schema.media.id, schema.roomMembers.avatarMediaId))
       .where(and(inArray(schema.roomMembers.roomId, roomIds), eq(schema.roomMembers.avatarSource, 'media'), isNull(schema.roomMembers.serviceRef), eq(schema.media.legalHold, false)));
+    let count = 0;
     for (const m of photos) {
       try {
         await this.db.delete(schema.media).where(eq(schema.media.id, m.id));
@@ -153,7 +159,9 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         continue; // still referenced: stays until the reference goes
       }
       await this.removeFiles(m.ownerId, m.id, m.variants);
+      count += 1;
     }
+    return count;
   }
 
   /** Answers and events of passages: older than the term of the plan of the owner, or than a shorter term the creator has set. */

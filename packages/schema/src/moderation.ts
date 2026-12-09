@@ -81,7 +81,6 @@ export type DataRequestKind = (typeof DATA_REQUEST_KINDS)[number]['code'];
 export const AGE_RATINGS = [0, 6, 12, 16, 18] as const;
 export type AgeRating = (typeof AGE_RATINGS)[number];
 
-/** 05-LEGAL.md §5 · retention terms. Years are counted by the calendar, days by 24 hours. */
 /**
  * D6 · the date from which the current edition of the terms of the processing (`legal/dpa.md`) is in force. Acceptance given before it
  * was given to the earlier edition: the creator accepts the new one again before publishing or starting a game. A new edition of the terms
@@ -92,6 +91,7 @@ export const DPA_EDITION_AT = new Date('2026-12-09T00:00:00+03:00');
 /** True when the acceptance of the terms of the processing was given to the current edition. */
 export const dpaAcceptedCurrent = (acceptedAt: Date | null | undefined): boolean => !!acceptedAt && acceptedAt.getTime() >= DPA_EDITION_AT.getTime();
 
+/** 05-LEGAL.md §5 · retention terms. Years are counted by the calendar, days by 24 hours. */
 export const RETENTION = {
   /** Deleted projects and accounts, and the media of deleted projects: restorable for so many days, then removed for good. */
   deletedDays: 30,

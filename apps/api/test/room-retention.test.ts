@@ -165,7 +165,7 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, quiet.code))).toHaveLength(0);
   });
 
-  it('D-25 · вместе с игрой удаляется фото участника (файл организатора); фото служебного участника из библиотеки и чужие файлы остаются', async () => {
+  it('D-25 · вместе с игрой удаляется фото участника (файл организатора) и пишется в журнал уничтожения; чужие файлы и файлы под удержанием остаются', async () => {
     const { owner, id, code } = await startGame();
     const a = await join(code, 'Аня');
     const [photo] = await db.db.insert(schema.media).values({ ownerId: owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `ph${Date.now()}`, status: 'READY', variants: {} }).returning();
@@ -173,9 +173,19 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     await db.db.update(schema.roomMembers).set({ avatarMediaId: photo!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, a.id));
     await call(owner.cookie, 'post', `/projects/${id}/rooms/${code}/finish`).expect(200);
     const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
-    await retention.run(new Date(Date.now() + 40 * 86_400_000));
+    const done = await retention.run(new Date(Date.now() + 40 * 86_400_000));
+    expect(done.find((d) => d.kind === 'ROOM_PHOTOS')?.count).toBeGreaterThanOrEqual(1);
     expect(await db.db.select().from(schema.media).where(eq(schema.media.id, photo!.id))).toHaveLength(0);
     expect(await db.db.select().from(schema.media).where(eq(schema.media.id, other!.id))).toHaveLength(1);
+
+    // Файл под удержанием остаётся, даже когда игра уничтожена.
+    const held = await startGame();
+    const b = await join(held.code, 'Боря');
+    const [kept] = await db.db.insert(schema.media).values({ ownerId: held.owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `kp${Date.now()}`, status: 'READY', variants: {}, legalHold: true }).returning();
+    await db.db.update(schema.roomMembers).set({ avatarMediaId: kept!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, b.id));
+    await call(held.owner.cookie, 'post', `/projects/${held.id}/rooms/${held.code}/finish`).expect(200);
+    await retention.run(new Date(Date.now() + 40 * 86_400_000));
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, kept!.id))).toHaveLength(1);
   });
 
   it('D-25 · выгрузка итогов: CSV с BOM — по строке на игрока с числами «у каждого своя», служебных нет; XLSX открывается; чужой организатор — отказ', async () => {
