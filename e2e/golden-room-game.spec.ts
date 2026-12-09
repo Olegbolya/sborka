@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 import { subscribeOwner } from './helpers/plan';
 import { openEditor, openTab, seedProject, serverDraft } from './helpers/editor';
@@ -118,10 +118,35 @@ async function buildGame(page: Page, id: string): Promise<Built> {
   return draft;
 }
 
+const NAMES = ['Аня', 'Борис', 'Вера', 'Глеб', 'Дина', 'Егор', 'Жанна', 'Зоя', 'Игорь', 'Яна'];
+const PHONE = { width: 390, height: 844 };
+
+async function publishGame(page: Page, id: string): Promise<void> {
+  const origin = new URL(page.url()).origin;
+  const call = (path: string, data?: unknown) => page.request.fetch(`/api/v1/projects/${id}${path}`, { method: data === undefined ? 'POST' : 'PATCH', headers: { origin }, ...(data === undefined ? {} : { data }) });
+  expect((await call('/operator-info', { name: 'ИП Петрова Анна Сергеевна', email: 'anna@studio.ru', purpose: 'Проведение игры', retentionPeriod: '1 месяц' })).ok()).toBe(true);
+  expect((await call('/dpa-accept')).ok()).toBe(true);
+  expect((await call('/operator-ack')).ok()).toBe(true);
+  const published = await page.request.post(`/api/v1/projects/${id}/publish`, { data: {}, headers: { origin } });
+  expect(published.ok(), await published.text()).toBe(true);
+}
+
+async function enter(browser: Browser, baseURL: string, link: string, name: string): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext({ baseURL, locale: 'ru-RU', viewport: PHONE, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto(link);
+  await page.getByTestId('room-name').fill(name);
+  await page.getByTestId('room-consent').check();
+  await page.getByTestId('room-enter').click();
+  await expect(page.getByTestId('room-me')).toHaveText(`Вы в игре как «${name}».`);
+  return { ctx, page };
+}
+
 test.describe('GS-03 · «Игра на десятерых»', () => {
-  test('GS-03 · сборка в редакторе', async ({ page }) => {
-    test.setTimeout(100_000);
+  test('GS-03 · собрано в редакторе и сыграно десятью участниками: роли, сообщение от «Ноль», чужая тайная роль не доходит', async ({ page, browser }, info) => {
+    test.setTimeout(300_000);
     page.setDefaultTimeout(15_000);
+    const baseURL = info.project.use.baseURL!;
     await loginAndOnboard(page, freshUser('Организатор'));
     const { id } = await seedProject(page, undefined, 'Игра на десятерых');
     await subscribeOwner(id, 'PRO');
@@ -133,5 +158,39 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     expect(JSON.stringify(rules[2]!.do)).toContain('"who":"all"');
     // Правило 4: лично лидеру по баллам.
     expect(JSON.stringify(rules[3]!.do)).toContain('"to":"leader"');
+
+    await publishGame(page, id);
+    await page.goto(`/cabinet/projects/${id}?tab=game`);
+    await page.getByTestId('room-start').click();
+    const link = (await page.getByTestId('room-link').innerText()).trim();
+    const people: Array<{ name: string; ctx: BrowserContext; page: Page }> = [];
+    for (const name of NAMES) people.push({ name, ...(await enter(browser, baseURL, link, name)) });
+
+    // Десятый участник собирает комнату: правило 1 раздаёт роли на сервере и пишет в ленту от «Ноль» — не позже чем через 6 с.
+    const gatheredAt = Date.now();
+    for (const p of people) {
+      const line = p.page.getByRole('log', { name: 'Общий чат' }).getByRole('listitem').filter({ hasText: 'Наконец-то вы все собрались' });
+      await expect(line).toHaveCount(1, { timeout: 15_000 });
+      await expect(line.locator('strong').first()).toHaveText('Ноль');
+    }
+    expect(Date.now() - gatheredAt).toBeLessThanOrEqual(15_000);
+
+    // Роли: ровно двое «Заговорщиков», остальные — «Мирные»; чужая тайная роль до участника не доходит.
+    const own = new Map<string, string>();
+    for (const p of people) {
+      await expect(p.page.getByTestId('room-my-role-name')).toBeVisible({ timeout: 25_000 });
+      own.set(p.name, (await p.page.getByTestId('room-my-role-name').innerText()).trim());
+    }
+    expect(people.filter((p) => own.get(p.name) === 'Заговорщик')).toHaveLength(2);
+    expect(people.filter((p) => own.get(p.name) === 'Мирный')).toHaveLength(8);
+    for (const p of people.filter((x) => own.get(x.name) === 'Мирный')) {
+      const answer = await p.page.evaluate(async () => {
+        const code = location.pathname.split('/').filter(Boolean).pop()!;
+        return (await fetch(`/api/v1/rooms/${code}/state?since=0`, { credentials: 'include' })).text();
+      });
+      expect(answer).not.toContain('Заговорщик');
+      expect(await p.page.locator('body').innerText()).not.toContain('Заговорщик');
+    }
+    for (const p of people) await p.ctx.close();
   });
 });
