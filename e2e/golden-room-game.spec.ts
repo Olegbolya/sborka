@@ -226,6 +226,43 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await expect(panel.locator('[data-revoked="true"]')).toHaveCount(1);
     await expect(anna.page.getByTestId('feed-as')).toHaveCount(0, { timeout: 15_000 });
 
+    // Голосование: все голосуют за одного «Заговорщика», он — за другого; итог — исключение, раскрытие роли и +10 каждому «Мирному» (правило 3).
+    const plotters = people.filter((x) => own.get(x.name) === 'Заговорщик');
+    const voteBlockId = ((await serverDraft(page, id)).doc.screens[0]!.blocks as Array<{ id: string; type: string }>).find((b) => b.type === 'vote')!.id;
+    const target = plotters[0]!;
+    const other = plotters[1]!;
+    await page.reload();
+    if ((await page.getByTestId('room-members-toggle').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('room-members-toggle').click();
+    await page.locator('[data-testid^="room-vote-open-"]').first().click();
+    await expect(page.getByTestId('room-votes').locator('[data-status="OPEN"]')).toHaveCount(1, { timeout: 10_000 });
+    for (const p of people) {
+      const block = p.page.locator(`[data-block-id="${voteBlockId}"]`);
+      await expect(block.getByTestId('vote-state')).toContainText('Голосование идёт', { timeout: 15_000 });
+      const pick = p === target ? other.name : target.name;
+      await block.locator('[data-testid^="vote-candidate-"]').filter({ hasText: pick }).first().locator('input[type="radio"]').check();
+      await block.getByTestId('vote-submit').click();
+      await expect(block).toContainText('Ваш голос принят', { timeout: 10_000 });
+    }
+    await page.getByTestId('room-votes').locator('[data-testid^="room-vote-close-"]').click();
+    await expect(page.getByTestId('room-votes').locator('[data-status="CLOSED"]')).toHaveCount(1, { timeout: 10_000 });
+    await expect(target.page.getByTestId('room-excluded')).toBeVisible({ timeout: 20_000 });
+    for (const p of people.filter((x) => own.get(x.name) === 'Мирный')) {
+      await expect
+        .poll(
+          async () => {
+            const text = await p.page.evaluate(async () => {
+              const code = location.pathname.split('/').filter(Boolean).pop()!;
+              return (await fetch(`/api/v1/rooms/${code}/state?since=0`, { credentials: 'include' })).text();
+            });
+            const mine = (JSON.parse(text) as { values?: { mine?: Record<string, unknown> } }).values?.mine ?? {};
+            return Object.values(mine).includes(10);
+          },
+          { timeout: 20_000, message: `${p.name}: +10 баллов` },
+        )
+        .toBe(true);
+    }
+    await expect(target.page.getByTestId('room-excluded-vote')).toContainText(target.name);
+
     // Организатор завершает игру: страница игры остаётся только для чтения — писать и входить нельзя, состояние читается.
     await page.getByTestId('room-finish').click();
     await page.getByTestId('room-finish-confirm').click();
