@@ -191,6 +191,47 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
       expect(answer).not.toContain('Заговорщик');
       expect(await p.page.locator('body').innerText()).not.toContain('Заговорщик');
     }
+
+    // Ключ служебного участника «Ноль»: у Ани его нет — сервер отказывает; после выдачи она пишет от «Ноль», остальные видят только «Ноль»; после отзыва — снова отказ.
+    const raw = (pg: Page, method: string, path: string, body?: unknown) =>
+      pg.evaluate(
+        async ([m, pa, b]) => {
+          const code = location.pathname.split('/').filter(Boolean).pop()!;
+          const res = await fetch(`/api/v1/rooms/${code}${pa}`, { method: m as string, credentials: 'include', headers: { 'content-type': 'application/json', 'X-Blokum-CSRF': '1' }, ...(b ? { body: JSON.stringify(b) } : {}) });
+          return res.status;
+        },
+        [method, path, body] as const,
+      );
+    const anna = people[0]!;
+    const boris = people[1]!;
+    await page.reload();
+    const toggle = page.getByTestId('room-members-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    const panel = page.getByTestId('room-keys-panel');
+    await expect(panel).toBeVisible({ timeout: 15_000 });
+    await expect(anna.page.getByTestId('feed-as')).toHaveCount(0);
+    await panel.getByTestId('room-key-holder').selectOption({ label: 'Аня' });
+    await panel.getByTestId('room-key-issue').click();
+    await expect(panel.locator('[data-testid^="room-key-row-"]')).toContainText('ключ у «Аня»');
+    await expect(anna.page.getByTestId('feed-as')).toBeVisible({ timeout: 15_000 });
+    await anna.page.getByTestId('feed-as').selectOption({ label: 'Ноль' });
+    await anna.page.locator('.bk-feed-input').fill('Слово от Нуля');
+    await anna.page.locator('.bk-feed-form').getByRole('button', { name: 'Отправить' }).click();
+    const seen = boris.page.locator('.bk-feed-message').filter({ hasText: 'Слово от Нуля' });
+    await expect(seen).toBeVisible({ timeout: 10_000 });
+    await expect(seen.locator('.bk-feed-from')).toHaveText('Ноль');
+    expect(await boris.page.locator('body').innerText()).not.toMatch(/ключом/);
+    await page.waitForTimeout(2200);
+    await panel.locator('[data-testid^="room-key-revoke-"]').click();
+    await expect(panel.locator('[data-revoked="true"]')).toHaveCount(1);
+    await expect(anna.page.getByTestId('feed-as')).toHaveCount(0, { timeout: 15_000 });
+
+    // Организатор завершает игру: страница игры остаётся только для чтения — писать и входить нельзя, состояние читается.
+    await page.getByTestId('room-finish').click();
+    await page.getByTestId('room-finish-confirm').click();
+    await expect(page.getByTestId('room-new-game')).toBeVisible({ timeout: 15_000 });
+    expect(await raw(boris.page, 'POST', '/messages', { text: 'Уже после конца' })).toBe(403);
+    expect(await raw(boris.page, 'GET', '/state?since=0')).toBe(200);
     for (const p of people) await p.ctx.close();
   });
 });
