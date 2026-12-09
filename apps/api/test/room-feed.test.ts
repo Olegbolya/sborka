@@ -19,7 +19,7 @@ describe('B-27 · лента комнаты: общий чат, личные с�
   let phoneCounter = 0;
   let ipCounter = 0;
   const sentCodes: { phone: string; code: string }[] = [];
-  let clock = Date.parse('2026-12-05T10:00:00Z');
+  let clock = Date.parse('2026-12-10T10:00:00Z');
 
   const call = (cookie: string, method: 'get' | 'post' | 'put' | 'patch', url: string, body?: unknown) => {
     const r = request(t.http())[method](`/${API_PREFIX}${url}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1');
@@ -208,7 +208,7 @@ describe('B-27 · лента комнаты: общий чат, личные с�
     const detail = (await call(moderator.cookie, 'get', `/admin/cases/${first.id}`).expect(200)).body as { report: { text: string }; roomMessage: { roomCode: string; author: string; to: string | null; text: string; deleted: boolean } };
     expect(detail.roomMessage).toMatchObject({ roomCode: code, author: 'Аня', to: null, text: 'Скинь код из СМС', deleted: false });
     expect(detail.report.text).toContain('Сообщение: «Скинь код из СМС»');
-    expect(detail.report.text).toMatch(/Автор: «Аня», всем, 5 декабря 2026 г\. в 13:\d\d \(МСК\)\./u);
+    expect(detail.report.text).toMatch(/Автор: «Аня», всем, 10 декабря 2026 г\. в 13:\d\d \(МСК\)\./u);
     // Жалоба на сообщение участника не закрывает сборку создателя.
     const [project] = await db.db.select({ status: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, id));
     expect(project?.status).toBe('PUBLISHED');

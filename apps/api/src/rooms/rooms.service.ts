@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { type ProjectDocument, compileTerms, createId, findTerms } from '@blokum/schema';
+import { type ProjectDocument, compileTerms, createId, dpaAcceptedCurrent, findTerms } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 import { SafetyService } from '../admin/safety.service.js';
 import { hashIp } from '../auth/ip-hash.js';
@@ -135,7 +135,7 @@ export class RoomsService {
     if (!project.operatorInfo || operatorInfoProblem(project.operatorInfo) !== null) {
       throw fail(409, 'OPERATOR_INFO_REQUIRED', 'Участники игры называют себя — это персональные данные. Заполните сведения об операторе ПД на вкладке «Оператор ПД» перед началом игры.');
     }
-    if (!project.dpaAcceptedAt) throw fail(409, 'DPA_REQUIRED', 'Примите условия поручения обработки персональных данных на вкладке «Оператор ПД» перед началом игры.');
+    if (!dpaAcceptedCurrent(project.dpaAcceptedAt)) throw fail(409, 'DPA_REQUIRED', 'Примите (или примите заново — условия обновлены 9 декабря 2026 года) условия поручения обработки персональных данных на вкладке «Оператор ПД» перед началом игры.');
     if (!project.operatorAckAt) throw fail(409, 'OPERATOR_ACK_REQUIRED', 'Подтвердите на вкладке «Оператор ПД», что вы становитесь оператором персональных данных участников, — и начните игру.');
     if (!(await this.play.consentText(projectId, { room: true }))) throw fail(409, 'CONSENT_UNAVAILABLE', 'Текст согласия участника сейчас недоступен. Попробуйте позже.');
     // D-25 · the plan decides whether the game is on at all and how many games of the owner go at once.
@@ -484,7 +484,7 @@ export class RoomsService {
 }
 
 /** The text of the checkbox on the page of the room, kept as the evidence of the consent. */
-export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре) организатором игры';
+export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре; имя и баллы видны другим участникам и на табло игры) организатором игры';
 
 function plural(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;

@@ -142,6 +142,42 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, code))).toHaveLength(1);
   });
 
+  it('D-25 · игра без действий 30 дней завершается сама, потом удаляется; игра с недавним действием и игра под удержанием не трогаются', async () => {
+    const quiet = await startGame();
+    await join(quiet.code, 'Аня');
+    const busy = await startGame();
+    await join(busy.code, 'Боря');
+    const held = await startGame();
+    await db.db.update(schema.projects).set({ legalHold: true }).where(eq(schema.projects.id, held.id));
+    const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
+    const day = 86_400_000;
+    // Через 31 день у «busy» появляется действие участника: она моложе срока простоя, остальные — старше.
+    const later = new Date(Date.now() + 31 * day);
+    await db.db.update(schema.roomMembers).set({ lastSeenAt: new Date(later.getTime() - day) }).where(eq(schema.roomMembers.roomId, (await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, busy.code)))[0]!.id));
+    const done = await retention.run(later);
+    expect(done.find((d) => d.kind === 'ROOMS_IDLE')?.count).toBeGreaterThanOrEqual(1);
+    const [q] = await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, quiet.code));
+    expect(q?.status).toBe('FINISHED');
+    expect((await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, busy.code)))[0]?.status).toBe('ACTIVE');
+    expect((await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, held.code)))[0]?.status).toBe('ACTIVE');
+    // Завершённая сама — ещё 30 дней хранится, потом уничтожается.
+    await retention.run(new Date(later.getTime() + 31 * day));
+    expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, quiet.code))).toHaveLength(0);
+  });
+
+  it('D-25 · вместе с игрой удаляется фото участника (файл организатора); фото служебного участника из библиотеки и чужие файлы остаются', async () => {
+    const { owner, id, code } = await startGame();
+    const a = await join(code, 'Аня');
+    const [photo] = await db.db.insert(schema.media).values({ ownerId: owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `ph${Date.now()}`, status: 'READY', variants: {} }).returning();
+    const [other] = await db.db.insert(schema.media).values({ ownerId: owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `ot${Date.now()}`, status: 'READY', variants: {} }).returning();
+    await db.db.update(schema.roomMembers).set({ avatarMediaId: photo!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, a.id));
+    await call(owner.cookie, 'post', `/projects/${id}/rooms/${code}/finish`).expect(200);
+    const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
+    await retention.run(new Date(Date.now() + 40 * 86_400_000));
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, photo!.id))).toHaveLength(0);
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, other!.id))).toHaveLength(1);
+  });
+
   it('D-25 · выгрузка итогов: CSV с BOM — по строке на игрока с числами «у каждого своя», служебных нет; XLSX открывается; чужой организатор — отказ', async () => {
     const { owner, id, code } = await startGame();
     await db.db.insert(schema.subscriptions).values({ userId: owner.id, planCode: 'PRO', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });

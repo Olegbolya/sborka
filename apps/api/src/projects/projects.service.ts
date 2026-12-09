@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { AGE_RATINGS, choiceLimitWarnings, createDocument, createId, createSlug, customSlugSchema, ProjectDocument, ThemeTokens, pdFieldsOf, screensWithoutConsent, validateDocument } from '@blokum/schema';
+import { AGE_RATINGS, dpaAcceptedCurrent, choiceLimitWarnings, createDocument, createId, createSlug, customSlugSchema, ProjectDocument, ThemeTokens, pdFieldsOf, screensWithoutConsent, validateDocument } from '@blokum/schema';
 import { AGE_RATING_REQUIRED } from './projects.tokens.js';
 import { HttpException, Inject, Optional } from '@nestjs/common';
 import { SafetyService, type PublishVerdict } from '../admin/safety.service.js';
@@ -747,9 +747,9 @@ export class ProjectsService {
         error: { code: 'OPERATOR_INFO_REQUIRED', message: 'Сборка собирает персональные данные участников (контакты или поля «имя / телефон / почта / город»). Заполните сведения об операторе ПД на вкладке «Оператор ПД» перед публикацией.' },
       });
     }
-    if (!dpaAcceptedAt) {
+    if (!dpaAcceptedCurrent(dpaAcceptedAt)) {
       throw new BadRequestException({
-        error: { code: 'DPA_REQUIRED', message: 'Примите условия поручения обработки персональных данных (D6) перед публикацией.' },
+        error: { code: 'DPA_REQUIRED', message: 'Примите условия поручения обработки персональных данных (D6) перед публикацией. Если вы принимали их раньше — условия обновлены 9 декабря 2026 года, примите новую редакцию.' },
       });
     }
     if (!operatorAckAt) {
@@ -826,7 +826,7 @@ export class ProjectsService {
     const row = await this.assertOwner(userId, projectId);
     return {
       operatorInfo: row.operatorInfo ? (row.operatorInfo as unknown as OperatorInfo) : null,
-      dpaAcceptedAt: row.dpaAcceptedAt,
+      dpaAcceptedAt: dpaAcceptedCurrent(row.dpaAcceptedAt) ? row.dpaAcceptedAt : null,
       operatorAckAt: row.operatorAckAt ?? null,
     };
   }

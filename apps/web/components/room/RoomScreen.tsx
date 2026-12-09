@@ -820,7 +820,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
           <label className="rm-check">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="room-consent" />
             <span>
-              Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре) организатором игры —{' '}
+              Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре; имя и баллы видны другим участникам и на табло игры) организатором игры —{' '}
               <a href={`/g/${encodeURIComponent(code)}/consent`} target="_blank" rel="noopener">
                 текст согласия
               </a>
