@@ -27,7 +27,7 @@ echo "  задание cron: $( [ -f /etc/cron.d/blokum-backup ] && grep -c back
 echo "  скрипт в релизе: $( [ -f "$APP_ROOT/current/infra/backup-media.sh" ] && echo есть || echo 'НЕТ' )"
 media_dir="$(grep -E '^MEDIA_ROOT=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
 echo "  папка медиа: ${media_dir:-/srv/blokum/media (по умолчанию)} · файлов: $(find "${media_dir:-/srv/blokum/media}" -type f 2>/dev/null | wc -l) · свободно на диске копий: $(df -h --output=avail /srv/blokum 2>/dev/null | tail -n 1 | tr -d ' ')"
-echo "  снимки: $(ls -1d /srv/blokum/backups/media/media-* 2>/dev/null | wc -l) · последний: $(ls -1d /srv/blokum/backups/media/media-* 2>/dev/null | sort | tail -n 1 | xargs -r basename)"
+echo "  снимки: $(find /srv/blokum/backups/media -maxdepth 1 -name 'media-*' 2>/dev/null | wc -l) · последний: $(find /srv/blokum/backups/media -maxdepth 1 -name 'media-*' -printf '%f\n' 2>/dev/null | sort | tail -n 1)"
 echo "  права на папку копий: $(stat -c '%U %a' /srv/blokum/backups 2>/dev/null || echo 'нет папки')"
 echo "  журнал копий (последние строки):"
 tail -n 12 "$LOGS/backup.log" 2>/dev/null | cut -c1-220 | sed 's/^/    /' | mask || echo "    журнала нет"
