@@ -43,7 +43,8 @@ IFS= read -r COUNTS <&4
 pg_dump --format=custom --no-owner --snapshot="$SNAPSHOT" "$DATABASE_URL" | age -r "$RECIPIENT" >"$TMP"
 printf '%s\n' 'COMMIT;' '\q' >&3
 exec 3>&- 4<&-
-wait "$SNAP_PID" 2>/dev/null || true
+# Процесс psql к этому времени уже завершился: bash сам убрал SNAP_PID, поэтому без set -u-ошибки.
+wait "${SNAP_PID:-}" 2>/dev/null || true
 
 [ -s "$TMP" ] || { echo "Копия пустая — что-то пошло не так" >&2; exit 1; }
 printf '%s\n' "$COUNTS" | tr ' ' '\n' >"$BACKUP_DIR/.$NAME.counts.partial"
@@ -59,6 +60,14 @@ ls -1t "$BACKUP_DIR"/blokum-*.dump.age 2>/dev/null | tail -n +"$((KEEP + 1))" | 
   echo "Удалена старая копия: $old"
 done
 
+# 09.12.2026 · Копия медиа делается этим же ежедневным заданием: так она работает и там, где старый /etc/cron.d/blokum-backup
+# (создан прежней server-setup.sh) строки про медиа не содержит, а root-доступа для правки cron у выкладки нет.
+# Ошибка копии медиа не отменяет копию базы и вторую копию вне сервера, но скрипт завершится с ошибкой в самом конце.
+MEDIA_FAILED=0
+if [ "${BACKUP_SKIP_MEDIA:-0}" != 1 ]; then
+  bash "$(dirname "$0")/backup-media.sh" || { echo "Копия медиа не сделана (код $?)" >&2; MEDIA_FAILED=1; }
+fi
+
 # ADR-185 · Вторая копия вне VPS: если в infra/server.env задан запасной сервер, свежая копия сразу уходит туда.
 # Ошибка отправки не отменяет копию на этом сервере, но скрипт завершается с ошибкой (в журнале видно), а воркер
 # поднимает тревогу по отметке BACKUP_DIR/offsite/last-ok.
@@ -68,3 +77,4 @@ if [ -z "${OFFSITE_HOST+x}" ] && [ -f "$SERVER_ENV" ]; then OFFSITE_HOST="$(sed 
 if [ -n "${OFFSITE_HOST:-}" ]; then
   OFFSITE_HOST="$OFFSITE_HOST" BACKUP_DIR="$BACKUP_DIR" bash "$(dirname "$0")/backup-offsite.sh"
 fi
+[ "$MEDIA_FAILED" = 0 ] || exit 1

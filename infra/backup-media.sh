@@ -38,6 +38,12 @@ for d in $(ls -1d "$ROOT"/media-* 2>/dev/null | sort -r); do
   if [ -f "$d/MANIFEST.sha256" ]; then PREV="$d"; break; fi
 done
 
+# Задание копии может быть вызвано дважды за ночь (из backup.sh и из своей строки cron): свежий снимок — повод пропустить.
+if [ -n "$PREV" ] && [ "${FORCE_MEDIA:-0}" != 1 ] && [ -n "$(find "$PREV/MANIFEST.sha256" -mmin -360 2>/dev/null)" ]; then
+  echo "Копия медиа свежая ($PREV), повторно не делается"
+  exit 0
+fi
+
 mkdir -p "$TMP"
 if [ -n "$PREV" ]; then
   rsync -a --link-dest="$PREV/files" -- "$MEDIA_DIR/" "$TMP/files/"
