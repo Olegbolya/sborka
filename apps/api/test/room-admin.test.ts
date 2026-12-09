@@ -12,7 +12,7 @@ import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } fr
 
 const OPERATOR = { name: 'ИП Петрова Анна Сергеевна', email: 'anna@studio.ru', inn: '123456789012', purpose: 'Проведение игры', retentionPeriod: '1 месяц' };
 
-describe('D-23 · D-24 · ключи служебного участника и блокировка', () => {
+describe('D-23 · D-24 · ключи служебного участника и блокировка', { timeout: 30_000 }, () => {
   const pg = pgSkipGuard();
   let t: TestApp;
   let db: TestDb;

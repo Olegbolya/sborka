@@ -21,11 +21,11 @@ test.describe('B-01…B-23, B-26, B-27 · S-15 · PL-21: галерея блок
     test(`PL-21: каждый блок во всех состояниях, axe — 0 серьёзных нарушений (${theme === 'light' ? 'светлая' : 'тёмная'} тема)`, async ({ page }, info) => {
       const errors = collectErrors(page);
       expect((await page.goto(`/dev/render-gallery?theme=${theme}`))?.status()).toBe(200);
-      await expect(page.locator('.dev-block-section')).toHaveCount(25);
-      await expect(page.locator('.dev-states figure')).toHaveCount(25 * 9);
+      await expect(page.locator('.dev-block-section')).toHaveCount(26);
+      await expect(page.locator('.dev-states figure')).toHaveCount(26 * 9);
       // Each of the 9 states applies to every type: the copy of the block in the grid carries that state.
       for (const state of ['hover', 'pressed', 'selected', 'correct', 'wrong', 'disabled', 'dragging', 'overZone']) {
-        await expect(page.locator(`.dev-states .bk-block[data-block-id^="sostoyanie-"][data-state="${state}"]`)).toHaveCount(25);
+        await expect(page.locator(`.dev-states .bk-block[data-block-id^="sostoyanie-"][data-state="${state}"]`)).toHaveCount(26);
       }
       await page.waitForTimeout(800);
       const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();

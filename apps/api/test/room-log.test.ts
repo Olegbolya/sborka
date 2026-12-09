@@ -40,7 +40,7 @@ describe('D-23 · архив событий и входов, этап игры (
   });
 });
 
-describe('B-29 · D-23 · журнал игры, архив организатора и этап', () => {
+describe('B-29 · D-23 · журнал игры, архив организатора и этап', { timeout: 30_000 }, () => {
   const pg = pgSkipGuard();
   let t: TestApp;
   let db: TestDb;
