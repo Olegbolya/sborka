@@ -40,6 +40,22 @@ describe('P7.1 · Entitlements: тариф человека и сборки', ()
     expect(await svc.has(u, 'watermark', NOW)).toBe(true);
   });
 
+  it('D-25 · «Совместная игра»: на «Старте» включена, 15 участников и 1 игра сразу; значение тарифа сильнее умолчания', async () => {
+    const u = await user();
+    const p = await project(u);
+    expect(await svc.roomsAllowance(u, p, NOW)).toEqual({ enabled: true, concurrent: 1, planTitle: 'Старт' });
+    expect(await svc.roomMembersLimit(u, p, NOW)).toBe(15);
+    await db.db.insert(schema.plans).values({ code: 'D25', title: 'Тест D-25', limits: { ...PLANS.find((x) => x.code === 'FREE')!.limits, rooms: false, roomsConcurrent: 2 }, sort: 97, public: false });
+    await subscribe(u, 'D25', 'ACTIVE', at(-1), at(29));
+    expect(await svc.roomsAllowance(u, p, NOW)).toEqual({ enabled: false, concurrent: 2, planTitle: 'Тест D-25' });
+  });
+
+  it('D-25 · «Совместная игра» по тарифам: нет только у пропуска «Праздник»; участников 15/30/50/100/100, игр сразу 1/3/5/10/10', () => {
+    const by = (code: string) => PLANS.find((x) => x.code === code)!.limits;
+    expect(PLANS.filter((x) => x.limits.rooms === false).map((x) => x.code)).toEqual(['PASS']);
+    expect(['FREE', 'AUTHOR', 'PLUS', 'PRO', 'ADMIN'].map((c) => [by(c).roomMembers, by(c).roomsConcurrent])).toEqual([[15, 1], [30, 3], [50, 5], [100, 10], [100, 10]]);
+  });
+
   it('P7.1 · каждый тариф отдаёт ровно свои лимиты (строки × тарифы)', async () => {
     for (const p of PLANS) {
       const u = await user();

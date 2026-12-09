@@ -6,7 +6,6 @@ import { type ProjectDocument } from '@blokum/schema';
 import { API_PREFIX } from '../src/app.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
-import { ROOM_MEMBERS_DEFAULT } from '../src/entitlements/entitlements.service.js';
 import { reads } from '../src/projects/qr-render.js';
 import { GONE_MS, ONLINE_MS, normalizeName } from '../src/rooms/rooms.service.js';
 import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
@@ -283,9 +282,9 @@ describe('PL-27 · PL-29 · комната «Совместной игры»: з
     expect((await presence()).Анна).toBe('online');
   });
 
-  it('PL-27 · лимит участников — из Entitlements: без значения у тарифа — по умолчанию, значение тарифа срезает настройку сборки', async () => {
+  it('PL-27 · лимит участников — из Entitlements: у «Старта» 15 (D-25), значение тарифа срезает настройку сборки', async () => {
     const open = await startRoom({ room: { enabled: true, journal: 'organizer' } });
-    expect(open.room.maxMembers).toBe(ROOM_MEMBERS_DEFAULT);
+    expect(open.room.maxMembers).toBe(15);
     const [free] = await db.db.select().from(schema.plans).where(eq(schema.plans.code, 'FREE'));
     const limits = free ? free.limits : null;
     if (free) await db.db.update(schema.plans).set({ limits: { ...free.limits, roomMembers: 5 } }).where(eq(schema.plans.code, 'FREE'));

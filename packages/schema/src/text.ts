@@ -23,6 +23,8 @@ export const TEXT_PLACEHOLDERS = [
   // D-18 · the place on the board of the project and how many passages it counts; the server says them when the passage ends.
   'место',
   'всего_участников',
+  // AC-21 · the name of the role of the member who reads, in a game with roles; empty without one. Never the role of somebody else.
+  'моя_роль',
 ] as const;
 export type TextPlaceholder = (typeof TEXT_PLACEHOLDERS)[number];
 

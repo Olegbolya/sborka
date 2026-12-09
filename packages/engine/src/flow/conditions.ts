@@ -21,6 +21,11 @@ export interface ConditionContext {
   optionTaken?: (optionId: string) => boolean;
   /** CN-04: how many times the current rule has fired. */
   ruleCount?: number;
+  /** CN-07 · on the server of a room: the value of the member the condition names; elsewhere `of` is not read. */
+  variableOf?: (c: Extract<Condition, { kind: 'variable' }>) => VariableValue | undefined;
+  /** CN-07 · the role or the status of a member and the date of the game — known only on the server of a room; elsewhere false. */
+  roomMember?: (c: Extract<Condition, { kind: 'roomMember' }>) => boolean;
+  roomDate?: (c: Extract<Condition, { kind: 'roomDate' }>) => boolean;
 }
 
 type Op = 'eq' | 'ne' | 'gt' | 'lt' | 'gte' | 'lte' | 'contains' | 'empty';
@@ -103,7 +108,11 @@ function answerCondition(c: Extract<Condition, { kind: 'answer' }>, ctx: Conditi
 export function evaluateCondition(c: Condition, ctx: ConditionContext): boolean {
   switch (c.kind) {
     case 'variable':
-      return compare(ctx.variables[c.variableId], c.op, c.value);
+      return compare(c.of !== undefined && ctx.variableOf ? ctx.variableOf(c) : ctx.variables[c.variableId], c.op, c.value);
+    case 'roomMember':
+      return ctx.roomMember?.(c) ?? false;
+    case 'roomDate':
+      return ctx.roomDate?.(c) ?? false;
     case 'answer':
       return answerCondition(c, ctx);
     case 'blockState':

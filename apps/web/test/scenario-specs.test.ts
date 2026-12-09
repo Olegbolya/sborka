@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { Action, ActionLeaf, Behavior, Condition, ConditionLeaf, SETTABLE_PROPERTIES, SYSTEM_VARIABLES, Trigger, Variable, createBlock, createDocument, createScreen, createVariable } from '@blokum/schema';
+import { Action, ActionLeaf, Behavior, Condition, ConditionLeaf, SETTABLE_PROPERTIES, SYSTEM_VARIABLES, Trigger, Variable, createBlock, createDocument, createRule, createScreen, createVariable } from '@blokum/schema';
 import { CONDITION_KINDS, newCondition } from '../components/editor/ConditionEditor';
 import { SYSTEM_TITLES } from '../lib/editor/variables';
-import { ACTIONS, BEHAVIORS, PROPERTY_TITLES, TRIGGERS, VARIABLE_TYPES, type MakeContext, type PartSpec, type SField } from '../lib/editor/scenario-specs';
+import { describeAction, describeTrigger, namesOf } from '../lib/editor/rule-text';
+import { ACTIONS, BEHAVIORS, PROPERTY_TITLES, TRIGGERS, VARIABLE_TYPES, issuedTasks, type MakeContext, type PartSpec, type SField } from '../lib/editor/scenario-specs';
 
 const kindsOf = (union: { options: ReadonlyArray<{ shape: Record<string, { value?: unknown }> }> }): string[] => union.options.map((o) => String(o.shape.kind!.value));
 const shapeOf = (union: { options: ReadonlyArray<{ shape: Record<string, unknown> }> }, kind: string): string[] => {
@@ -103,7 +104,7 @@ const EDITOR_PARTS: Record<string, [list: 'TR' | 'CN' | 'AC' | 'BH', kind: strin
   'AC-01': ['AC', 'visibility'], 'AC-02': ['AC', 'setProperty'], 'AC-03': ['AC', 'move'], 'AC-04': ['AC', 'setVariable'], 'AC-05': ['AC', 'goTo'], 'AC-06': ['AC', 'media'],
   'AC-07': ['AC', 'effect'], 'AC-08': ['AC', 'mediaOverlay'], 'AC-09': ['AC', 'spawn'], 'AC-10': ['AC', 'destroy'], 'AC-11': ['AC', 'wait'], 'AC-12': ['AC', 'repeat'],
   'AC-13': ['AC', 'timer'], 'AC-14': ['AC', 'record'], 'AC-15': ['AC', 'finish'], 'AC-16': ['AC', 'openLink'], 'AC-17': ['AC', 'copyText'], 'AC-18': ['AC', 'interaction'],
-  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'], 'AC-22': ['AC', 'drawPairs'], 'AC-23': ['AC', 'sendMessage'],
+  'AC-19': ['AC', 'answer'], 'AC-20': ['AC', 'shuffle'], 'AC-21': ['AC', 'roles'], 'AC-22': ['AC', 'drawPairs'], 'AC-23': ['AC', 'sendMessage'], 'AC-25': ['AC', 'task'],
   'BH-01': ['BH', 'drag'], 'BH-02': ['BH', 'flee'], 'BH-03': ['BH', 'scratch'], 'BH-04': ['BH', 'move'], 'BH-05': ['BH', 'spawner'], 'BH-06': ['BH', 'wheel'], 'BH-07': ['BH', 'flip'], 'BH-08': ['BH', 'follow'],
 };
 
@@ -125,5 +126,95 @@ describe('P3.8 · SC-02 · каждое требование сценариев 
   it('VR-03 · встроенные переменные описаны в панели, по каждой из схемы', () => {
     expect(Object.keys(SYSTEM_TITLES).sort()).toEqual([...SYSTEM_VARIABLES].sort());
     for (const title of Object.values(SYSTEM_TITLES)) expect(title).toMatch(/[А-Яа-яЁё]/);
+  });
+});
+
+describe('AC-25 · задания и срок комнаты в редакторе', () => {
+  const ctx = context();
+  const spec = ACTIONS.find((a) => a.kind === 'task')!;
+  it('AC-25 · «выдать» оставляет нужные поля: срок «через время» — число и единицу, баллы — переменную; «отметить» — только задание и «у кого»; всё проходит схему', () => {
+    const made = spec.make(ctx) as { key: string };
+    expect(made.key.length).toBeGreaterThanOrEqual(6);
+    const issue = spec.normalize!({ ...made, text: 'Найдите ёлку', due: 'after', points: 5, variableId: 'ochki1', to: 'all' }, ctx);
+    expect(issue).toMatchObject({ command: 'issue', key: made.key, due: 'after', amount: 30, unit: 'minutes', points: 5, variableId: 'ochki1' });
+    expect(Action.safeParse(issue).success).toBe(true);
+    const dated = spec.normalize!({ ...made, text: 'К ёлке', due: 'at' }, ctx);
+    expect(dated.at).toMatch(/^\d{4}-\d{2}-\d{2}T18:00$/);
+    expect(dated).not.toHaveProperty('amount');
+    const done = spec.normalize!({ ...made, command: 'complete', key: made.key, who: 'all', text: 'забудется' }, ctx);
+    expect(done).toMatchObject({ command: 'complete', key: made.key, who: 'all' });
+    expect(done).not.toHaveProperty('text');
+    expect(Action.safeParse(done).success).toBe(true);
+  });
+  it('AC-25 · «Время игры → в срок комнаты» и «Событие в игре → задание выполнено» — строки редактора, понятные по-русски', () => {
+    const time = TRIGGERS.find((t) => t.kind === 'roomTime')!;
+    expect(time.normalize!({ kind: 'roomTime', mode: 'deadline', amount: 3, unit: 'hours' }, ctx)).toEqual({ kind: 'roomTime', mode: 'deadline' });
+    expect(describeTrigger({ kind: 'roomTime', mode: 'deadline' }, namesOf(ctx.doc))).toBe('наступил общий срок комнаты');
+    const room = TRIGGERS.find((t) => t.kind === 'room')!;
+    expect(room.normalize!({ kind: 'room', event: 'taskDone', taskKey: 'yolochka', count: 4 }, ctx)).toEqual({ kind: 'room', event: 'taskDone', taskKey: 'yolochka' });
+    expect(describeTrigger({ kind: 'room', event: 'taskDone' }, namesOf(ctx.doc))).toContain('любое задание выполнено');
+  });
+  it('AC-25 · правило пересказано словами: кому, срок, баллы; список выданных заданий для «отметить» берётся из правил', () => {
+    const made = spec.normalize!({ ...(spec.make(ctx) as object), text: 'Найдите ёлку', due: 'deadline', points: 5, variableId: 'ochki1' }, ctx) as Action;
+    expect(describeAction(made, namesOf(ctx.doc))).toBe('выдать всем задание «Найдите ёлку», срок — общий срок комнаты, +5 за выполнение');
+    const doc = context().doc;
+    doc.settings.room = { enabled: true, journal: 'organizer' } as never;
+    doc.rules.push(createRule({ kind: 'room', event: 'joined' }, [made]));
+    expect(issuedTasks(doc)).toEqual([{ key: (made as { key: string }).key, text: 'Найдите ёлку' }]);
+  });
+});
+
+describe('AC-23, TPL-05 · кнопка-ссылка в сообщении: редактор держит адрес и подпись вместе', () => {
+  const spec = ACTIONS.find((a) => a.kind === 'sendMessage')!;
+  const ctx = context();
+  const base = { kind: 'sendMessage', to: 'feed', from: 'system', text: 'Нас уже {{участников}}!' };
+
+  it('AC-23 · с адресом шаблона подпись получает обычное значение, без адреса подпись уходит; результат проходит схему', () => {
+    const on = spec.normalize!({ ...base, templateSlug: 'ofis-kvest' }, ctx);
+    expect(on).toMatchObject({ templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' });
+    expect(() => Action.parse(on)).not.toThrow();
+    const off = spec.normalize!({ ...base, linkLabel: 'Собрать такую же' }, ctx);
+    expect(off).not.toHaveProperty('linkLabel');
+    expect(off).not.toHaveProperty('templateSlug');
+    expect(() => Action.parse(off)).not.toThrow();
+  });
+
+  it('AC-23 · в тексте правила видно, что у сообщения есть кнопка', () => {
+    const n = namesOf(ctx.doc);
+    expect(describeAction({ ...base, templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' } as never, n)).toContain('с кнопкой «Собрать такую же»');
+    expect(describeAction(base as never, n)).not.toContain('с кнопкой');
+  });
+});
+
+describe('GS-03 · AC-04 · AC-23 · «для всех, кто подходит» и сообщение лидеру в редакторе', () => {
+  const ctx = context();
+  const own = createVariable('Баллы', 'number', 0);
+  own.room = { scope: 'member', public: true, hidden: false };
+  ctx.doc.variables = [own];
+  const setSpec = ACTIONS.find((a) => a.kind === 'setVariable')!;
+  const saySpec = ACTIONS.find((a) => a.kind === 'sendMessage')!;
+
+  it('GS-03 · «для всех» держит фильтр, «для участника» не оставляет следа в правиле; результат проходит схему', () => {
+    const all = setSpec.normalize!({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'all', filter: { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'mirnyj' } }, ctx);
+    expect(all).toMatchObject({ who: 'all', filter: { kind: 'roomMember' } });
+    expect(() => Action.parse(all)).not.toThrow();
+    const one = setSpec.normalize!({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'subject', filter: { kind: 'chance', percent: 50, affectsResult: false } }, ctx);
+    expect(one).not.toHaveProperty('who');
+    expect(one).not.toHaveProperty('filter');
+    expect(() => Action.parse(one)).not.toThrow();
+  });
+
+  it('GS-03 · «лично лидеру» получает число «у каждого своя» из игры; у других адресатов числа нет', () => {
+    const base = { kind: 'sendMessage', from: 'system', text: 'Вы впереди!' };
+    const leader = saySpec.normalize!({ ...base, to: 'leader' }, ctx);
+    expect(leader).toMatchObject({ to: 'leader', variableId: own.id });
+    expect(() => Action.parse(leader)).not.toThrow();
+    expect(saySpec.normalize!({ ...base, to: 'feed', variableId: own.id }, ctx)).not.toHaveProperty('variableId');
+  });
+
+  it('GS-03 · в тексте правила видно «у всех, у кого роль …» и «лично лидеру»', () => {
+    const n = namesOf(ctx.doc);
+    expect(describeAction({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'all' } as never, n)).toContain('у всех, кто играет');
+    expect(describeAction({ kind: 'sendMessage', to: 'leader', variableId: own.id, from: 'system', text: 'Вы впереди!' } as never, n)).toContain('лично лидеру (больше всего');
   });
 });

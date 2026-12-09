@@ -17,3 +17,6 @@
 .bd-foot { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 13px; color: var(--bd-muted); }
 .bd-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
 @media (prefers-reduced-motion: reduce) { .bd-row { transition: none; } }
+
+.bd-prize { margin: 0 0 14px; padding: 10px 16px; border-radius: 14px; background: var(--bd-surface); font-size: 1.1em; }
+.bd-row[data-winner='true'] { outline: 3px solid var(--bd-on-accent); outline-offset: -3px; }

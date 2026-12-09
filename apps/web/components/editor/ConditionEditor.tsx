@@ -16,6 +16,8 @@ const KIND_TITLES: ReadonlyArray<readonly [Kind, string]> = [
   ['blockState', 'Состояние блока'],
   ['ruleCount', 'Сколько правил сработало'],
   ['chance', 'Случайность'],
+  ['roomMember', 'Роль или статус участника (в игре)'],
+  ['roomDate', 'Сейчас позже или раньше даты (в игре)'],
   ['group', 'Несколько условий вместе'],
 ];
 
@@ -56,9 +58,19 @@ const GROUP_OPS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const UNSET = '';
+const MEMBER_OF: ReadonlyArray<readonly [string, string]> = [
+  ['subject', 'того, о ком событие'],
+  ['actor', 'того, кто это сделал'],
+];
+const STATUS_TITLES: ReadonlyArray<readonly [string, string]> = [
+  ['IN_GAME', 'в игре'],
+  ['EXCLUDED', 'исключён'],
+  ['LEFT', 'вышел'],
+  ['SERVICE', 'служебный'],
+];
 
 /** A condition of a given kind with values that mean something: the first variable, question or block of the document. */
-export function newCondition(kind: Kind, ctx: { variableIds: string[]; questionIds: string[]; blockIds: string[] }): Condition {
+export function newCondition(kind: Kind, ctx: { variableIds: string[]; questionIds: string[]; blockIds: string[]; roleIds?: string[] }): Condition {
   switch (kind) {
     case 'variable':
       return { kind, variableId: ctx.variableIds[0] ?? 'variable_unset', op: 'gte', value: 1 };
@@ -70,6 +82,10 @@ export function newCondition(kind: Kind, ctx: { variableIds: string[]; questionI
       return { kind, op: 'gte', value: 1 };
     case 'chance':
       return { kind, percent: 50, affectsResult: false };
+    case 'roomMember':
+      return { kind, of: 'subject', field: 'role', op: 'eq', value: ctx.roleIds?.[0] ?? 'none' };
+    case 'roomDate':
+      return { kind, op: 'after', at: '2026-12-24T00:00' };
     case 'group':
       return { kind, op: 'and', items: [newCondition('variable', ctx)] };
   }
@@ -80,7 +96,8 @@ export function ConditionEditor({ value, onChange, label, onRemove }: { value: C
   const variables = doc.variables;
   const questions = questionsOf(doc);
   const blocks = blocksOf(doc);
-  const ctx = { variableIds: variables.map((v) => v.id), questionIds: questions.map((q) => q.id), blockIds: blocks.map((b) => b.id) };
+  const roles = doc.settings.room?.roles ?? [];
+  const ctx = { variableIds: variables.map((v) => v.id), questionIds: questions.map((q) => q.id), blockIds: blocks.map((b) => b.id), roleIds: roles.map((r) => r.id) };
   const kind = value.kind;
 
   const kindSelect = (
@@ -143,7 +160,16 @@ export function ConditionEditor({ value, onChange, label, onRemove }: { value: C
           options={[[UNSET, 'Выберите переменную'], ...variables.map((v) => [v.id, v.name] as const)]}
           onChange={(id) => id !== UNSET && onChange({ ...value, variableId: id })}
         />
-        <SelectInput<Op> control={`${label}.op`} label={`${label}: как сравнить`} value={value.op} options={opOptions(COMPARE_OPS)} onChange={(op) => onChange({ kind: 'variable', variableId: value.variableId, op, ...(op === 'empty' || value.value === undefined ? {} : { value: value.value }) })} />
+        {variable?.room?.scope === 'member' && (
+          <SelectInput<string>
+            control={`${label}.of`}
+            label={`${label}: чьё значение (в игре)`}
+            value={value.of ?? 'subject'}
+            options={MEMBER_OF}
+            onChange={(of) => onChange({ ...value, of: of as 'actor' | 'subject' })}
+          />
+        )}
+        <SelectInput<Op> control={`${label}.op`} label={`${label}: как сравнить`} value={value.op} options={opOptions(COMPARE_OPS)} onChange={(op) => onChange({ kind: 'variable', variableId: value.variableId, op, ...(value.of ? { of: value.of } : {}), ...(op === 'empty' || value.value === undefined ? {} : { value: value.value }) })} />
         {needsValue &&
           (variable?.type === 'number' || (variable === undefined && typeof value.value === 'number') ? (
             <NumberInput control={`${label}.value`} label={`${label}: значение`} value={typeof value.value === 'number' ? value.value : 0} step={1} onChange={(n) => onChange({ ...value, value: n })} />
@@ -252,6 +278,65 @@ export function ConditionEditor({ value, onChange, label, onRemove }: { value: C
         {kindSelect}
         <SelectInput<Op> control={`${label}.op`} label={`${label}: как сравнить`} value={value.op} options={opOptions(COUNT_OPS)} onChange={(op) => onChange({ ...value, op: op as typeof value.op })} />
         <NumberInput control={`${label}.value`} label={`${label}: сколько раз`} value={value.value} step={1} min={0} max={100000} onChange={(n) => onChange({ ...value, value: Math.round(n) })} />
+      </div>
+    );
+  }
+
+  if (value.kind === 'roomMember') {
+    const roleOptions: ReadonlyArray<readonly [string, string]> = [['none', 'без роли'], ...roles.map((r) => [r.id, r.name] as const)];
+    const options = value.field === 'role' ? roleOptions : STATUS_TITLES;
+    return (
+      <div className="ed-layer" data-condition="roomMember">
+        <div className="ed-layerhead">
+          <strong>{label}</strong>
+          {remove}
+        </div>
+        {kindSelect}
+        <SelectInput<string> control={`${label}.of`} label={`${label}: чей участник`} value={value.of} options={MEMBER_OF} onChange={(of) => onChange({ ...value, of: of as 'actor' | 'subject' })} />
+        <SelectInput<string>
+          control={`${label}.field`}
+          label={`${label}: что проверяем`}
+          value={value.field}
+          options={[
+            ['role', 'роль'],
+            ['status', 'статус'],
+          ]}
+          onChange={(field) => onChange({ ...value, field: field as 'role' | 'status', value: field === 'role' ? (roles[0]?.id ?? 'none') : 'IN_GAME' })}
+        />
+        <SelectInput<string>
+          control={`${label}.op`}
+          label={`${label}: как сравнить`}
+          value={value.op}
+          options={[
+            ['eq', 'равно'],
+            ['ne', 'не равно'],
+          ]}
+          onChange={(op) => onChange({ ...value, op: op as 'eq' | 'ne' })}
+        />
+        <SelectInput<string> control={`${label}.value`} label={`${label}: значение`} value={options.some(([k]) => k === value.value) ? value.value : UNSET} options={[[UNSET, 'Выберите значение'], ...options]} onChange={(v) => v !== UNSET && onChange({ ...value, value: v })} />
+      </div>
+    );
+  }
+
+  if (value.kind === 'roomDate') {
+    return (
+      <div className="ed-layer" data-condition="roomDate">
+        <div className="ed-layerhead">
+          <strong>{label}</strong>
+          {remove}
+        </div>
+        {kindSelect}
+        <SelectInput<string>
+          control={`${label}.op`}
+          label={`${label}: когда`}
+          value={value.op}
+          options={[
+            ['after', 'сейчас позже даты'],
+            ['before', 'сейчас раньше даты'],
+          ]}
+          onChange={(op) => onChange({ ...value, op: op as 'after' | 'before' })}
+        />
+        <TextInput control={`${label}.at`} label={`${label}: дата и время (ГГГГ-ММ-ДДTЧЧ:ММ, по часам игры)`} value={value.at} max={19} onChange={(at) => onChange({ ...value, at })} />
       </div>
     );
   }

@@ -35,6 +35,8 @@ export interface RoomFeedMessage {
   text: string;
   /** The message it answers; `text` null — that one was deleted. */
   replyTo: { seq: number; name: string; text: string | null } | null;
+  /** AC-23, TPL-05 · the button under the message: `/t/{slug}`, followed only by a press of the member. */
+  link?: { slug: string; label: string };
 }
 
 /** PL-32 · the notifications of the browser on this phone: what the member decided, or that the browser has none. */
@@ -43,12 +45,71 @@ export type FeedNotifications = 'unsupported' | 'default' | 'granted' | 'denied'
 /** B-27 · the feed of the room and what the member may do with it; each call answers the refusal in Russian, or null. */
 export interface RoomFeedState {
   messages: readonly RoomFeedMessage[];
-  send?: (input: { text: string; to: string | null; replyTo: number | null }) => Promise<string | null>;
+  send?: (input: { text: string; to: string | null; replyTo: number | null; asService?: string | null }) => Promise<string | null>;
+  /** D-24 · the service members the member may write for (a live key): the composer offers «От имени». */
+  keys?: ReadonlyArray<{ serviceId: string; name: string }>;
   remove?: (seq: number) => Promise<string | null>;
   report?: (seq: number, category: string) => Promise<string | null>;
   notifications: FeedNotifications;
   /** PL-32 · asks the browser for the permission — only from a tap of the member. */
   enableNotifications?: () => void;
+}
+
+/** B-28 · one candidate of a vote; the votes and the percent are null while the results are not shown. */
+export interface RoomVoteCandidate {
+  id: string;
+  name: string;
+  votes: number | null;
+  percent: number | null;
+}
+
+/** B-28 · a vote of the room as this member sees it: in an anonymous vote nobody's ballot is in it but their own. */
+export interface RoomVoteCard {
+  id: string;
+  blockId: string;
+  title: string;
+  status: 'OPEN' | 'CLOSED';
+  anonymous: boolean;
+  resultsShown: boolean;
+  closesAt: string | null;
+  candidates: readonly RoomVoteCandidate[];
+  voted: number;
+  myVote: string | null;
+  canVote: boolean;
+  outcome: 'winner' | 'tie' | 'none' | null;
+  winners: readonly string[];
+  ballots: ReadonlyArray<{ voter: string; candidate: string }>;
+}
+
+/** B-28 · the votes of the room and the one ballot of the member; `cast` answers the refusal in Russian, or null. */
+export interface RoomVotesState {
+  votes: readonly RoomVoteCard[];
+  cast?: (voteId: string, candidateId: string) => Promise<string | null>;
+  /** AC-24 · the member was excluded: sees the results, does not vote. */
+  excluded: boolean;
+}
+
+/** B-29 · one line of the journal of the room as the block shows it. */
+export interface RoomLogLine {
+  key: string;
+  at: string;
+  type: 'entries' | 'values' | 'messages' | 'votes' | 'stage' | 'admin';
+  who: string | null;
+  text: string;
+  deleted: boolean;
+}
+
+/** B-29 · the journal the member may read (the server decides who may) and the filter of its lines; `allowed` false — the block shows nothing. */
+export interface RoomLogState {
+  allowed: boolean;
+  lines: readonly RoomLogLine[];
+  /** The kind of lines shown now; 'all' — every kind. */
+  type: 'all' | RoomLogLine['type'];
+  more: boolean;
+  loading: boolean;
+  problem: string | null;
+  setType: (type: RoomLogState['type']) => void;
+  showMore: () => void;
 }
 
 /** §17 · the room the passage is played in: its members and what the cards may do (B-26, PL-30). */
@@ -63,6 +124,12 @@ export interface RoomRenderState {
   changeAvatar?: (file: File | null) => Promise<string | null>;
   /** B-27 · the feed of the room. */
   feed?: RoomFeedState;
+  /** B-28 · the votes of the room. */
+  votes?: RoomVotesState;
+  /** B-29 · the journal of the room. */
+  journal?: RoomLogState;
+  /** AC-21 · the roles this member may know, by member: their own and the explicit or revealed ones of the others. Never another's secret one. */
+  roles?: Readonly<Record<string, { name: string; description: string }>>;
 }
 
 export interface RenderContextValue {

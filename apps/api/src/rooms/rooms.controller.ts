@@ -9,6 +9,12 @@ import { PRINT_LAYOUTS, type PrintLayout } from '../projects/qr-render.js';
 import { API_CONFIG } from '../tokens.js';
 import { AVATAR_MAX_BYTES, RoomMembersService } from './room-members.service.js';
 import { RoomDrawService } from './room-draw.service.js';
+import { RoomRolesService } from './room-roles.service.js';
+import { RoomKeysService } from './room-keys.service.js';
+import { RoomExportService } from './room-export.service.js';
+import { RoomLogService } from './room-log.service.js';
+import { RoomTasksService } from './room-tasks.service.js';
+import { RoomVotesService } from './room-votes.service.js';
 import { RoomFeedService } from './room-feed.service.js';
 import { RoomStateService } from './room-state.service.js';
 import { ROOM_COOKIE_MAX_AGE_S, RoomsService, roomCookieName, roomCookiePath } from './rooms.service.js';
@@ -46,6 +52,9 @@ export class RoomsController {
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
     private readonly roomFeed: RoomFeedService,
+    private readonly roomVotes: RoomVotesService,
+    private readonly roomTasks: RoomTasksService,
+    private readonly roomLog: RoomLogService,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
@@ -64,7 +73,7 @@ export class RoomsController {
   /** PL-27 · «Войти в игру»: a nick and the consent; the same browser comes back as the same member. */
   @Post(':code/join')
   @HttpCode(200)
-  async join(@Param('code') code: string, @Body() body: { name?: unknown; consent?: unknown; captchaToken?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
+  async join(@Param('code') code: string, @Body() body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
     const { view, key } = await this.rooms.join(code, body ?? {}, cookieOf(req, roomCookieName(code)), ip);
     if (key) res.setHeader('Set-Cookie', `${roomCookieName(code)}=${key}; Path=${roomCookiePath(code)}; HttpOnly; SameSite=Lax; Max-Age=${ROOM_COOKIE_MAX_AGE_S}${this.secure() ? '; Secure' : ''}`);
     return view;
@@ -95,7 +104,7 @@ export class RoomsController {
   /** B-27 · a message to the feed or to one member; the others get it with their next poll of `state`. */
   @Post(':code/messages')
   @HttpCode(200)
-  sendMessage(@Param('code') code: string, @Body() body: { text?: unknown; to?: unknown; replyTo?: unknown }, @Req() req: Request) {
+  sendMessage(@Param('code') code: string, @Body() body: { text?: unknown; to?: unknown; replyTo?: unknown; asService?: unknown }, @Req() req: Request) {
     return this.roomFeed.send(code, cookieOf(req, roomCookieName(code)), body ?? {});
   }
 
@@ -110,6 +119,27 @@ export class RoomsController {
   @HttpCode(200)
   reportMessage(@Param('code') code: string, @Param('seq') seq: string, @Body() body: { category?: unknown }, @Req() req: Request, @Ip() ip: string) {
     return this.roomFeed.report(code, cookieOf(req, roomCookieName(code)), seq, body ?? {}, ip);
+  }
+
+  /** B-28 · a member gives the one ballot of a vote; the answer is the vote as they see it. */
+  @Post(':code/votes/:voteId/ballot')
+  @HttpCode(200)
+  castVote(@Param('code') code: string, @Param('voteId') voteId: string, @Body() body: { candidateId?: unknown }, @Req() req: Request) {
+    return this.roomVotes.cast(code, cookieOf(req, roomCookieName(code)), voteId, body ?? {});
+  }
+
+  /** AC-25 · a member marks their own task done (if the task allows it); the answer is the task. */
+  @Post(':code/tasks/:taskId/complete')
+  @HttpCode(200)
+  completeTask(@Param('code') code: string, @Param('taskId') taskId: string, @Req() req: Request) {
+    return this.roomTasks.complete(code, cookieOf(req, roomCookieName(code)), taskId);
+  }
+
+  /** B-29 · the journal of the game for a member the block «Журнал» lets read it (403 for anybody else). */
+  @Get(':code/log')
+  log(@Param('code') code: string, @Query('type') type: string | undefined, @Query('limit') limit: string | undefined, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.roomLog.forMember(code, cookieOf(req, roomCookieName(code)), { type, limit });
   }
 
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
@@ -159,7 +189,112 @@ export class ProjectRoomsController {
     private readonly roomState: RoomStateService,
     private readonly roomMembers: RoomMembersService,
     private readonly roomDraw: RoomDrawService,
+    private readonly roomRoles: RoomRolesService,
+    private readonly roomVotes: RoomVotesService,
+    private readonly roomTasks: RoomTasksService,
+    private readonly roomKeys: RoomKeysService,
+    private readonly roomFeed: RoomFeedService,
+    private readonly roomLog: RoomLogService,
+    private readonly roomExport: RoomExportService,
   ) {}
+
+  /** D-25 · the results of the game: CSV (UTF-8 with BOM) or XLSX, as the answers (D-06). */
+  @Get(':code/export.csv')
+  async exportCsv(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const file = await this.roomExport.build(user.id, projectId, code, 'csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="igra-${code}.csv"`);
+    res.end(file);
+  }
+
+  @Get(':code/export.xlsx')
+  async exportXlsx(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const file = await this.roomExport.build(user.id, projectId, code, 'xlsx');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="igra-${code}.xlsx"`);
+    res.end(file);
+  }
+
+  /** D-23 · the archive of events and entries (simultaneous entries marked), with the stage of the game. */
+  @Get(':code/archive')
+  archive(@Param('projectId') projectId: string, @Param('code') code: string, @Query('type') type: string | undefined, @Query('limit') limit: string | undefined, @CurrentUser() user: RequestUser) {
+    return this.roomLog.archive(user.id, projectId, code, { type, limit });
+  }
+
+  /** D-23 · the stage of the game: a name the members see, or empty to clear it. */
+  @Post(':code/stage')
+  @HttpCode(200)
+  stage(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { stage?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomLog.setStage(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-24 · the keys of the service members: who holds which, since when; and who may be blocked. */
+  @Get(':code/keys')
+  keys(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.panel(user.id, projectId, code);
+  }
+
+  /** D-24 · give the key of a service member to a player. */
+  @Post(':code/keys')
+  @HttpCode(200)
+  issueKey(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { serviceId?: unknown; memberId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.issue(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-24 · take a key back. */
+  @Post(':code/keys/:keyId/revoke')
+  @HttpCode(200)
+  revokeKey(@Param('projectId') projectId: string, @Param('code') code: string, @Param('keyId') keyId: string, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.revoke(user.id, projectId, code, keyId);
+  }
+
+  /** D-23, D-24 · close or open the entrance for a player, a key holder too. */
+  @Post(':code/member-block')
+  @HttpCode(200)
+  blockMember(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; blocked?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomKeys.block(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-23 · a message in the name of a service member, from the panel of the game. */
+  @Post(':code/say')
+  @HttpCode(200)
+  say(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { serviceId?: unknown; text?: unknown; to?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomFeed.sayAs(user.id, projectId, code, body ?? {});
+  }
+
+  /** B-28, D-23 · the blocks of votes, the votes of the game and the journal of the ballots (who voted for whom — for the organizer only). */
+  @Get(':code/votes')
+  votes(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.panel(user.id, projectId, code);
+  }
+
+  /** B-28 · «Начать голосование» from a block of the game. */
+  @Post(':code/votes')
+  @HttpCode(200)
+  openVote(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { blockId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.open(user.id, projectId, code, body ?? {});
+  }
+
+  /** D-23 · «Закрыть голосование» by hand. */
+  @Post(':code/votes/:voteId/close')
+  @HttpCode(200)
+  closeVote(@Param('projectId') projectId: string, @Param('code') code: string, @Param('voteId') voteId: string, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.close(user.id, projectId, code, voteId);
+  }
+
+  /** PL-31, D-23 · the ballot of a service member, given by the organizer and marked so in the journal. */
+  @Post(':code/votes/:voteId/service-ballot')
+  @HttpCode(200)
+  serviceBallot(@Param('projectId') projectId: string, @Param('code') code: string, @Param('voteId') voteId: string, @Body() body: { voterId?: unknown; candidateId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.castForService(user.id, projectId, code, voteId, body ?? {});
+  }
+
+  /** AC-24, D-23 · exclude a member or return them, by hand. */
+  @Post(':code/member-status')
+  @HttpCode(200)
+  memberStatus(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; mode?: unknown; points?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomVotes.setStatus(user.id, projectId, code, body ?? {});
+  }
 
   /** AC-22 · the draws of the game: who drew whom now. */
   @Get(':code/draws')
@@ -179,6 +314,46 @@ export class ProjectRoomsController {
   @HttpCode(200)
   swap(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { variableId?: unknown; a?: unknown; b?: unknown }, @CurrentUser() user: RequestUser) {
     return this.roomDraw.swap(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-25 · the tasks of the game with whose they are, and the clock of the game. */
+  @Get(':code/tasks')
+  tasks(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomTasks.panel(user.id, projectId, code);
+  }
+
+  /** AC-25 · the organizer marks a task done. */
+  @Post(':code/tasks/:taskId/complete')
+  @HttpCode(200)
+  completeTaskByOrganizer(@Param('projectId') projectId: string, @Param('code') code: string, @Param('taskId') taskId: string, @CurrentUser() user: RequestUser) {
+    return this.roomTasks.completeByOrganizer(user.id, projectId, code, taskId);
+  }
+
+  /** AC-21 · who holds which role: the roles of the game and the members with theirs. */
+  @Get(':code/roles')
+  roles(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.view(user.id, projectId, code);
+  }
+
+  /** AC-21 · the roles dealt again by chance. */
+  @Post(':code/roles/deal')
+  @HttpCode(200)
+  dealRoles(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.deal(user.id, projectId, code);
+  }
+
+  /** AC-21 · a role to a member by hand (`roleId` null — none). */
+  @Post(':code/roles/assign')
+  @HttpCode(200)
+  assignRole(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown; roleId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.assign(user.id, projectId, code, body ?? {});
+  }
+
+  /** AC-21 · a secret role made known to everybody (`memberId` «all» — of everyone who has one). */
+  @Post(':code/roles/reveal')
+  @HttpCode(200)
+  revealRole(@Param('projectId') projectId: string, @Param('code') code: string, @Body() body: { memberId?: unknown }, @CurrentUser() user: RequestUser) {
+    return this.roomRoles.reveal(user.id, projectId, code, body ?? {});
   }
 
   /** PL-30 · the photo on a card of a member, in the cabinet of the organizer. */
@@ -224,9 +399,9 @@ export class ProjectRoomsController {
 
   /** Q-04 · PNG 1024/2048/4096. */
   @Get(':code/qr.png')
-  async png(@Param('projectId') projectId: string, @Param('code') code: string, @Query('size') size: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+  async png(@Param('projectId') projectId: string, @Param('code') code: string, @Query('size') size: string | undefined, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
     const chosen = ([1024, 2048, 4096].includes(Number(size)) ? Number(size) : 1024) as 1024 | 2048 | 4096;
-    const buf = await this.rooms.qr(user.id, projectId, code, 'png', { size: chosen });
+    const buf = await this.rooms.qr(user.id, projectId, code, 'png', { size: chosen, ...(point ? { point } : {}) });
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}-${chosen}.png"`);
     res.end(buf);
@@ -234,8 +409,8 @@ export class ProjectRoomsController {
 
   /** Q-04 · SVG. */
   @Get(':code/qr.svg')
-  async svg(@Param('projectId') projectId: string, @Param('code') code: string, @CurrentUser() user: RequestUser, @Res() res: Response) {
-    const svg = await this.rooms.qr(user.id, projectId, code, 'svg');
+  async svg(@Param('projectId') projectId: string, @Param('code') code: string, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+    const svg = await this.rooms.qr(user.id, projectId, code, 'svg', point ? { point } : {});
     res.setHeader('Content-Type', 'image/svg+xml');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}.svg"`);
     res.end(svg);
@@ -243,9 +418,9 @@ export class ProjectRoomsController {
 
   /** Q-04 · a sheet for print: a4, a6 or cards. */
   @Get(':code/qr.pdf')
-  async pdf(@Param('projectId') projectId: string, @Param('code') code: string, @Query('layout') layout: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
+  async pdf(@Param('projectId') projectId: string, @Param('code') code: string, @Query('layout') layout: string | undefined, @Query('point') point: string | undefined, @CurrentUser() user: RequestUser, @Res() res: Response) {
     const chosen = (PRINT_LAYOUTS as readonly string[]).includes(layout ?? '') ? (layout as PrintLayout) : 'a4';
-    const buf = await this.rooms.qr(user.id, projectId, code, 'pdf', { layout: chosen });
+    const buf = await this.rooms.qr(user.id, projectId, code, 'pdf', { layout: chosen, ...(point ? { point } : {}) });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="game-${code}-${chosen}.pdf"`);
     res.end(buf);

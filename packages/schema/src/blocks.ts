@@ -37,7 +37,8 @@ export const BLOCK_PROPS = {
   shape: z.strictObject({}), // B-06 — any S-02 shape
   animation: z.strictObject({ media, frame: int(0, 100000).optional() }), // B-07 — Lottie/WebP/APNG/WebM
   timer: z.strictObject({
-    mode: z.enum(['duration', 'until']).default('duration'),
+    /** `roomDeadline` (AC-25) — to the deadline of the room by the clock of the server; outside a game it runs `seconds`. */
+    mode: z.enum(['duration', 'until', 'roomDeadline']).default('duration'),
     seconds: int(1, 86400).default(60),
     until: z.iso.datetime().optional(),
     format: z.enum(['mm:ss', 'hh:mm:ss', 'seconds', 'words']).default('mm:ss'),
@@ -142,6 +143,27 @@ export const BLOCK_PROPS = {
     /** PL-32 · the block offers «Включить уведомления» of the browser (Notification API) — the member decides. */
     notifications: z.boolean().default(true),
   }), // B-27
+  vote: z.strictObject({
+    /** The question over the candidates, as the member reads it. */
+    title: z.string().trim().min(1).max(200).default('Голосование'),
+    /** Who the candidates are: the members in the game (default), the excluded ones, everybody who plays. */
+    candidates: z.enum(['inGame', 'excluded', 'all']).default('inGame'),
+    /** Only the members with this role are candidates (the role of the member as the organizer gave it); empty — any. */
+    role: z.string().trim().max(60).default(''),
+    /** Nobody sees who voted for whom except the organizer; off — «открыто»: after the results are shown, all see it. */
+    anonymous: z.boolean().default(true),
+    /** The results with percents are shown at once, or only after the vote is closed. */
+    results: z.enum(['now', 'afterClose']).default('afterClose'),
+    /** The vote closes by itself after so many minutes; 0 — until the organizer closes it. */
+    durationMinutes: z.number().int().min(0).max(10_080).default(0),
+    /** A member may vote for themselves. */
+    allowSelf: z.boolean().default(false),
+  }), // B-28
+  journal: z.strictObject({
+    /** The heading over the lines. */
+    title: z.string().trim().min(1).max(100).default('Журнал'),
+    // Who reads it is the setting of the game (`settings.room.journal`), not of the block: the server checks it.
+  }), // B-29
 } as const;
 
 export type BlockType = keyof typeof BLOCK_PROPS;
@@ -173,6 +195,8 @@ export const BLOCK_TYPE_IDS: Record<BlockType, string> = {
   value: 'B-23',
   participants: 'B-26',
   feed: 'B-27',
+  vote: 'B-28',
+  journal: 'B-29',
 };
 
 /** Blocks whose answer is stored in a participant session. */

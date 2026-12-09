@@ -168,7 +168,7 @@ export const SCREEN_SECTIONS: ScreenSection[] = [
         key: 'timer',
         label: 'Ограничить время на экране',
         make: () => ({ seconds: 30, onExpire: { kind: 'next' } }),
-        fields: [{ t: 'num', key: 'seconds', label: 'Секунд на экране', min: 1, max: 3600, step: 1 }, BRANCH_TARGET],
+        fields: [{ t: 'num', key: 'seconds', label: 'Секунд на экране', min: 1, max: 3600, step: 1 }, { t: 'bool', key: 'toRoomDeadline', label: 'В совместной игре считать до общего срока комнаты (секунды — время вне игры)' }, BRANCH_TARGET],
       },
     ],
   },

@@ -51,6 +51,8 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   value: 'Значение',
   participants: 'Участники',
   feed: 'Лента',
+  vote: 'Голосование',
+  journal: 'Журнал',
 };
 
 const card: Style = { radius: { tl: 14, tr: 14, br: 14, bl: 14 }, fills: [{ kind: 'solid', color: { token: 'surface' } }], padding: { t: 10, r: 12, b: 10, l: 12 }, text: { size: 16, paint: { kind: 'solid', color: { token: 'text' } } } };
@@ -133,6 +135,10 @@ function liveBlock(type: BlockType): { block: BlockInput; h: number } {
     case 'participants':
       return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
     case 'feed':
+      return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
+    case 'vote':
+      return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
+    case 'journal':
       return { h: 160, block: { ...base, type, frame: { ...base.frame, h: 160 }, style: { ...card, text: { size: 15, paint: { kind: 'solid', color: { token: 'text' } } } } } };
   }
 }

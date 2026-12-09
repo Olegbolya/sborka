@@ -1,4 +1,4 @@
-import { type ANIMATABLE, type Block, type ProjectDocument, type SETTABLE_PROPERTIES, walkBlocks } from '@blokum/schema';
+import { type ANIMATABLE, type Block, type ProjectDocument, type SETTABLE_PROPERTIES, collectRules, createId, walkActions, walkBlocks } from '@blokum/schema';
 
 /**
  * P3.8 · SC-02 · what the editor of scenarios offers. Every trigger, action, behaviour and type of a variable of the
@@ -19,7 +19,7 @@ export type SField =
   | { t: 'variable'; key: string; label: string }
   | { t: 'screen'; key: string; label: string }
   | { t: 'num'; key: string; label: string; min: number; max: number; step?: number; suffix?: string; optional?: boolean }
-  | { t: 'text'; key: string; label: string; max: number; optional?: boolean }
+  | { t: 'text'; key: string; label: string; max: number; optional?: boolean; initial?: string }
   | { t: 'select'; key: string; label: string; options: ReadonlyArray<readonly [string, string]>; optional?: boolean }
   | { t: 'bool'; key: string; label: string }
   /** A number, a text or a yes/no. */
@@ -47,6 +47,9 @@ export type SField =
   | { t: 'pathText'; key: string; label: string; optional?: boolean }
   /** PL-31 · a service member of the game (AC-23: who speaks). */
   | { t: 'serviceMember'; key: string; label: string; optional?: boolean }
+  | { t: 'role'; key: string; label: string; optional?: boolean }
+  /** AC-25 · a task the rules of the game give out (by its key; the creator sees its text). */
+  | { t: 'task'; key: string; label: string; optional?: boolean }
   /** TR-19 · a date and a time on the clock of the game. */
   | { t: 'moment'; key: string; label: string; optional?: boolean }
   /** TR-19 · a time of the day, ЧЧ:ММ. */
@@ -98,11 +101,18 @@ const ROOM_EVENT_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['profileView', 'открыли карточку участника'],
   ['message', 'сообщение в ленте'],
   ['variableChange', 'изменилась переменная комнаты'],
+  ['voteCast', 'голос подан'],
+  ['voteClosed', 'голосование закрылось'],
+  ['taskDone', 'задание выполнено'],
 ];
 const firstRoomVariable = (ctx: MakeContext) => ctx.doc.variables.find((v) => v.room)?.id;
 /** TR-17 · a room event needs its count («собралось N») or keeps its variable; the other fields go. */
 const roomEventFields = (v: Record<string, unknown>, ctx: MakeContext): Record<string, unknown> => {
-  const { count, variableId, ...rest } = v as { event?: string; count?: number; variableId?: string };
+  const { count, variableId, outcome, voteBlockId, taskKey, ...rest } = v as { event?: string; count?: number; variableId?: string; outcome?: string; voteBlockId?: string; taskKey?: string };
+  // AC-25 · only «задание выполнено» keeps which task it is; empty — any.
+  if (rest.event === 'taskDone') return { ...rest, ...(taskKey !== undefined && taskKey !== '' ? { taskKey } : {}) };
+  // TR-18 · only «голосование закрылось» keeps how it ended and which vote it is; empty — any.
+  if (rest.event === 'voteClosed') return { ...rest, ...(outcome !== undefined ? { outcome } : {}), ...(voteBlockId !== undefined ? { voteBlockId } : {}) };
   if (rest.event === 'gathered') return { ...rest, count: count ?? 3 };
   if (rest.event === 'variableChange' && v.kind === 'room') {
     const id = variableId ?? firstRoomVariable(ctx);
@@ -234,6 +244,9 @@ export const TRIGGERS: readonly PartSpec[] = [
       { t: 'select', key: 'event', label: 'Что произошло', options: ROOM_EVENT_OPTIONS },
       { t: 'num', key: 'count', label: 'Сколько участников собралось', min: 2, max: 500 },
       { t: 'variable', key: 'variableId', label: 'Какая переменная комнаты' },
+      { t: 'select', key: 'outcome', label: 'Чем закончилось голосование', optional: true, options: [['winner', 'есть победитель'], ['tie', 'ничья'], ['none', 'никто не проголосовал']] },
+      { t: 'block', key: 'voteBlockId', label: 'Какое голосование (пусто — любое)', types: ['vote'], optional: true },
+      { t: 'task', key: 'taskKey', label: 'Какое задание (пусто — любое)', optional: true },
     ],
     make: () => ({ kind: 'room', event: 'joined' }),
     normalize: roomEventFields,
@@ -244,7 +257,7 @@ export const TRIGGERS: readonly PartSpec[] = [
     hint: 'Совместная игра: в момент, через время или каждый день — даже если ни у кого не открыта страница',
     group: 'Совместная игра',
     fields: [
-      { t: 'select', key: 'mode', label: 'Как считать время', options: [['at', 'в момент'], ['afterStart', 'через время после начала игры'], ['afterEvent', 'через время после события'], ['daily', 'каждый день в']] },
+      { t: 'select', key: 'mode', label: 'Как считать время', options: [['at', 'в момент'], ['afterStart', 'через время после начала игры'], ['afterEvent', 'через время после события'], ['deadline', 'в срок комнаты (общий срок игры)'], ['daily', 'каждый день в']] },
       { t: 'moment', key: 'at', label: 'Дата и время по часам игры' },
       { t: 'num', key: 'amount', label: 'Через сколько', min: 1, max: 10000 },
       { t: 'select', key: 'unit', label: 'Чего', options: [['minutes', 'минут'], ['hours', 'часов']] },
@@ -258,6 +271,8 @@ export const TRIGGERS: readonly PartSpec[] = [
       const { at, amount, unit, event, count, time, ...rest } = v as { mode?: string; at?: string; amount?: number; unit?: string; event?: string; count?: number; time?: string };
       if (rest.mode === 'at') return { ...rest, at: at ?? tomorrowAt18() };
       if (rest.mode === 'daily') return { ...rest, time: time ?? '09:00' };
+      // AC-25 · the deadline of the room is set in «Логика → Совместная игра → Общий срок»: the rule needs nothing else.
+      if (rest.mode === 'deadline') return rest;
       const spanOf = { ...rest, amount: amount ?? 1, unit: unit ?? 'minutes' };
       if (rest.mode !== 'afterEvent') return spanOf;
       return roomEventFields({ ...spanOf, event: event ?? 'joined', ...(count !== undefined ? { count } : {}) }, c);
@@ -343,8 +358,16 @@ export const ACTIONS: readonly PartSpec[] = [
       { t: 'number', key: 'max', label: 'Не больше', optional: true },
       { t: 'text', key: 'note', label: 'За что (для журнала совместной игры)', max: 200, optional: true },
       { t: 'bool', key: 'noteHidden', label: 'Скрыть «за что» от участников' },
+      // GS-03 · a number «у каждого своя» in a rule of a room: for the member of the event or for everybody who fits.
+      { t: 'select', key: 'who', label: 'Для кого', options: [['subject', 'для участника, о котором событие'], ['all', 'для всех, кто подходит']] },
+      { t: 'condition', key: 'filter', label: 'Кто подходит (пусто — все, кто играет)', optional: true },
     ],
     make: (c) => ({ kind: 'setVariable', variableId: firstVariable(c), op: 'add', value: 1 }),
+    // «Для всех» keeps its filter; «для участника» is the usual meaning and leaves no trace in the rule.
+    normalize: (v) => {
+      const { who, filter, ...rest } = v as { who?: string; filter?: unknown };
+      return who === 'all' ? { ...rest, who, ...(filter !== undefined ? { filter } : {}) } : rest;
+    },
   },
   {
     kind: 'goTo',
@@ -416,10 +439,13 @@ export const ACTIONS: readonly PartSpec[] = [
     hint: 'Совместная игра: в ленту или лично, от служебного участника, организатора или «Системы». В тексте: {{кто}}, {{о_ком}}, {{участников}} и имена переменных комнаты',
     group: 'Совместная игра',
     fields: [
-      { t: 'select', key: 'to', label: 'Кому', options: [['feed', 'всем, в ленту'], ['actor', 'лично тому, кто это сделал'], ['subject', 'лично тому, о ком событие']] },
+      { t: 'select', key: 'to', label: 'Кому', options: [['feed', 'всем, в ленту'], ['actor', 'лично тому, кто это сделал'], ['subject', 'лично тому, о ком событие'], ['leader', 'лично лидеру — у кого больше всего']] },
+      { t: 'variable', key: 'variableId', label: 'По какому числу определяется лидер («у каждого своя»)' },
       { t: 'select', key: 'from', label: 'От кого', options: [['service', 'от служебного участника'], ['organizer', 'от организатора'], ['system', 'от «Системы»']] },
       { t: 'serviceMember', key: 'serviceId', label: 'Служебный участник' },
       { t: 'text', key: 'text', label: 'Текст сообщения', max: 1000 },
+      { t: 'text', key: 'templateSlug', label: 'Кнопка-ссылка на шаблон: адрес после «/t/» на странице шаблона', max: 80, optional: true, initial: 'adres-shablona' },
+      { t: 'text', key: 'linkLabel', label: 'Подпись кнопки', max: 60 },
     ],
     make: (c) => {
       const first = c.doc.settings.room?.serviceMembers?.[0]?.id;
@@ -427,7 +453,13 @@ export const ACTIONS: readonly PartSpec[] = [
     },
     // Only a message from a service member names one.
     normalize: (v, c) => {
-      const { serviceId, ...rest } = v as { from?: string; serviceId?: string };
+      // The button is the address and the caption together: with the address it gets the usual caption, without it the caption goes.
+      const { serviceId, variableId, ...whole } = v as { from?: string; serviceId?: string; variableId?: string; to?: string; templateSlug?: string; linkLabel?: string };
+      const { templateSlug, linkLabel, ...kept } = whole;
+      // The number of the leader belongs to «лично лидеру» only; it starts with the first number «у каждого своя» of the game.
+      const own = c.doc.variables.find((x) => x.room?.scope === 'member' && x.type === 'number')?.id;
+      const bare = whole.to === 'leader' ? { ...kept, variableId: variableId ?? own } : kept;
+      const rest = templateSlug === undefined ? bare : { ...bare, templateSlug, linkLabel: linkLabel ?? 'Собрать такую же' };
       if (rest.from !== 'service') return rest;
       const id = serviceId ?? c.doc.settings.room?.serviceMembers?.[0]?.id;
       return id ? { ...rest, serviceId: id } : rest;
@@ -448,6 +480,78 @@ export const ACTIONS: readonly PartSpec[] = [
       const own = c.doc.variables.find((v) => v.room?.scope === 'member' && v.type === 'text');
       return { kind: 'drawPairs', variableId: own?.id ?? firstVariable(c), notify: true, text: 'Тебе выпал {{пара}}' };
     },
+  },
+  {
+    kind: 'roles',
+    title: 'Роли: раздать, сменить, раскрыть',
+    hint: 'Совместная игра: «раздать» — случайно, как заданы числа в «Логика → Совместная игра → Роли»; «сменить» — одну роль участнику; «раскрыть» — тайная роль становится известной всем',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'command', label: 'Что сделать', options: [['deal', 'раздать роли случайно'], ['change', 'дать роль участнику'], ['reveal', 'раскрыть роль всем']] },
+      { t: 'role', key: 'roleId', label: 'Какую роль дать' },
+      { t: 'select', key: 'who', label: 'Кому', options: [['subject', 'тому, о ком событие'], ['actor', 'тому, кто это сделал'], ['all', 'всем (только «раскрыть»)']] },
+    ],
+    make: (c) => ({ kind: 'roles', command: 'deal', who: 'subject', ...(c.doc.settings.room?.roles?.[0] ? { roleId: c.doc.settings.room.roles[0].id } : {}) }),
+    // The role is named only by «дать роль»; «раздать» needs nobody; «сменить» is for one member.
+    normalize: (v) => {
+      const { roleId, ...rest } = v as { command?: string; roleId?: string; who?: string };
+      const who = rest.command === 'deal' ? 'subject' : rest.command === 'change' && rest.who === 'all' ? 'subject' : rest.who;
+      return { ...rest, ...(who ? { who } : {}), ...(rest.command === 'change' && roleId ? { roleId } : {}) };
+    },
+  },
+  {
+    kind: 'task',
+    title: 'Задание: выдать или отметить выполненным',
+    hint: 'Совместная игра: «выдать» — всем, участнику или роли, со сроком и баллами; «отметить» — правилом, когда задание выполнено. Участник может отметить сам, если вы разрешили, организатор — всегда. Баллы идут в числовую переменную «у каждого своя» того, кто выполнил.',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'command', label: 'Что сделать', options: [['issue', 'выдать задание'], ['complete', 'отметить задание выполненным']] },
+      { t: 'text', key: 'text', label: 'Что нужно сделать', max: 300 },
+      { t: 'select', key: 'to', label: 'Кому выдать', options: [['all', 'всем'], ['subject', 'тому, о ком событие'], ['actor', 'тому, кто это сделал'], ['role', 'участникам с ролью']] },
+      { t: 'role', key: 'roleId', label: 'Какой роли' },
+      { t: 'select', key: 'due', label: 'Срок', options: [['none', 'без срока'], ['deadline', 'общий срок комнаты'], ['after', 'через время после выдачи'], ['at', 'в момент']] },
+      { t: 'num', key: 'amount', label: 'Через сколько', min: 1, max: 10000 },
+      { t: 'select', key: 'unit', label: 'Чего', options: [['minutes', 'минут'], ['hours', 'часов']] },
+      { t: 'moment', key: 'at', label: 'Дата и время по часам игры' },
+      { t: 'num', key: 'points', label: 'Баллов за выполнение', min: -100000, max: 100000, optional: true },
+      { t: 'variable', key: 'variableId', label: 'Куда записать баллы (число «у каждого своя»)' },
+      { t: 'bool', key: 'selfComplete', label: 'Участник может отметить задание сам' },
+      { t: 'task', key: 'key', label: 'Какое задание' },
+      { t: 'select', key: 'who', label: 'У кого отметить', options: [['subject', 'у того, о ком событие'], ['actor', 'у того, кто это сделал'], ['all', 'у всех, у кого оно открыто']] },
+    ],
+    make: () => ({ kind: 'task', command: 'issue', key: createId(), text: '', to: 'all', due: 'none', selfComplete: true, who: 'subject' }),
+    // Each command keeps what it needs: «выдать» — the text, whom, the term and the points; «отметить» — which task and for whom.
+    normalize: (v) => {
+      const o = v as { command?: string; key?: string; text?: string; to?: string; roleId?: string; due?: string; amount?: number; unit?: string; at?: string; points?: number; variableId?: string; selfComplete?: boolean; who?: string };
+      if (o.command === 'complete') return { kind: 'task', command: 'complete', key: o.key ?? '', who: o.who ?? 'subject', to: 'all', due: 'none', selfComplete: true };
+      const due = o.due ?? 'none';
+      return {
+        kind: 'task',
+        command: 'issue',
+        key: o.key && o.key !== '' ? o.key : createId(),
+        text: o.text ?? '',
+        to: o.to ?? 'all',
+        due,
+        selfComplete: o.selfComplete ?? true,
+        who: 'subject',
+        ...(o.to === 'role' && o.roleId ? { roleId: o.roleId } : {}),
+        ...(due === 'after' ? { amount: o.amount ?? 30, unit: o.unit ?? 'minutes' } : {}),
+        ...(due === 'at' ? { at: o.at ?? tomorrowAt18() } : {}),
+        ...(o.points !== undefined && o.points !== 0 ? { points: o.points, ...(o.variableId ? { variableId: o.variableId } : {}) } : {}),
+      };
+    },
+  },
+  {
+    kind: 'excludeMember',
+    title: 'Исключить участника или вернуть',
+    hint: 'Совместная игра: исключённый остаётся зрителем — видит ленту и итоги, не играет и не голосует. Его баллы замораживаются или обнуляются. Для события «Голосование закрылось» — это победитель',
+    group: 'Совместная игра',
+    fields: [
+      { t: 'select', key: 'mode', label: 'Что сделать', options: [['exclude', 'исключить из игры'], ['return', 'вернуть в игру']] },
+      { t: 'select', key: 'who', label: 'Кого', options: [['subject', 'того, о ком событие (победителя голосования)'], ['actor', 'того, кто это сделал']] },
+      { t: 'select', key: 'points', label: 'Что с баллами при исключении', options: [['freeze', 'заморозить — остаются как были'], ['reset', 'обнулить — вернуть начальные']] },
+    ],
+    make: () => ({ kind: 'excludeMember', mode: 'exclude', who: 'subject', points: 'freeze' }),
   },
   {
     kind: 'if',
@@ -589,3 +693,10 @@ export const PROPERTY_TITLES: Record<(typeof SETTABLE_PROPERTIES)[number], strin
 };
 
 export const specOf = (list: readonly PartSpec[], kind: string): PartSpec | undefined => list.find((s) => s.kind === kind);
+
+/** AC-25 · the tasks the rules of the game give out: the key and the text the creator wrote, in the order of the rules. */
+export function issuedTasks(doc: ProjectDocument): Array<{ key: string; text: string }> {
+  const out = new Map<string, string>();
+  for (const { rule, path } of collectRules(doc)) for (const [a] of walkActions(rule.do, [...path, 'do'])) if (a.kind === 'task' && a.command === 'issue') out.set(a.key, a.text ?? '');
+  return [...out].map(([key, text]) => ({ key, text }));
+}

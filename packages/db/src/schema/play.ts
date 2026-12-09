@@ -153,7 +153,7 @@ export const boards = pgTable(
     /** The address of the public page: not guessable, not linked to the address of the passage. */
     code: text('code').notNull(),
     enabled: boolean('enabled').notNull().default(false),
-    /** 'teams' — by the answer to a choice question; 'participants' — by a nick from a text question. */
+    /** 'teams' — by the answer to a choice question; 'participants' — by a nick from a text question; 'room' (D-22) — by a variable of the game of a room. */
     groupBy: text('group_by').notNull().default('participants'),
     /** 'score' — the points of the passage (L-03); 'variable' — the value of a number variable saved into the answers (VR-04). */
     metric: text('metric').notNull().default('score'),
@@ -166,6 +166,10 @@ export const boards = pgTable(
     consentBlockId: text('consent_block_id'),
     /** The button «Открыть табло» on the last screen of the passage. */
     showOnFinish: boolean('show_on_finish').notNull().default(true),
+    /** D-22 · the prize of the first place, as the organizer wrote it (a game of a room). */
+    prizeText: text('prize_text'),
+    /** D-22 · a room: the names of the players are shown on the public page (in the game itself they are always shown). */
+    roomNames: boolean('room_names').notNull().default(false),
     frozenAt: ts('frozen_at'),
     resetAt: ts('reset_at'),
     createdAt: createdAt(),

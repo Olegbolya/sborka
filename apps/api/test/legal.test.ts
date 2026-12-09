@@ -192,6 +192,24 @@ describe('PL-23/B-19/B-20 · Оператор ПД и DPA', () => {
     expect(res.body.error?.code ?? res.body.message).toMatch(/DPA_REQUIRED/);
   });
 
+  it('D6 · принятие условий поручения до новой редакции (09.12.2026) не считается: нужно принять заново, после принятия — проходит дальше', async () => {
+    const proj = await request(t.http()).post(`/${API_PREFIX}/projects`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ title: 'D6 редакция' }).expect(200);
+    const pid = proj.body.id as string;
+    await db.db.update(schema.projectVersions).set({ document: documentWithContacts('D6 редакция') }).where(eq(schema.projectVersions.projectId, pid));
+    await db.db
+      .update(schema.projects)
+      .set({ operatorInfo: { name: 'Тест', email: 'test@example.com', purpose: 'Тест', retentionPeriod: '1 год' }, dpaAcceptedAt: new Date('2026-11-01T10:00:00Z'), operatorAckAt: new Date() })
+      .where(eq(schema.projects.id, pid));
+    const stale = await request(t.http()).get(`/${API_PREFIX}/projects/${pid}/operator-info`).set('Cookie', cookie).expect(200);
+    expect(stale.body.dpaAcceptedAt).toBeNull();
+    const refused = await request(t.http()).post(`/${API_PREFIX}/projects/${pid}/status`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ status: 'PUBLISHED' }).expect(400);
+    expect(refused.body.error?.code).toBe('DPA_REQUIRED');
+    expect(refused.body.error?.message).toMatch(/9 декабря 2026/u);
+    await request(t.http()).post(`/${API_PREFIX}/projects/${pid}/dpa-accept`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
+    const fresh = await request(t.http()).get(`/${API_PREFIX}/projects/${pid}/operator-info`).set('Cookie', cookie).expect(200);
+    expect(fresh.body.dpaAcceptedAt).not.toBeNull();
+  });
+
   it('B-19/PL-23: operatorInfo с именем но без email → OPERATOR_INFO_REQUIRED', async () => {
     const proj = await request(t.http()).post(`/${API_PREFIX}/projects`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ title: 'B-19 partial' }).expect(200);
     const pid = proj.body.id as string;

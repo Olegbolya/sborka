@@ -3,7 +3,7 @@ import { BlockStyle, type Color, type MediaRef, TRANSITION_KINDS, type Action, t
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { type ListPath, addAction, moveAction, removeAction, setAction, type RuleOwner } from '../../lib/editor/rules';
 import { describeAction, namesOf } from '../../lib/editor/rule-text';
-import { ACTIONS, PROPERTY_TITLES, type MakeContext, type PartSpec, type SField, allBlocks } from '../../lib/editor/scenario-specs';
+import { ACTIONS, PROPERTY_TITLES, type MakeContext, type PartSpec, type SField, allBlocks, issuedTasks } from '../../lib/editor/scenario-specs';
 import { ConditionEditor, newCondition } from './ConditionEditor';
 import { ColorInput, NumberInput, SelectInput, TextInput, Toggle } from './controls';
 import { useEditor, useEnv } from './context';
@@ -464,7 +464,7 @@ function Field({ field, value, onChange, place, ctx }: { field: SField; value: V
     }
     case 'text': {
       const body = <TextInput control={`text:${field.label}`} label={field.label} value={str(value[field.key], '')} max={field.max} onChange={(t) => set(field.key, t)} />;
-      return field.optional ? optionalToggle(field.key, field.label, () => '', value[field.key] !== undefined, body) : body;
+      return field.optional ? optionalToggle(field.key, field.label, () => field.initial ?? '', value[field.key] !== undefined, body) : body;
     }
     case 'pathText': {
       const body = <TextInput control={`text:${field.label}`} label={field.label} value={str(value[field.key], '')} max={4000} onChange={(t) => set(field.key, t || undefined)} />;
@@ -483,6 +483,35 @@ function Field({ field, value, onChange, place, ctx }: { field: SField; value: V
           onChange={(v) => set(field.key, v === NONE ? undefined : v)}
         />
       );
+    }
+    case 'role': {
+      // AC-21 · the roles the creator wrote in «Логика → Совместная игра → Роли».
+      const roles = ctx.doc.settings.room?.roles ?? [];
+      const current = str(value[field.key], '');
+      return (
+        <SelectInput<string>
+          control={`role:${field.label}`}
+          label={field.label}
+          value={roles.some((r) => r.id === current) ? current : NONE}
+          options={[[NONE, roles.length === 0 ? 'Добавьте роли в «Логика → Совместная игра → Роли»' : current ? 'Роль удалена — выберите другую' : 'Выберите роль'], ...roles.map((r) => [r.id, r.name] as const)]}
+          onChange={(v) => set(field.key, v === NONE ? undefined : v)}
+        />
+      );
+    }
+    case 'task': {
+      // AC-25 · the tasks the rules of the game give out, by their text.
+      const tasks = issuedTasks(ctx.doc);
+      const current = str(value[field.key], '');
+      const body = (
+        <SelectInput<string>
+          control={`task:${field.label}`}
+          label={field.label}
+          value={tasks.some((t) => t.key === current) ? current : NONE}
+          options={[[NONE, tasks.length === 0 ? 'Сначала добавьте правило, которое выдаёт задание' : current ? 'Задание удалено — выберите другое' : 'Выберите задание'], ...tasks.map((t) => [t.key, t.text === '' ? 'Задание без текста' : t.text.length > 50 ? `${t.text.slice(0, 50)}…` : t.text] as const)]}
+          onChange={(v) => set(field.key, v === NONE ? undefined : v)}
+        />
+      );
+      return field.optional ? optionalToggle(field.key, field.label, () => tasks[0]?.key ?? '', value[field.key] !== undefined, body) : body;
     }
     case 'moment':
     case 'clock': {
@@ -610,6 +639,8 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
     if (spec.kind === 'room') {
       if (f.key === 'count') return value.event === 'gathered';
       if (f.key === 'variableId') return value.event === 'variableChange';
+      if (f.key === 'outcome' || f.key === 'voteBlockId') return value.event === 'voteClosed';
+      if (f.key === 'taskKey') return value.event === 'taskDone';
     }
     if (spec.kind === 'roomTime') {
       if (f.key === 'at') return value.mode === 'at';
@@ -619,7 +650,23 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
       if (f.key === 'count') return value.mode === 'afterEvent' && value.event === 'gathered';
     }
     if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
+    if (spec.kind === 'sendMessage' && f.key === 'variableId') return value.to === 'leader';
+    // GS-03 · «для кого» is asked for a number «у каждого своя»; «кто подходит» — when it is for everybody.
+    if (spec.kind === 'setVariable' && f.key === 'who') return ctx.doc.variables.find((x) => x.id === value.variableId)?.room?.scope === 'member';
+    if (spec.kind === 'setVariable' && f.key === 'filter') return value.who === 'all' && ctx.doc.variables.find((x) => x.id === value.variableId)?.room?.scope === 'member';
+    if (spec.kind === 'sendMessage' && f.key === 'linkLabel') return value.templateSlug !== undefined;
     if (spec.kind === 'drawPairs' && f.key === 'text') return value.notify !== false;
+    if (spec.kind === 'roles' && f.key === 'roleId') return value.command === 'change';
+    // AC-25 · «выдать» asks for the text, whom, the term and the points; «отметить» — which task and for whom.
+    if (spec.kind === 'task') {
+      const issue = value.command !== 'complete';
+      if (f.key === 'key' || f.key === 'who') return !issue;
+      if (f.key === 'roleId') return issue && value.to === 'role';
+      if (f.key === 'amount' || f.key === 'unit') return issue && value.due === 'after';
+      if (f.key === 'at') return issue && value.due === 'at';
+      if (f.key === 'variableId') return issue && value.points !== undefined;
+      return issue;
+    }
     return true;
   };
   return (

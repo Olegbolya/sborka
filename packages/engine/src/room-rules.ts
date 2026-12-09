@@ -1,7 +1,11 @@
-import { type Action, type Condition, type RoomEventKind, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
+import { type Action, type Condition, type RoomEventKind, type RoomRole, type Rule, type Trigger, type Variable, SCENARIO_LIMITS } from '@blokum/schema';
 import { type VariableValue, evaluateCondition } from './flow/conditions.js';
 import { formatValue } from './flow/substitute.js';
 import { runDraw } from './draw-pairs.js';
+import { type RoleHolder, dealRoles, memberStatusOf } from './room-roles.js';
+import { zonedToUtc } from './zoned.js';
+import { type TaskInfo, awardTaskPoints, taskDueAt, taskHolders, taskRecipients } from './room-tasks.js';
+import { excludeMember } from './room-votes.js';
 import { type Rng } from './random.js';
 import { type RoomChange, type RoomState, roomValue } from './room.js';
 import { type RulesDoc, allRules } from './room-refs.js';
@@ -13,6 +17,7 @@ import { applyVariableOp } from './runtime/runtime.js';
  * run changes and says. The server keeps the lock, the journal and the limit of runs; nothing here touches a database or a clock.
  */
 
+export { zonedToUtc };
 export type RoomTrigger = Extract<Trigger, { kind: 'room' }>;
 export type RoomTimeTrigger = Extract<Trigger, { kind: 'roomTime' }>;
 export type SendMessage = Extract<Action, { kind: 'sendMessage' }>;
@@ -28,6 +33,10 @@ export interface RoomMemberInfo {
   isService: boolean;
   /** PL-31 · the id of the service member in the document; null for a member who plays. */
   serviceRef: string | null;
+  /** AC-21 · the id of the role of the member; absent or null — none. */
+  role?: string | null;
+  /** AC-21 · a secret role that was made known to everybody. */
+  roleRevealed?: boolean;
 }
 
 /**
@@ -41,13 +50,20 @@ export interface RoomEvent {
   players?: number;
   variableId?: string;
   ruleId?: string;
+  /** TR-18 · how the vote that closed ended; `voteBlockId` — the block it was opened from. */
+  outcome?: 'winner' | 'tie' | 'none';
+  voteBlockId?: string;
+  /** AC-25 · the key of the task that was done. */
+  taskKey?: string;
 }
 
 /** The members who play and are in the game: what «собралось N участников» counts. */
 export const playersInGame = (members: readonly RoomMemberInfo[]): number => members.filter((m) => !m.isService && m.status === 'IN_GAME').length;
 
 /** Does the trigger of the rule wait for this event. «Собралось N» is a join that brought the players to N or more. */
-export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined }, event: RoomEvent): boolean {
+export function roomEventMatches(trigger: { event: RoomEventKind; count?: number | undefined; variableId?: string | undefined; outcome?: string | undefined; voteBlockId?: string | undefined; taskKey?: string | undefined }, event: RoomEvent): boolean {
+  if (trigger.event === 'taskDone') return event.kind === 'taskDone' && (trigger.taskKey === undefined || trigger.taskKey === event.taskKey);
+  if (trigger.event === 'voteClosed') return event.kind === 'voteClosed' && (trigger.outcome === undefined || trigger.outcome === event.outcome) && (trigger.voteBlockId === undefined || trigger.voteBlockId === event.voteBlockId);
   if (trigger.event === 'gathered') return event.kind === 'joined' && (event.players ?? 0) >= (trigger.count ?? 2);
   if (trigger.event === 'variableChange') return event.kind === 'variableChange' && (trigger.variableId === undefined || trigger.variableId === event.variableId);
   return trigger.event === event.kind;
@@ -86,25 +102,6 @@ export interface RoomJob {
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
-/** The offset of the time zone from UTC at a moment, in ms (Moscow: +3 h). */
-function zoneOffset(timeZone: string, at: number): number {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(at));
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
-  return asUtc - Math.floor(at / 1000) * 1000;
-}
-
-/** A time on the clock of a time zone (`2026-12-31T18:00` or with seconds) as a moment in UTC. */
-export function zonedToUtc(local: string, timeZone: string): number {
-  const [date = '', time = ''] = local.split('T');
-  const [y = 0, mo = 1, d = 1] = date.split('-').map(Number);
-  const [h = 0, mi = 0, s = 0] = time.split(':').map(Number);
-  const naive = Date.UTC(y, mo - 1, d, h, mi, s);
-  // The offset is taken at the guess and once more at the result: right also on a day the clock of the zone moved.
-  const first = naive - zoneOffset(timeZone, naive);
-  return naive - zoneOffset(timeZone, first);
-}
-
 /** «Каждый день в ЧЧ:ММ»: the first such moment after `after`. */
 export function nextDaily(time: string, timeZone: string, after: number): number {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(after));
@@ -117,8 +114,8 @@ export function nextDaily(time: string, timeZone: string, after: number): number
 /** «Через N минут / часов» in ms. */
 export const roomDelayMs = (t: Pick<RoomTimeTrigger, 'amount' | 'unit'>): number => (t.amount ?? 1) * (t.unit === 'hours' ? 60 * MINUTE : MINUTE);
 
-/** The jobs a room has from its start: «в момент» (not past), «через N от начала», the first «каждый день». */
-export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number): RoomJob[] {
+/** The jobs a room has from its start: «в момент» (not past), «через N от начала», the first «каждый день», «в срок комнаты». */
+export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number, deadlineAt: number | null = null): RoomJob[] {
   const jobs: RoomJob[] = [];
   for (const rule of allRules(doc)) {
     if (!rule.enabled || rule.when.kind !== 'roomTime') continue;
@@ -127,6 +124,8 @@ export function startJobs(doc: RulesDoc, timeZone: string, startedAt: number): R
     if (t.mode === 'at' && t.at) at = zonedToUtc(t.at, timeZone);
     if (t.mode === 'afterStart') at = startedAt + roomDelayMs(t);
     if (t.mode === 'daily' && t.time) at = nextDaily(t.time, timeZone, startedAt);
+    // AC-25 · «в срок комнаты»: the moment of the deadline of the room, the same for every rule that waits for it.
+    if (t.mode === 'deadline') at = deadlineAt;
     if (at !== null && at >= startedAt) jobs.push({ ruleId: rule.id, at, actor: null, subject: null });
   }
   return jobs;
@@ -163,6 +162,8 @@ export interface RoomMessage {
   speakerId: string | null;
   to: string | null;
   text: string;
+  /** AC-23, TPL-05 · the button under the message: the address of a template (`/t/{slug}`) and its caption. */
+  link?: { slug: string; label: string };
 }
 
 export interface RoomRunInput {
@@ -172,12 +173,31 @@ export interface RoomRunInput {
   state: RoomState;
   members: readonly RoomMemberInfo[];
   rng: Rng;
+  /** AC-21 · the roles of the game. */
+  roles?: readonly RoomRole[];
+  /** CN-07 · the moment of the run (ms since 1970) and the time zone of the game, for «сейчас позже / раньше даты». */
+  now?: number;
+  timeZone?: string;
+  /** AC-25 · the deadline of the room (ms since 1970, UTC) and the tasks the members have now. */
+  deadlineAt?: number | null;
+  tasks?: readonly TaskInfo[];
 }
+
+/** AC-25 · a task a run gave out or closed: the server writes it. */
+export type TaskOutcome =
+  | { op: 'issue'; key: string; memberId: string; text: string; dueAt: number | null; points: number | null; variableId: string | null; selfComplete: boolean }
+  | { op: 'complete'; key: string; memberId: string; text: string };
 
 export interface RoomRunResult {
   state: RoomState;
   changes: Array<RoomChange & { ruleId: string }>;
   messages: RoomMessage[];
+  /** AC-24 · members excluded or returned by this run: the server writes their status. */
+  statuses: Array<{ memberId: string; status: 'EXCLUDED' | 'IN_GAME' }>;
+  /** AC-21 · the roles this run dealt, changed or revealed: the server writes them. `how` — what happened to the role. */
+  roles: Array<{ memberId: string; role: string | null; revealed: boolean; how: 'deal' | 'change' | 'reveal' }>;
+  /** AC-25 · the tasks this run gave out or marked done (each done task already paid its points into `changes`). */
+  tasks: TaskOutcome[];
   /** «Изменилась переменная» of the room for each change: the rules of the room wait for these too. */
   events: RoomEvent[];
   /** What could not be done (a value that did not fit, a message nobody gets): the organizer sees it in the journal. */
@@ -199,7 +219,7 @@ function conditionValues(variables: Variable[], state: RoomState, memberId: stri
  * that are not hidden, and «у каждого своя» when it is open to all or the message goes to its owner. Anything else is left out: a
  * message must not show what the rules keep secret.
  */
-export function fillRoomText(text: string, input: { variables: Variable[]; state: RoomState; members: readonly RoomMemberInfo[]; event: RoomEvent; to: string | null }): string {
+export function fillRoomText(text: string, input: { variables: Variable[]; state: RoomState; members: readonly RoomMemberInfo[]; event: RoomEvent; to: string | null; roles?: readonly RoomRole[] }): string {
   const name = (id: string | null) => (id ? (input.members.find((m) => m.id === id)?.name ?? '') : '');
   const about = subjectOf(input.event);
   return text.replace(/\{\{\s*([^{}]{1,60}?)\s*\}\}/gu, (_m, key: string) => {
@@ -207,6 +227,11 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
     if (k === 'кто') return name(input.event.actor);
     if (k === 'о_ком' || k === 'о ком') return name(about);
     if (k === 'участников') return String(playersInGame(input.members));
+    // AC-21 · the role of the one who reads: a message to the feed has no reader, and a secret role is never told to anybody else.
+    if (k === 'моя_роль' || k === 'моя роль') {
+      const mine = input.to ? input.members.find((m) => m.id === input.to)?.role : null;
+      return mine ? (input.roles?.find((r) => r.id === mine)?.name ?? '') : '';
+    }
     const def = input.variables.find((v) => v.name.toLocaleLowerCase('ru-RU') === k);
     if (!def?.room || def.room.hidden) return '';
     if (def.room.scope === 'shared') return formatValue(roomValue(def, input.state, null));
@@ -221,9 +246,37 @@ export function fillRoomText(text: string, input: { variables: Variable[]; state
  */
 export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const { doc, rule, event, members, rng } = input;
-  const out: RoomRunResult = { state: input.state, changes: [], messages: [], events: [], problems: [] };
+  const out: RoomRunResult = { state: input.state, changes: [], messages: [], statuses: [], roles: [], tasks: [], events: [], problems: [] };
+  // The members as the run goes on: an exclusion of an earlier action is seen by the later ones.
+  const people = members.map((m) => ({ ...m }));
   const about = subjectOf(event);
-  const check = (c: Condition) => evaluateCondition(c, { doc: { screens: [] }, answers: {}, variables: conditionValues(doc.variables, out.state, about), rng, random: rng });
+  const roles = input.roles ?? [];
+  const now = input.now ?? Date.now();
+  const timeZone = input.timeZone ?? 'Europe/Moscow';
+  const check = (c: Condition, forMember?: string) => {
+    // GS-03 · a filter of «для всех» is read for each member: «actor» and «subject» of a condition are that member then.
+    const memberOf = (of: 'actor' | 'subject'): string | null => (forMember ?? (of === 'actor' ? event.actor : about));
+    const own = forMember ?? about;
+    return evaluateCondition(c, {
+      doc: { screens: [] },
+      answers: {},
+      variables: conditionValues(doc.variables, out.state, own),
+      rng,
+      random: rng,
+      // CN-07 · what the server knows: the role and the status of a member, the date of the game, the value of the member who did it.
+      variableOf: (v) => conditionValues(doc.variables, out.state, memberOf(v.of ?? 'subject'))[v.variableId],
+      roomMember: (m) => {
+        const who = people.find((p) => p.id === memberOf(m.of));
+        if (!who) return m.op === 'ne';
+        const have = m.field === 'role' ? (who.role ?? 'none') : memberStatusOf(who);
+        return (have === m.value) === (m.op === 'eq');
+      },
+      roomDate: (d) => {
+        const at = zonedToUtc(d.at, timeZone);
+        return d.op === 'after' ? now > at : now < at;
+      },
+    });
+  };
   if (rule.if && !check(rule.if)) return out;
   let steps = 0;
   const walk = (actions: readonly Action[], depth: number): boolean => {
@@ -247,6 +300,9 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       } else if (a.kind === 'setVariable') setVariable(a);
       else if (a.kind === 'sendMessage') sendMessage(a);
       else if (a.kind === 'drawPairs') drawPairs(a);
+      else if (a.kind === 'excludeMember') exclude(a);
+      else if (a.kind === 'roles') roleAction(a);
+      else if (a.kind === 'task') taskAction(a);
       else out.problems.push('Это действие правило комнаты не выполняет');
     }
     return true;
@@ -257,13 +313,29 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.problems.push('Правило комнаты меняет только переменные комнаты');
       return;
     }
+    // GS-03 · «для всех, кто подходит»: every member who plays and passes the filter (read with their own values, role and status).
+    if (a.who === 'all' && def.room.scope === 'member') {
+      for (const m of people) {
+        if (m.isService || m.status !== 'IN_GAME') continue;
+        if (a.filter && !check(a.filter, m.id)) continue;
+        changeFor(def, a, m.id);
+      }
+      return;
+    }
     const target = def.room.scope === 'member' ? about : null;
     if (def.room.scope === 'member' && !target) {
       out.problems.push(`Переменная «${def.name}» у каждого своя, а у события нет участника`);
       return;
     }
+    changeFor(def, a, target);
+  };
+  const changeFor = (def: Variable, a: Extract<Action, { kind: 'setVariable' }>, target: string | null) => {
+    if (target && people.find((m) => m.id === target)?.status === 'EXCLUDED') {
+      out.problems.push(`Переменная «${def.name}»: участник исключён, его значения заморожены`);
+      return;
+    }
     const before = roomValue(def, out.state, target);
-    const result = applyVariableOp(def, before, a, rng, conditionValues(doc.variables, out.state, about));
+    const result = applyVariableOp(def, before, a, rng, conditionValues(doc.variables, out.state, target ?? about));
     if (!result.ok) {
       out.problems.push(`Переменная «${def.name}»: ${result.error}`);
       return;
@@ -288,21 +360,34 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
         return;
       }
     }
-    const to = a.to === 'feed' ? null : a.to === 'actor' ? event.actor : about;
-    if (a.to !== 'feed' && !to) {
-      out.problems.push('Личное сообщение некому отправить: у события нет участника');
+    // GS-03 · `leader` — the member(s) who play and have the biggest value of the number; a tie — each of them is told.
+    const recipients: Array<string | null> = a.to === 'feed' ? [null] : a.to === 'leader' ? leaders(a.variableId) : [a.to === 'actor' ? event.actor : about];
+    if (a.to !== 'feed' && recipients.every((r) => !r)) {
+      out.problems.push(a.to === 'leader' ? 'Лидера нет: в игре нет участников с числом, по которому он определяется' : 'Личное сообщение некому отправить: у события нет участника');
       return;
     }
-    const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members, event, to }).trim().slice(0, 1000);
-    if (text === '') {
-      out.problems.push('Сообщение оказалось пустым после подстановок');
-      return;
+    for (const to of recipients) {
+      // For the leader the message is about them: {{о_ком}} is their name and a number «у каждого своя» in the text is theirs.
+      const ev = a.to === 'leader' ? { ...event, subject: to } : event;
+      const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members: people, event: ev, to, roles }).trim().slice(0, 1000);
+      if (text === '') {
+        out.problems.push('Сообщение оказалось пустым после подстановок');
+        return;
+      }
+      const label = a.linkLabel ? fillRoomText(a.linkLabel, { variables: doc.variables, state: out.state, members: people, event: ev, to, roles }).trim().slice(0, 60) : '';
+      out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text, ...(a.templateSlug && label ? { link: { slug: a.templateSlug, label } } : {}) });
     }
-    out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text });
+  };
+  const leaders = (variableId: string | undefined): string[] => {
+    const def = doc.variables.find((v) => v.id === variableId);
+    if (!def?.room || def.room.scope !== 'member' || def.type !== 'number') return [];
+    const scored = people.filter((m) => !m.isService && m.status === 'IN_GAME').map((m) => ({ id: m.id, value: Number(roomValue(def, out.state, m.id)) }));
+    const best = Math.max(...scored.map((x) => x.value));
+    return scored.filter((x) => x.value === best).map((x) => x.id);
   };
   // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
   const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {
-    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members, rng });
+    const result = runDraw({ variables: doc.variables, action: a, state: out.state, members: people, rng });
     out.problems.push(...result.problems);
     out.state = result.state;
     for (const c of result.changes) {
@@ -310,6 +395,106 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
     }
     for (const m of result.messages) out.messages.push({ ruleId: rule.id, from: 'system', speakerId: null, to: m.to, text: m.text });
+  };
+  // AC-24 · exclude or return the member the event is about (or who did it); the numbers are frozen or reset as the action says.
+  const exclude = (a: Extract<Action, { kind: 'excludeMember' }>) => {
+    const target = a.who === 'actor' ? event.actor : about;
+    if (!target) {
+      out.problems.push(`${a.mode === 'return' ? 'Вернуть' : 'Исключить'} некого: у события нет участника`);
+      return;
+    }
+    const r = excludeMember({ variables: doc.variables, state: out.state, members: people, targetId: target, mode: a.mode, points: a.points });
+    if (!r.ok) {
+      out.problems.push(r.error);
+      return;
+    }
+    out.state = r.state;
+    for (const c of r.changes) {
+      out.changes.push({ ruleId: rule.id, ...c });
+      out.events.push({ kind: 'variableChange', actor: null, subject: c.memberId, variableId: c.variableId });
+    }
+    const p = people.find((m) => m.id === target);
+    if (p) p.status = r.status;
+    out.statuses.push({ memberId: target, status: r.status });
+  };
+  // AC-21 · deal the roles by chance, give one role to a member, make a secret role known: every change is written for the journal.
+  const roleAction = (a: Extract<Action, { kind: 'roles' }>) => {
+    const holder = (p: RoomMemberInfo): RoleHolder => ({ id: p.id, isService: p.isService, status: p.status, role: p.role ?? null, roleRevealed: p.roleRevealed === true });
+    const set = (id: string, role: string | null, revealed: boolean, how: 'deal' | 'change' | 'reveal') => {
+      const p = people.find((m) => m.id === id);
+      if (!p) return;
+      p.role = role;
+      p.roleRevealed = revealed;
+      out.roles.push({ memberId: id, role, revealed, how });
+    };
+    if (a.command === 'deal') {
+      const r = dealRoles(roles, people.map(holder), rng);
+      out.problems.push(...r.problems);
+      // A new deal takes back every dealt role, even from the one who gets none now; a service role stays.
+      const serviceIds = new Set(roles.filter((x) => x.service).map((x) => x.id));
+      const dealt = new Set(r.assignments.map((x) => x.memberId));
+      for (const p of people) if (!p.isService && p.status === 'IN_GAME' && !dealt.has(p.id) && p.role && !serviceIds.has(p.role)) set(p.id, null, false, 'deal');
+      for (const x of r.assignments) set(x.memberId, x.role, false, 'deal');
+      return;
+    }
+    if (a.command === 'reveal' && a.who === 'all') {
+      for (const p of people) if (p.role && !p.isService && !p.roleRevealed) set(p.id, p.role, true, 'reveal');
+      return;
+    }
+    const target = a.who === 'actor' ? event.actor : about;
+    const p = target ? people.find((m) => m.id === target) : undefined;
+    if (!p) {
+      out.problems.push(`${a.command === 'reveal' ? 'Раскрыть роль' : 'Сменить роль'} некому: у события нет участника`);
+      return;
+    }
+    if (a.command === 'reveal') {
+      if (!p.role) out.problems.push(`У участника «${p.name}» нет роли — раскрывать нечего`);
+      else if (!p.roleRevealed) set(p.id, p.role, true, 'reveal');
+      return;
+    }
+    if (!a.roleId || !roles.some((r) => r.id === a.roleId)) {
+      out.problems.push('Роли, которую нужно дать, нет в списке ролей игры');
+      return;
+    }
+    if (p.isService || p.status === 'EXCLUDED') {
+      out.problems.push(`Роль не меняют у ${p.isService ? 'служебного участника' : 'исключённого'} «${p.name}»`);
+      return;
+    }
+    if (p.role !== a.roleId) set(p.id, a.roleId, false, 'change');
+  };
+  // AC-25 · give a task out (once to a member: the same key again does not give it twice) or mark it done for a member, paying its points.
+  const taskAction = (a: Extract<Action, { kind: 'task' }>) => {
+    const known = [...(input.tasks ?? []), ...out.tasks.filter((x) => x.op === 'issue').map((x) => ({ key: x.key, memberId: x.memberId }))];
+    if (a.command === 'issue') {
+      const to = taskRecipients(a, people, event);
+      if (to.length === 0) {
+        out.problems.push('Задание некому выдать: подходящих участников в игре нет');
+        return;
+      }
+      const deadlineAt = input.deadlineAt ?? null;
+      const dueAt = taskDueAt(a, { now, deadlineAt, timeZone, zoned: zonedToUtc });
+      if (a.due === 'deadline' && dueAt === null) out.problems.push('У игры нет общего срока — задание выдано без срока');
+      for (const memberId of to) {
+        if (known.some((k) => k.key === a.key && k.memberId === memberId)) continue;
+        out.tasks.push({ op: 'issue', key: a.key, memberId, text: a.text ?? '', dueAt, points: a.points ?? null, variableId: a.variableId ?? null, selfComplete: a.selfComplete });
+      }
+      return;
+    }
+    const holders = taskHolders(a.who, input.tasks ?? [], a.key, event).filter((t) => !out.tasks.some((x) => x.op === 'complete' && x.key === a.key && x.memberId === t.memberId));
+    if (holders.length === 0) out.problems.push('Отмечать некому: такого невыполненного задания у участника нет');
+    for (const t of holders) {
+      const paid = awardTaskPoints(doc.variables, out.state, t, people.find((m) => m.id === t.memberId));
+      if (!paid.ok) out.problems.push(paid.error);
+      else {
+        out.state = paid.state;
+        if (paid.change) {
+          out.changes.push({ ruleId: rule.id, ...paid.change });
+          out.events.push({ kind: 'variableChange', actor: null, subject: t.memberId, variableId: paid.change.variableId });
+        }
+      }
+      out.tasks.push({ op: 'complete', key: a.key, memberId: t.memberId, text: t.text });
+      out.events.push({ kind: 'taskDone', actor: null, subject: t.memberId, taskKey: a.key });
+    }
   };
   walk(rule.do, 0);
   return out;

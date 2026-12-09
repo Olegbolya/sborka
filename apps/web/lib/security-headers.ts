@@ -20,8 +20,8 @@ export interface HeaderOptions {
 /** TS-13 · the host of Yandex SmartCaptcha: the script, the frame of the task and its pictures. */
 export const CAPTCHA_HOST = 'https://smartcaptcha.yandexcloud.net';
 
-/** The pages where a participant starts a passage (`/s/…`, `/q/…`). */
-export const captchaAllowed = (pathname: string): boolean => /^\/(s|q)\//.test(pathname);
+/** The pages where a participant starts a passage (`/s/…`, `/q/…`) or enters a room (`/g/…`, TS-13). */
+export const captchaAllowed = (pathname: string): boolean => /^\/(s|q|g)\//.test(pathname);
 
 export function contentSecurityPolicy({ nonce, mediaOrigin, analytics = false, development = false, captcha = false }: HeaderOptions): string {
   const counter = analytics ? ` ${METRIKA_HOST}` : '';

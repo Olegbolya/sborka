@@ -25,10 +25,13 @@ export const Target = z.discriminatedUnion('kind', [
 export type Target = z.infer<typeof Target>;
 
 /**
- * TR-17 · the events of a room («Совместная игра», §17) a rule can wait for. «Голос подан» and «сообщение в ленте» come with the vote
- * (P13.7) and the feed (P13.5), which make them.
+ * TR-17, TR-18 · the events of a room («Совместная игра», §17) a rule can wait for: `voteCast` — a vote was given (the event is about the
+ * member who voted, never about whom), `voteClosed` — a vote closed (about the winner, when there is one).
  */
-export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange'] as const;
+export const ROOM_EVENTS = ['joined', 'left', 'gathered', 'allOnline', 'profileView', 'message', 'variableChange', 'voteCast', 'voteClosed', 'taskDone'] as const;
+/** TR-18 · how a vote closed: one winner, a tie of the first places, or nobody voted. */
+export const VOTE_OUTCOMES = ['winner', 'tie', 'none'] as const;
+export type VoteOutcome = (typeof VOTE_OUTCOMES)[number];
 export type RoomEventKind = (typeof ROOM_EVENTS)[number];
 /** TR-19 · «в момент»: a date and a time on the clock of the time zone of the game, `ГГГГ-ММ-ДДTЧЧ:ММ` or with seconds. */
 export const ROOM_MOMENT = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
@@ -69,7 +72,7 @@ export const Trigger = z.discriminatedUnion('kind', [
    * TR-17 · an event of a room: it happens on the server and the rule runs there, for the whole room. `count` — «собралось N
    * участников»; `variableId` — the room variable that changed.
    */
-  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional() }),
+  z.strictObject({ kind: z.literal('room'), event: z.enum(ROOM_EVENTS), count: int(2, 500).optional(), variableId: Id.optional(), outcome: z.enum(VOTE_OUTCOMES).optional(), voteBlockId: Id.optional(), taskKey: Id.optional() }),
   /**
    * TR-19 · by the time of a room, on the server, even if nobody has the page open: `at` — at a moment on the clock of the time zone of
    * the game; `afterStart` / `afterEvent` — `amount` minutes or hours after the start of the game or after an event of the room;
@@ -77,7 +80,7 @@ export const Trigger = z.discriminatedUnion('kind', [
    */
   z.strictObject({
     kind: z.literal('roomTime'),
-    mode: z.enum(['at', 'afterStart', 'afterEvent', 'daily']),
+    mode: z.enum(['at', 'afterStart', 'afterEvent', 'daily', 'deadline']),
     at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
     amount: int(1, 10000).optional(),
     unit: z.enum(['minutes', 'hours']).optional(),
@@ -95,7 +98,18 @@ const Scalar = z.union([z.number(), z.string().max(1000), z.boolean()]);
 
 /** The conditions that are not groups; the editor of scenarios compares its list with these. */
 export const ConditionLeaf = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('variable'), variableId: Id, op: z.enum(COMPARE_OPS), value: Scalar.optional() }), // CN-01
+  z.strictObject({
+    kind: z.literal('variable'),
+    variableId: Id,
+    op: z.enum(COMPARE_OPS),
+    value: Scalar.optional(),
+    /** CN-07 · in a rule of a room: whose value of «у каждого своя» — of the member who did it or of the one the event is about; absent — the latter. */
+    of: z.enum(['actor', 'subject']).optional(),
+  }), // CN-01
+  /** CN-07 · the role or the status of a member of the room: `value` — the id of a role, or `IN_GAME` / `EXCLUDED` / `LEFT` / `SERVICE`; `none` — no role. */
+  z.strictObject({ kind: z.literal('roomMember'), of: z.enum(['actor', 'subject']).default('subject'), field: z.enum(['role', 'status']), op: z.enum(['eq', 'ne']).default('eq'), value: z.string().min(1).max(40) }),
+  /** CN-07 · «сейчас позже / раньше даты» on the clock of the game, checked on the server (the clock of a phone is not asked). */
+  z.strictObject({ kind: z.literal('roomDate'), op: z.enum(['after', 'before']), at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ') }),
   z.strictObject({
     kind: z.literal('answer'),
     questionBlockId: Id,
@@ -197,6 +211,12 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     /** VR-06 · «за что»: the caption of the change in the journal of a room; `noteHidden` shows it to the members as «скрыто». */
     note: z.string().max(200).optional(),
     noteHidden: z.boolean().optional(),
+    /**
+     * AC-04, GS-03 · in a rule of a room, a number «у каждого своя»: `subject` (absent) — for the member the event is about; `all` — for every
+     * member who plays and passes `filter` (read for each member with their own values, their role and status; empty — everyone who plays).
+     */
+    who: z.enum(['subject', 'all']).optional(),
+    filter: Condition.optional(),
   }), // AC-04
   z.strictObject({
     kind: z.literal('goTo'),
@@ -239,10 +259,18 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
    */
   z.strictObject({
     kind: z.literal('sendMessage'),
-    to: z.enum(['feed', 'actor', 'subject']),
+    /** `leader` (GS-03) — personally to the member who plays and has the biggest value of the number `variableId` «у каждого своя»; a tie — to each of them. */
+    to: z.enum(['feed', 'actor', 'subject', 'leader']),
+    variableId: Id.optional(),
     from: z.enum(['service', 'organizer', 'system']),
     serviceId: Id.optional(),
     text: z.string().trim().min(1).max(1000),
+    /**
+     * AC-23, TPL-05 · a button under the message to the public page `/t/{templateSlug}` of a template («Собрать такую же»): the member goes
+     * there only by pressing it (§10.8), never by itself. `linkLabel` is the caption of the button; the two go together.
+     */
+    templateSlug: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,79}$/u, 'Адрес шаблона — латинские буквы, цифры и дефис').optional(),
+    linkLabel: z.string().trim().min(1).max(60).optional(),
   }),
   /**
    * AC-22 · «Жеребьёвка пар»: the server draws for every member who plays and passes `filter` (read with that member's values) another
@@ -255,6 +283,49 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     filter: Condition.optional(),
     notify: z.boolean().default(true),
     text: z.string().trim().min(1).max(1000).default('Тебе выпал {{пара}}'),
+  }),
+  /**
+   * AC-24 · «Исключить участника» / «Вернуть»: `who` — the member the event is about (the winner of a vote, whose card was opened…) or the one
+   * who did it. An excluded member stays a viewer — sees the feed and the results, does not play or vote. `points`: the member's numbers
+   * («у каждого своя») stay frozen as they were, or are reset to the starting ones. A service member is never excluded (PL-31).
+   */
+  /**
+   * AC-21 · roles: `deal` — dealt by chance among the members who play (the roles of the game with their numbers; «служебные» are skipped),
+   * `change` — the member the event is about (or who did it) gets role `roleId`, `reveal` — a secret role becomes known to everybody (of that
+   * member, or of all who have one).
+   */
+  z.strictObject({
+    kind: z.literal('roles'),
+    command: z.enum(['deal', 'change', 'reveal']),
+    roleId: Id.optional(),
+    who: z.enum(['subject', 'actor', 'all']).default('subject'),
+  }),
+  /**
+   * AC-25 · a task (ADR-191): `issue` — give the task `key` (text, to whom: everybody / the member of the event / the one who did it / a role,
+   * the term, the points and who may mark it done); `complete` — mark the task `key` done for the member of the event (or the one who did it,
+   * or everybody who has it). Points go to the variable `variableId` of the room of the one who did the task.
+   */
+  z.strictObject({
+    kind: z.literal('task'),
+    command: z.enum(['issue', 'complete']),
+    key: Id,
+    text: z.string().trim().max(300).optional(),
+    to: z.enum(['all', 'subject', 'actor', 'role']).default('all'),
+    roleId: Id.optional(),
+    due: z.enum(['none', 'deadline', 'after', 'at']).default('none'),
+    amount: int(1, 10000).optional(),
+    unit: z.enum(['minutes', 'hours']).optional(),
+    at: z.string().regex(ROOM_MOMENT, 'Дата и время — в виде ГГГГ-ММ-ДДTЧЧ:ММ').optional(),
+    points: num(-100000, 100000).optional(),
+    variableId: Id.optional(),
+    selfComplete: z.boolean().default(true),
+    who: z.enum(['subject', 'actor', 'all']).default('subject'),
+  }),
+  z.strictObject({
+    kind: z.literal('excludeMember'),
+    mode: z.enum(['exclude', 'return']).default('exclude'),
+    who: z.enum(['subject', 'actor']).default('subject'),
+    points: z.enum(['freeze', 'reset']).default('freeze'),
   }),
 ]);
 

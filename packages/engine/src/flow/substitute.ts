@@ -15,6 +15,8 @@ export interface TextContext {
   totals?: ScoreTotals;
   /** D-18 · the place on the board and the number of passages it counts; the server says them when the passage ends (empty — no board). */
   board?: { place: number | null; total: number };
+  /** AC-21 · the name of the role of the member who plays this passage in a room; the server says it, empty — none. */
+  roleName?: string;
 }
 
 const numberFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
@@ -102,6 +104,8 @@ export function placeholderValue(name: TextPlaceholder, ctx: TextContext): strin
       return typeof ctx.board?.place === 'number' ? String(ctx.board.place) : '';
     case 'всего_участников':
       return ctx.board ? String(ctx.board.total) : '';
+    case 'моя_роль':
+      return ctx.roleName ?? '';
   }
 }
 

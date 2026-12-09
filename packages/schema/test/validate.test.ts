@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  Action,
   createBlock,
   createDocument,
   createRule,
@@ -292,6 +293,120 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
     expect(roomIssues(doc)).toEqual([]);
   });
 
+  it('TR-18 · AC-24: правило «голосование закрылось → исключить победителя» проходит; исключать некого после «все в сети»; вне правила комнаты — отклоняется', () => {
+    const { doc, screen } = roomDoc();
+    const out = { kind: 'excludeMember', mode: 'exclude', who: 'subject', points: 'freeze' } as const;
+    screen.rules = [createRule({ kind: 'room', event: 'voteClosed', outcome: 'winner' }, [out], { name: 'Итог' })];
+    expect(roomIssues(doc)).toEqual([]);
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [out], { name: 'Все' })];
+    expect(roomIssues(doc).join('\n')).toContain('некого исключить');
+    screen.rules = [createRule({ kind: 'room', event: 'joined', outcome: 'tie' } as never, [say], { name: 'Итог не там' })];
+    expect(roomIssues(doc).length).toBeGreaterThan(0);
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [out], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Исключает участника только правило комнаты');
+  });
+
+  it('GS-03 · AC-04 · AC-23: «для всех, кто подходит» и сообщение лидеру проходят в правиле комнаты; ошибки названы по-русски', () => {
+    const { doc, screen, shared, mine, own } = roomDoc();
+    doc.settings.room!.roles = [{ id: 'mirnyi', name: 'Мирный', description: '', secret: true, service: false }];
+    const mirnyj = { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'mirnyi' } as const;
+    // «Время игры» — события нет ни о каком участнике: «для всех» и «лидеру» всё равно работают.
+    screen.rules = [
+      createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [
+        { kind: 'setVariable', variableId: mine, op: 'add', value: 10, who: 'all', filter: mirnyj },
+        { kind: 'sendMessage', to: 'leader', variableId: mine, from: 'service', serviceId: 'sluzh_nol', text: 'Вы впереди!' },
+      ], { name: 'Итог' }),
+    ];
+    expect(roomIssues(doc)).toEqual([]);
+    // Общая переменная и обычная одного участника для «для всех» не годятся; фильтр без «для всех» — тоже.
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'setVariable', variableId: shared, op: 'add', value: 1, who: 'all' }], { name: 'Казна' })];
+    expect(roomIssues(doc).join('\n')).toContain('общая на всю комнату');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'setVariable', variableId: mine, op: 'add', value: 1, filter: mirnyj }], { name: 'Без всех' })];
+    expect(roomIssues(doc).join('\n')).toContain('«кто подходит» работает вместе с «для всех');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'sendMessage', to: 'leader', variableId: own, from: 'system', text: 'Вы впереди' }], { name: 'Лидер' })];
+    expect(roomIssues(doc).join('\n')).toContain('лидера определяют по числу «у каждого своя»');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'sendMessage', to: 'leader', from: 'system', text: 'Вы впереди' }], { name: 'Без числа' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите число, по которому определяется лидер');
+    // Вне правила комнаты сообщение не отправляют вообще.
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'sendMessage', to: 'leader', variableId: mine, from: 'system', text: 'Нет' }], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Сообщение в игре отправляет только правило комнаты');
+  });
+
+  it('AC-21, CN-07 · правило с ролями: раздать, сменить, раскрыть и условия по роли и дате проходят; без ролей в игре, с чужой ролью, вне комнаты — отклоняются', () => {
+    const { doc, screen } = roomDoc();
+    doc.settings.room!.roles = [
+      { id: 'zagovor', name: 'Заговорщик', description: '', secret: true, service: false, count: 2 },
+      { id: 'mirnyi', name: 'Мирный', description: '', secret: true, service: false },
+    ];
+    const gate = { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'zagovor' } as const;
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered', count: 10 }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Раздача' }),
+      createRule({ kind: 'room', event: 'voteClosed', outcome: 'winner' }, [{ kind: 'roles', command: 'reveal', who: 'subject' }, { kind: 'roles', command: 'change', roleId: 'mirnyi', who: 'actor' }], { name: 'Итог', if: { kind: 'group', op: 'and', items: [gate, { kind: 'roomDate', op: 'after', at: '2026-12-24T00:00' }] } }),
+    ];
+    expect(roomIssues(doc)).toEqual([]);
+    // No such role, no role at all in the game, a role changed for «all», a member that the event is not about.
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'change', roleId: 'net_takoi', who: 'subject' }], { name: 'Чужая' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите роль');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [{ kind: 'roles', command: 'reveal', who: 'subject' }], { name: 'Все в сети' })];
+    expect(roomIssues(doc).join('\n')).toContain('некому раскрыть роль');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'change', roleId: 'mirnyi', who: 'all' }], { name: 'Всем' })];
+    expect(roomIssues(doc).join('\n')).toContain('роль меняют одному участнику');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [say], { name: 'Нет роли', if: { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'net_takoi' } })];
+    expect(roomIssues(doc).join('\n')).toContain('роль, которой нет в списке');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [say], { name: 'Без участника', if: gate })];
+    expect(roomIssues(doc).join('\n')).toContain('событие ни о каком участнике');
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Не комната', if: gate })];
+    const outside = roomIssues(doc).join('\n');
+    expect(outside).toContain('Роли раздаёт только правило комнаты');
+    expect(outside).toContain('Роль, статус и значение');
+    doc.settings.room!.roles = [];
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 3 }, [{ kind: 'roles', command: 'deal', who: 'subject' }], { name: 'Нет ролей' })];
+    expect(roomIssues(doc).join('\n')).toContain('ролей нет');
+  });
+
+  it('AC-25 · задание: выдать и отметить, срок комнаты, правило «в срок комнаты», таймеры до срока и окно по дате; без срока, без ключа, без баллов в переменную — отклоняются', () => {
+    const { doc, screen, mine } = roomDoc();
+    doc.settings.room!.deadline = { mode: 'afterStart', amount: 2, unit: 'hours' };
+    const issue = { kind: 'task', command: 'issue', key: 'yolochka', text: 'Найдите ёлку', to: 'all', due: 'deadline', points: 5, variableId: mine, selfComplete: true, who: 'subject' } as const;
+    screen.rules = [
+      createRule({ kind: 'room', event: 'gathered', count: 2 }, [issue], { name: 'Выдать' }),
+      createRule({ kind: 'room', event: 'taskDone', taskKey: 'yolochka' }, [{ kind: 'task', command: 'complete', key: 'yolochka', to: 'all', due: 'none', selfComplete: true, who: 'subject' }], { name: 'Готово' }),
+      createRule({ kind: 'roomTime', mode: 'deadline' }, [say], { name: 'Время вышло' }),
+    ];
+    screen.timer = { seconds: 60, onExpire: { kind: 'finish' }, toRoomDeadline: true };
+    screen.rules.push(createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'goTo', to: 'next' }], { name: 'Окно', if: { kind: 'roomDate', op: 'after', at: '2026-12-24T00:00' } }));
+    expect(roomIssues(doc)).toEqual([]);
+    // No deadline in the game: a task, a rule, a timer of the screen and a block that count to it are refused.
+    delete doc.settings.room!.deadline;
+    expect(roomIssues(doc).join('\n')).toContain('срок комнаты');
+    doc.settings.room!.deadline = { mode: 'afterStart', amount: 2, unit: 'hours' };
+    screen.timer = undefined;
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ ...issue, points: 5, variableId: undefined }], { name: 'Нет переменной' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите переменную');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ ...issue, to: 'role', roleId: 'net_takoi' }], { name: 'Нет роли' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите роль');
+    screen.rules = [createRule({ kind: 'room', event: 'gathered', count: 2 }, [{ kind: 'task', command: 'complete', key: 'nikakoe', to: 'all', due: 'none', selfComplete: true, who: 'subject' }], { name: 'Нет задания' })];
+    expect(roomIssues(doc).join('\n')).toContain('нигде в правилах не выдаётся');
+    screen.rules = [createRule({ kind: 'room', event: 'allOnline' }, [{ ...issue, to: 'subject' }], { name: 'Некому' })];
+    expect(roomIssues(doc).join('\n')).toContain('некому выдать');
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [issue], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Задания выдаёт и отмечает только правило комнаты');
+    // The window by date asks for a game, and for a date that is in the calendar.
+    doc.settings.room!.enabled = false;
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'goTo', to: 'next' }], { name: 'Окно', if: { kind: 'roomDate', op: 'after', at: '2026-02-31T00:00' } })];
+    expect(roomIssues(doc).join('\n')).toContain('только в совместной игре');
+    expect(roomIssues(doc).join('\n')).toContain('нет в календаре');
+  });
+
+  it('AC-21 · у ролей игры разные названия', () => {
+    const { doc } = roomDoc();
+    doc.settings.room!.roles = [
+      { id: 'a', name: 'Мафия', description: '', secret: true, service: false },
+      { id: 'b', name: 'мафия', description: '', secret: true, service: false },
+    ];
+    expect(roomIssues(doc).join('\n')).toContain('названа дважды');
+  });
+
   it('TR-17: совместная игра выключена, «собралось» без числа, изменение не своей переменной', () => {
     const { doc, screen, own } = roomDoc(false);
     screen.rules = [
@@ -344,6 +459,20 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
       'Правило комнаты: переменная «Очки» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять',
       'Правило комнаты: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту',
     ]);
+  });
+
+  it('AC-23 · TPL-05: кнопка-ссылка в сообщении — адрес шаблона и подпись только вместе, адрес — латиницей', () => {
+    const { doc, screen } = roomDoc();
+    const withButton = (extra: Record<string, unknown>) => [createRule({ kind: 'room', event: 'joined' }, [{ ...say, ...extra }])];
+    screen.rules = withButton({ templateSlug: 'ofis-kvest', linkLabel: 'Собрать такую же' });
+    expect(roomIssues(doc)).toEqual([]);
+    expect(validateDocument(doc).filter((i) => i.severity === 'error')).toEqual([]);
+    screen.rules = withButton({ templateSlug: 'ofis-kvest' });
+    expect(roomIssues(doc)).toContain('Правило комнаты: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки');
+    screen.rules = withButton({ linkLabel: 'Собрать такую же' });
+    expect(roomIssues(doc)).toContain('Правило комнаты: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки');
+    expect(Action.safeParse({ ...say, templateSlug: 'Офис', linkLabel: 'x' }).success).toBe(false);
+    expect(Action.safeParse({ ...say, templateSlug: 'https://evil.example/', linkLabel: 'x' }).success).toBe(false);
   });
 
   it('TR-17: правило комнаты не меняет экран одного участника и не смотрит на его ответы и переменные', () => {

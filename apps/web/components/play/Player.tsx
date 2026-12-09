@@ -141,6 +141,8 @@ function makeBoot(view: PlayOpen, resume?: PassageResume, roomOf?: PlayerRoom): 
   const room = roomOf
     ? new RoomSync(roomOf.code, {
         values: (values) => session.applyRoomValues(values),
+        role: (name) => session.setRoleName(name),
+        clock: (clock) => session.setRoomClock(clock),
         refused: (message) => session.say(message),
         ...(roomOf.onStatus ? { status: roomOf.onStatus } : {}),
       })

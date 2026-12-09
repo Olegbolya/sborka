@@ -8,7 +8,7 @@ interface Cand {
 }
 interface Settings {
   enabled: boolean;
-  groupBy: 'teams' | 'participants';
+  groupBy: 'teams' | 'participants' | 'room';
   metric: 'score' | 'variable';
   metricVariableId: string | null;
   aggregate: 'sum' | 'avg';
@@ -16,6 +16,8 @@ interface Settings {
   nickBlockId: string | null;
   consentBlockId: string | null;
   showOnFinish: boolean;
+  prizeText: string;
+  roomNames: boolean;
 }
 interface BoardState {
   allowed: boolean;
@@ -24,7 +26,7 @@ interface BoardState {
   frozen: boolean;
   resetAt: string | null;
   published: boolean;
-  candidates: { questions: Cand[]; texts: Cand[]; consents: Cand[]; variables: Cand[] };
+  candidates: { questions: Cand[]; texts: Cand[]; consents: Cand[]; variables: Cand[]; roomVariables: Array<Cand & { scope: 'shared' | 'member' }> };
 }
 interface Row {
   key: string;
@@ -138,9 +140,21 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
         <select id="board-group" data-testid="board-group" style={field} value={form.groupBy} onChange={(e) => set({ groupBy: e.target.value as Settings['groupBy'] })}>
           <option value="participants">Участники (каждый — своя строка)</option>
           <option value="teams">Команды (по ответу на вопрос)</option>
+          <option value="room">Игроки совместной игры (по числу игры)</option>
         </select>
 
-        {form.groupBy === 'teams' ? (
+        {form.groupBy === 'room' ? (
+          <>
+            <Select id="board-room-variable" text="Число игры, по которому считаются места" value={form.metricVariableId ?? NONE} onChange={(v) => set({ metricVariableId: v || null })} options={c.roomVariables.map((v) => ({ id: v.id, name: `${v.name} (${v.scope === 'member' ? 'своё у каждого' : 'общее для игры'})` }))} empty="Выберите число игры" />
+            <label style={label} htmlFor="board-prize">Приз первому месту</label>
+            <input id="board-prize" data-testid="board-prize" style={{ ...field, width: '100%', boxSizing: 'border-box' }} maxLength={200} value={form.prizeText} onChange={(e) => set({ prizeText: e.target.value })} placeholder="Например: шоколадная ёлка" />
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginTop: 12 }}>
+              <input type="checkbox" data-testid="board-room-names" checked={form.roomNames} onChange={(e) => set({ roomNames: e.target.checked })} />
+              Показывать имена игроков на странице табло
+            </label>
+            <p style={note}>В самой игре игроки видят таблицу с именами всегда. На открытой странице табло имена появляются, только если вы отметили это. Причины начислений (в том числе скрытые) нигде, кроме вашего журнала, не показываются — только итоговая сумма.</p>
+          </>
+        ) : form.groupBy === 'teams' ? (
           <>
             <Select id="board-team" text="Вопрос, ответ на который — команда" value={form.teamBlockId ?? NONE} onChange={(v) => set({ teamBlockId: v || null })} options={c.questions} empty="Выберите вопрос" />
             <label style={label} htmlFor="board-aggregate">Что показывать у команды</label>
@@ -162,12 +176,12 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
           </>
         )}
 
-        <label style={label} htmlFor="board-metric">Что считать</label>
-        <select id="board-metric" data-testid="board-metric" style={field} value={form.metric} onChange={(e) => set({ metric: e.target.value as Settings['metric'] })}>
+        {form.groupBy !== 'room' && <label style={label} htmlFor="board-metric">Что считать</label>}
+        {form.groupBy !== 'room' && <select id="board-metric" data-testid="board-metric" style={field} value={form.metric} onChange={(e) => set({ metric: e.target.value as Settings['metric'] })}>
           <option value="score">Баллы за ответы</option>
           <option value="variable">Числовую переменную из игры</option>
-        </select>
-        {form.metric === 'variable' && <Select id="board-variable" text="Переменная (она должна сохраняться в ответы)" value={form.metricVariableId ?? NONE} onChange={(v) => set({ metricVariableId: v || null })} options={c.variables} empty="Выберите переменную" />}
+        </select>}
+        {form.groupBy !== 'room' && form.metric === 'variable' && <Select id="board-variable" text="Переменная (она должна сохраняться в ответы)" value={form.metricVariableId ?? NONE} onChange={(v) => set({ metricVariableId: v || null })} options={c.variables} empty="Выберите переменную" />}
 
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, marginTop: 14 }}>
           <input type="checkbox" checked={form.showOnFinish} onChange={(e) => set({ showOnFinish: e.target.checked })} />
@@ -201,7 +215,8 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
       {state.code && state.settings.enabled && (
         <section style={box} data-testid="board-controls">
           <p style={{ fontSize: 14, fontWeight: 600, margin: '0 0 8px' }}>Управление</p>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {form.groupBy === 'room' ? <p style={note} data-testid="board-room-note">Таблица игры обновляется сама. Итоги закрепляются, когда игра завершена; новый раунд — это новая игра.</p> : null}
+          <div style={{ display: form.groupBy === 'room' ? 'none' : 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={btnSecondary} data-testid="board-freeze" onClick={() => void act(() => request('POST', `/projects/${projectId}/board/freeze`, { frozen: !state.frozen }))}>
               {state.frozen ? 'Продолжить приём прохождений' : 'Подвести итоги'}
             </button>
@@ -218,11 +233,11 @@ export function BoardTab({ projectId, setError }: { projectId: string; setError:
               </button>
             )}
           </div>
-          <p style={note}>
+          {form.groupBy !== 'room' && <p style={note}>
             {state.frozen ? 'Итоги подведены: новые прохождения в табло не попадают.' : 'Обнуление начинает новый раунд: прежние прохождения остаются в таблице ответов, но на табло не считаются.'}
-          </p>
+          </p>}
           {rows.length === 0 ? (
-            <p style={note}>Пока никто не закончил.</p>
+            <p style={note}>{form.groupBy === 'room' ? 'Игроков с очками пока нет.' : 'Пока никто не закончил.'}</p>
           ) : (
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, marginTop: 12 }} data-testid="board-table">
               <thead>

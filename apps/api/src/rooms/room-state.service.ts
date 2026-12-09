@@ -1,13 +1,18 @@
+import { type HeldKey, RoomKeysService } from './room-keys.service.js';
+import { RoomLogService } from './room-log.service.js';
+import { BoardService } from '../board/board.service.js';
 import { randomInt } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, count, desc, eq, gt, gte, inArray } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { type RoomChangeView, type RoomState, type RoomValues, type RoomViewer, type Rng, type VariableValue, applyRoomAction, roomChangeFor, roomValuesFor } from '@blokum/engine';
+import { type RoomChangeView, type RoomState, type RoomValues, type RoomViewer, type Rng, type VariableValue, type RoleView, type TaskView, applyRoomAction, roleView, roomChangeFor, roomValuesFor, visibleRoles } from '@blokum/engine';
 import { type ProjectDocument, type Variable, createId } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 import { PlayService } from '../play/play.service.js';
 import { DB } from '../tokens.js';
 import { RoomRulesService } from './room-rules.service.js';
+import { type RoomClockView, RoomTasksService } from './room-tasks.service.js';
+import { type RoomVoteView, RoomVotesService } from './room-votes.service.js';
 import { type MemberRow, type RoomRow, RoomsService } from './rooms.service.js';
 
 /** PL-28 · the answer of `state` is cut to this size: the oldest events go first, the values always stay. */
@@ -45,6 +50,10 @@ export interface RoomMessageView {
   text: string;
   replyTo: { seq: number; name: string; text: string | null } | null;
   deleted: boolean;
+  /** AC-23, TPL-05 · the button under a message of a rule: `/t/{slug}`, shown only to the member who may read the message. */
+  link?: { slug: string; label: string };
+  /** D-24 · for the organizer only: in whose name a service member wrote — «ключом: <имя>» or the organizer. null — a rule or a member's own. */
+  via?: string | null;
 }
 
 /** B-27 · the author deleted a message: the members drop it, the organizer's journal shows who and when. */
@@ -60,7 +69,7 @@ export interface RoomMessageDeletedView {
 export interface RoomNoticeView {
   seq: number;
   at: string;
-  kind: 'ALARM' | 'RULE_PROBLEM';
+  kind: 'ALARM' | 'RULE_PROBLEM' | 'MEMBER_STATUS' | 'ROLE' | 'TASK' | 'KEY';
   text: string;
 }
 
@@ -78,6 +87,21 @@ export interface RoomStateAnswer {
   events: RoomEventView[];
   /** Older events did not fit in the answer: the journal of the organizer has them all. */
   truncated: boolean;
+  /** B-28 · the votes of the game as this member sees them (always whole: a few lines). */
+  votes: RoomVoteView[];
+  /** AC-21 · the roles this member knows: their own (a secret one too) and the ones of others that are explicit or were revealed. Never a secret role of another member. */
+  roles: { mine: RoleView | null; others: Array<{ memberId: string; role: RoleView }> };
+  /** AC-25 · the tasks of this member (nobody else's) and the clock of the game: the time of the server and the common deadline. */
+  tasks: TaskView[];
+  clock: RoomClockView;
+  /** D-22 · the table of places of the game (real names, the prize); null — the organizer has not switched it on. Not for an excluded viewer. */
+  /** D-24 · the service members this member may write for (a live key); not cached. */
+  keys: HeldKey[];
+  /** D-23 · the stage of the game the organizer named; null — none. Not cached. */
+  stage: string | null;
+  /** B-29 · the block «Журнал» of the game lets this member read the journal. Not cached. */
+  logAllowed: boolean;
+  scores: Awaited<ReturnType<BoardService['roomScores']>>;
 }
 
 export interface RoomJournal {
@@ -129,6 +153,11 @@ export class RoomStateService {
     private readonly rooms: RoomsService,
     private readonly play: PlayService,
     private readonly rules: RoomRulesService,
+    private readonly votes: RoomVotesService,
+    private readonly tasks: RoomTasksService,
+    private readonly keys: RoomKeysService,
+    private readonly log: RoomLogService,
+    @Optional() private readonly board?: BoardService,
   ) {}
 
   /**
@@ -180,14 +209,41 @@ export class RoomStateService {
     // TR-17 · a member back after a silence may be «вышел» again later: the mark of the silence is cleared.
     if (room.status === 'ACTIVE' && me.status === 'IN_GAME') await this.db.update(schema.roomMembers).set({ lastSeenAt: now, awayNotedAt: null }).where(eq(schema.roomMembers.id, me.id));
     const key = `${room.id}:${me.id}:${since}`;
+    // B-28 · the votes are not kept with the rest: a ballot, a closing and the results show at once, not a second later.
+    const votes = await this.votes.viewsFor(room, { kind: 'member', id: me.id, status: me.status }, now);
+    // AC-21 · the roles are not kept either: a role dealt or revealed shows at once, and each reader gets only what they may know.
+    const roles = await this.rolesFor(room, me.id, me.status === 'EXCLUDED');
+    // AC-25 · the tasks and the clock are not kept either: the countdown must come with the time of the server of this very answer.
+    const tasks = me.status === 'EXCLUDED' ? [] : await this.tasks.mine(room, me.id, now);
+    const clock = await this.tasks.clock(room, now);
+    // D-22 · the table is computed by the board service, which keeps its own work cheap; it follows the game at once.
+    const scores = me.status === 'EXCLUDED' ? null : ((await this.board?.roomScores(room.projectId).catch(() => null)) ?? null);
+    const held = await this.keys.heldBy(room, me);
+    // D-23, B-29 · the stage and the right to read the journal follow the organizer at once, like the keys.
+    const stage = room.stage;
+    const logAllowed = await this.log.mayRead(room, me);
     const hit = this.cache.get(key);
-    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return hit.answer;
+    if (hit && now.getTime() - hit.at < STATE_CACHE_MS && hit.at <= now.getTime()) return { ...hit.answer, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed };
     const viewer: RoomViewer = { kind: 'member', memberId: me.id };
     const status = { id: me.id, status: me.status as RoomStateAnswer['me']['status'] };
-    // An excluded member keeps only the knowledge of it: no values, no journal.
-    if (me.status === 'EXCLUDED') return this.remember(key, now, { seq: room.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events: [], truncated: false });
     const answer = await this.build(room, viewer, since);
-    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated });
+    // AC-24 · an excluded member stays a viewer: the feed (messages, no values of the game) and the results of the votes, nothing more.
+    if (me.status === 'EXCLUDED') {
+      const events = answer.events.filter((e) => e.kind === 'MESSAGE' || e.kind === 'MESSAGE_DELETED');
+      return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: { shared: {}, mine: {}, members: {} }, events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed });
+    }
+    return this.remember(key, now, { seq: answer.seq, status: room.status as RoomStateAnswer['status'], me: status, values: answer.values, events: answer.events, truncated: answer.truncated, votes, roles, tasks, clock, scores, keys: held, stage, logAllowed });
+  }
+
+  /** AC-21 · the roles `memberId` may know: the own role and the explicit or revealed ones of the others; an excluded member knows none. */
+  private async rolesFor(room: RoomRow, memberId: string, excluded: boolean): Promise<RoomStateAnswer['roles']> {
+    if (excluded) return { mine: null, others: [] };
+    const defs = (await this.doc(room.versionId)).settings.room?.roles ?? [];
+    if (defs.length === 0) return { mine: null, others: [] };
+    const rows = await this.db.select({ id: schema.roomMembers.id, role: schema.roomMembers.role, roleRevealed: schema.roomMembers.roleRevealed, isService: schema.roomMembers.isService, status: schema.roomMembers.status }).from(schema.roomMembers).where(eq(schema.roomMembers.roomId, room.id));
+    const holders = rows.map((r) => ({ id: r.id, isService: r.isService, status: r.status as 'IN_GAME' | 'LEFT' | 'EXCLUDED', role: r.role, roleRevealed: r.roleRevealed }));
+    const mineDef = defs.find((d) => d.id === holders.find((h) => h.id === memberId)?.role);
+    return { mine: mineDef ? roleView(mineDef) : null, others: visibleRoles(defs, holders, memberId).filter((x) => x.memberId !== memberId) };
   }
 
   /** VR-06 · the organizer's journal: every change, hidden values and captions included, with the names of the members. */
@@ -308,10 +364,10 @@ export class RoomStateService {
       if (r.deletedAt && viewer.kind === 'member') return null;
       const q = r.refSeq !== null ? quotes.get(r.refSeq) : undefined;
       const replyTo = q ? { seq: q.seq, name: speaker(q), text: q.deletedAt && viewer.kind === 'member' ? null : (q.text ?? '') } : null;
-      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null };
+      return { ...base, kind: 'MESSAGE', from: { kind: r.actorKind as RoomActorKind, memberId: r.actorMemberId, name: speaker(r) }, to: r.memberId, text: r.text ?? '', replyTo, deleted: r.deletedAt !== null, ...(r.link ? { link: r.link } : {}), ...(viewer.kind === 'organizer' ? { via: r.viaMemberId === null ? null : r.viaMemberId === 'organizer' ? 'организатор' : (names.get(r.viaMemberId) ?? null) } : {}) };
     }
     if (r.kind === 'MESSAGE_DELETED') return hiddenFrom(r) ? null : { ...base, kind: 'MESSAGE_DELETED', target: r.refSeq ?? 0, by: speaker(r) };
-    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.text ?? '' } : null;
+    if (r.kind === 'ALARM' || r.kind === 'RULE_PROBLEM' || r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY') return viewer.kind === 'organizer' ? { ...base, kind: r.kind, text: r.kind === 'MEMBER_STATUS' || r.kind === 'ROLE' || r.kind === 'TASK' || r.kind === 'KEY' ? `${(r.memberId ? names.get(r.memberId) : undefined) ?? 'Участник'}: ${r.text ?? ''}` : (r.text ?? '') } : null;
     if (r.kind !== 'VARIABLE') return null;
     const change = roomChangeFor(def, { variableId: r.variableId ?? '', memberId: r.memberId, before: r.before as VariableValue, after: r.after as VariableValue, note: r.note, noteHidden: r.noteHidden }, viewer);
     if (!change) return null;

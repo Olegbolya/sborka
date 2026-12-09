@@ -20,7 +20,7 @@ describe('P10.1 · поисковые системы: robots.txt и sitemap.xml'
     expect(robots.host).toBe('https://blokker.ru');
     const rule = Array.isArray(robots.rules) ? robots.rules[0]! : robots.rules;
     expect(rule.allow).toBe('/');
-    for (const p of ['/cabinet', '/admin', '/account', '/login', '/s/', '/q/', '/b/', '/t/', '/help/questions/', '/api/', '/legal/consent/', '/legal/report', '/legal/data-request', '/legal/copyright']) {
+    for (const p of ['/cabinet', '/admin', '/account', '/login', '/s/', '/q/', '/b/', '/g/', '/t/', '/help/questions/', '/api/', '/legal/consent/', '/legal/report', '/legal/data-request', '/legal/copyright']) {
       expect(rule.disallow).toContain(p);
     }
   });

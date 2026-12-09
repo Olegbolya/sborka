@@ -1,5 +1,5 @@
 import { HttpException, Inject, Injectable, Optional } from '@nestjs/common';
-import { and, count, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { type Block, type ProjectDocument, CHAT_MESSAGE_EVERY_MS, REPORT_SLA_HOURS, chatMessageProblem, createId, findReportCategory } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
@@ -7,6 +7,7 @@ import { ModerationService } from '../admin/moderation.service.js';
 import { hashIp } from '../auth/ip-hash.js';
 import { type ApiConfig } from '../config.js';
 import { API_CONFIG, DB } from '../tokens.js';
+import { RoomKeysService } from './room-keys.service.js';
 import { RoomRulesService } from './room-rules.service.js';
 import { type RoomMessageView, RoomStateService } from './room-state.service.js';
 import { type MemberRow, type RoomRow, RoomsService } from './rooms.service.js';
@@ -51,13 +52,20 @@ export class RoomFeedService {
     private readonly rooms: RoomsService,
     private readonly state: RoomStateService,
     private readonly rules: RoomRulesService,
+    private readonly keys: RoomKeysService,
     @Optional() private readonly moderation?: ModerationService,
   ) {}
 
   /** `POST /rooms/{код}/messages`: a message to the feed (`to` empty) or to one member; `replyTo` — the message it answers. */
-  async send(code: string, cookie: string | undefined, body: { text?: unknown; to?: unknown; replyTo?: unknown }, now = new Date()): Promise<RoomMessageView> {
+  async send(code: string, cookie: string | undefined, body: { text?: unknown; to?: unknown; replyTo?: unknown; asService?: unknown }, now = new Date()): Promise<RoomMessageView> {
     const room = await this.rooms.roomByCode(code);
     const me = await this.player(room, cookie);
+    // D-24 · in the name of a service member: only with a live key, and only to the feed (a personal message of a character would never reach its author).
+    const asService = typeof body.asService === 'string' && body.asService !== '' ? body.asService : null;
+    if (asService !== null) {
+      if (body.to !== undefined && body.to !== null && body.to !== '') throw fail(400, 'KEY_FEED_ONLY', 'От имени служебного участника можно писать только всем.');
+      await this.keys.mayWriteAs(room, me, asService);
+    }
     const rights = feedRights(await this.state.doc(room.versionId));
     if (!rights.send) throw fail(403, 'FEED_CLOSED', 'В этой игре участники не пишут сообщения.');
     const text = typeof body.text === 'string' ? body.text.replace(/\r\n?/gu, '\n').trim() : '';
@@ -88,23 +96,61 @@ export class RoomFeedService {
     const row = await this.db.transaction(async (tx) => {
       const [locked] = await tx.select({ seq: schema.rooms.seq, status: schema.rooms.status }).from(schema.rooms).where(eq(schema.rooms.id, room.id)).for('update');
       if (locked?.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — писать уже нельзя.');
+      // D-23 · D-24 · the organizer may have blocked the player or taken the key back while the message was being checked: looked at again under the lock.
+      const [fresh] = await tx.select({ status: schema.roomMembers.status, blockedAt: schema.roomMembers.blockedAt }).from(schema.roomMembers).where(eq(schema.roomMembers.id, me.id));
+      if (!fresh || fresh.blockedAt !== null) throw fail(403, 'BLOCKED', 'Организатор закрыл вам вход в эту игру.');
+      if (asService) {
+        const [live] = await tx.select({ id: schema.roomKeys.id }).from(schema.roomKeys).where(and(eq(schema.roomKeys.roomId, room.id), eq(schema.roomKeys.serviceMemberId, asService), eq(schema.roomKeys.holderMemberId, me.id), isNull(schema.roomKeys.revokedAt)));
+        if (!live) throw fail(403, 'NO_KEY', 'У вас нет ключа этого участника — писать от его имени нельзя.');
+      }
       // B-27 · one message every 2 s: checked under the lock, so two quick sends of one member cannot both pass.
       const [last] = await tx
         .select({ at: schema.roomEvents.createdAt })
         .from(schema.roomEvents)
-        .where(and(eq(schema.roomEvents.actorMemberId, me.id), eq(schema.roomEvents.kind, 'MESSAGE'), eq(schema.roomEvents.actorKind, 'MEMBER')))
+        .where(and(eq(schema.roomEvents.kind, 'MESSAGE'), or(and(eq(schema.roomEvents.actorMemberId, me.id), eq(schema.roomEvents.actorKind, 'MEMBER')), eq(schema.roomEvents.viaMemberId, me.id))))
         .orderBy(desc(schema.roomEvents.createdAt))
         .limit(1);
       if (last && now.getTime() - last.at.getTime() < CHAT_MESSAGE_EVERY_MS) throw new HttpException({ error: { code: 'TOO_FAST', message: 'Не так быстро: одно сообщение в 2 секунды.' } }, 429);
       const seq = locked.seq + 1;
       await tx.update(schema.rooms).set({ seq }).where(eq(schema.rooms.id, room.id));
-      const [inserted] = await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'MESSAGE', actorKind: 'MEMBER', actorMemberId: me.id, memberId: to, text, refSeq: replyTo, createdAt: now }).returning();
+      const [inserted] = await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'MESSAGE', ...(asService ? { actorKind: 'SERVICE', actorMemberId: asService, viaMemberId: me.id } : { actorKind: 'MEMBER', actorMemberId: me.id }), memberId: to, text, refSeq: replyTo, createdAt: now }).returning();
       return inserted!;
     });
     // TR-17 · «сообщение в ленте» wakes the rules of the room; a personal message stays between the two.
     if (to === null) await this.rules.fire(room.id, { kind: 'message', actor: me.id, subject: null }, now);
     const view = await this.state.messageView(room, row, { kind: 'member', memberId: me.id });
     return view!;
+  }
+
+  /**
+   * D-23 · the organizer writes in the name of a service member: to the feed or to one player. The journal says «организатором».
+   * The rules do not wake on it (the organizer's own words are not a trigger).
+   */
+  async sayAs(userId: string, projectId: string, code: string, body: { serviceId?: unknown; text?: unknown; to?: unknown }, now = new Date()): Promise<RoomMessageView> {
+    const room = await this.rooms.roomOfOwner(userId, projectId, code);
+    if (room.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — писать уже нельзя.');
+    const text = typeof body.text === 'string' ? body.text.replace(/\r\n?/gu, '\n').trim() : '';
+    const dict = await this.rooms.chatDictionary();
+    const problem = chatMessageProblem(text, dict.stops, dict.blocked);
+    if (problem) throw fail(422, 'MESSAGE_REFUSED', problem);
+    const members = await this.rooms.membersOf(room.id);
+    const service = members.find((m) => m.id === body.serviceId && m.isService);
+    if (!service) throw fail(400, 'INVALID_MEMBER', 'Выберите служебного участника, от имени которого писать.');
+    let to: string | null = null;
+    if (body.to !== undefined && body.to !== null && body.to !== '') {
+      const target = members.find((m) => m.id === body.to && !m.isService);
+      if (!target) throw fail(400, 'INVALID_MEMBER', 'Такого участника нет — выберите, кому написать.');
+      to = target.id;
+    }
+    const row = await this.db.transaction(async (tx) => {
+      const [locked] = await tx.select({ seq: schema.rooms.seq, status: schema.rooms.status }).from(schema.rooms).where(eq(schema.rooms.id, room.id)).for('update');
+      if (locked?.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — писать уже нельзя.');
+      const seq = locked.seq + 1;
+      await tx.update(schema.rooms).set({ seq }).where(eq(schema.rooms.id, room.id));
+      const [inserted] = await tx.insert(schema.roomEvents).values({ id: createId(), roomId: room.id, seq, kind: 'MESSAGE', actorKind: 'SERVICE', actorMemberId: service.id, viaMemberId: 'organizer', memberId: to, text, createdAt: now }).returning();
+      return inserted!;
+    });
+    return (await this.state.messageView(room, row, { kind: 'organizer' }))!;
   }
 
   /** `DELETE /rooms/{код}/messages/{seq}`: the author deletes the own message; the organizer keeps «удалено» in the journal. */

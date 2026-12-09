@@ -22,7 +22,7 @@ const SESSIONS_MAX = 5000;
 
 export interface BoardSettings {
   enabled: boolean;
-  groupBy: 'teams' | 'participants';
+  groupBy: 'teams' | 'participants' | 'room';
   metric: 'score' | 'variable';
   metricVariableId: string | null;
   aggregate: 'sum' | 'avg';
@@ -30,6 +30,10 @@ export interface BoardSettings {
   nickBlockId: string | null;
   consentBlockId: string | null;
   showOnFinish: boolean;
+  /** D-22 · the prize of the first place of a game of a room. */
+  prizeText: string;
+  /** D-22 · the names of the players are on the public page. */
+  roomNames: boolean;
 }
 
 export interface BoardRow {
@@ -51,15 +55,25 @@ export interface BoardStanding {
 export interface PublicBoard {
   title: string;
   slug: string;
-  groupBy: 'teams' | 'participants';
+  groupBy: 'teams' | 'participants' | 'room';
   metric: 'score' | 'variable';
   metricTitle: string;
+  /** D-22 · the prize of the first place; null — none. */
+  prize: string | null;
   aggregate: 'sum' | 'avg';
   frozen: boolean;
   total: number;
   rows: Array<Pick<BoardRow, 'rank' | 'name' | 'value' | 'count'>>;
   updatedAt: string;
   theme: PublicDocument['theme'];
+}
+
+/** D-22 · the table of a game for its own page. */
+export interface RoomScores {
+  title: string;
+  prize: string | null;
+  over: boolean;
+  rows: Array<Pick<BoardRow, 'rank' | 'name' | 'value' | 'key'>>;
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -71,6 +85,8 @@ export interface BoardCandidates {
   texts: Array<{ id: string; name: string; screen: string }>;
   consents: Array<{ id: string; name: string; screen: string }>;
   variables: Array<{ id: string; name: string }>;
+  /** D-22 · the numbers of the game of a room (a member's own or the one of everybody). */
+  roomVariables: Array<{ id: string; name: string; scope: 'shared' | 'member' }>;
 }
 
 /**
@@ -80,6 +96,7 @@ export interface BoardCandidates {
 @Injectable()
 export class BoardService {
   private readonly cache = new Map<string, { at: number; value: PublicBoard | null }>();
+  private readonly scoresCache = new Map<string, { at: number; value: RoomScores | null }>();
   private dictionary: { at: number; terms: ReturnType<typeof compileTerms> } | null = null;
 
   constructor(
@@ -118,7 +135,7 @@ export class BoardService {
   }
 
   private candidates(doc: ProjectDocument | null): BoardCandidates {
-    const out: BoardCandidates = { questions: [], texts: [], consents: [], variables: [] };
+    const out: BoardCandidates = { questions: [], texts: [], consents: [], variables: [], roomVariables: [] };
     if (!doc) return out;
     for (const s of doc.screens)
       for (const b of walkBlocks(s.blocks)) {
@@ -127,14 +144,17 @@ export class BoardService {
         else if (b.type === 'textInput') out.texts.push(item);
         else if (b.type === 'consent' && b.props.purpose === 'board') out.consents.push(item);
       }
-    for (const v of doc.variables) if (v.type === 'number' && v.saveToAnswers) out.variables.push({ id: v.id, name: v.name });
+    for (const v of doc.variables) {
+      if (v.type === 'number' && v.saveToAnswers) out.variables.push({ id: v.id, name: v.name });
+      if (v.type === 'number' && v.room) out.roomVariables.push({ id: v.id, name: v.name, scope: v.room.scope });
+    }
     return out;
   }
 
   private settingsOf(row: typeof schema.boards.$inferSelect | undefined): BoardSettings {
     return {
       enabled: row?.enabled ?? false,
-      groupBy: row?.groupBy === 'teams' ? 'teams' : 'participants',
+      groupBy: row?.groupBy === 'teams' ? 'teams' : row?.groupBy === 'room' ? 'room' : 'participants',
       metric: row?.metric === 'variable' ? 'variable' : 'score',
       metricVariableId: row?.metricVariableId ?? null,
       aggregate: row?.aggregate === 'avg' ? 'avg' : 'sum',
@@ -142,6 +162,8 @@ export class BoardService {
       nickBlockId: row?.nickBlockId ?? null,
       consentBlockId: row?.consentBlockId ?? null,
       showOnFinish: row?.showOnFinish ?? true,
+      prizeText: row?.prizeText ?? '',
+      roomNames: row?.roomNames ?? false,
     };
   }
 
@@ -168,7 +190,7 @@ export class BoardService {
     const b = (body ?? {}) as Record<string, unknown>;
     const enabled = b.enabled === true;
     if (enabled && this.entitlements && !(await this.entitlements.scoreboardAllowed(userId, projectId))) throw fail(402, 'PLAN_REQUIRED', 'Табло есть на платных тарифах и с пропуском «Праздник».');
-    const groupBy = b.groupBy === 'teams' ? 'teams' : 'participants';
+    const groupBy = b.groupBy === 'teams' ? 'teams' : b.groupBy === 'room' ? 'room' : 'participants';
     const metric = b.metric === 'variable' ? 'variable' : 'score';
     const aggregate = b.aggregate === 'avg' ? 'avg' : 'sum';
     const id = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
@@ -184,14 +206,20 @@ export class BoardService {
     if (!has(cand.consents, consentBlockId)) {
       throw fail(422, 'CONSENT_NOT_SEPARATE', 'Для показа имени нужно отдельное согласие: добавьте в сборку блок «Согласие» и в его свойствах выберите «Для чего» — «Показ имени на табло».');
     }
-    if (!has(cand.variables, metricVariableId)) throw fail(422, 'METRIC_VARIABLE', 'Считать можно числовую переменную, которая сохраняется в ответы.');
+    const prizeText = typeof b.prizeText === 'string' ? b.prizeText.trim().slice(0, 200) : '';
+    if (groupBy === 'room') {
+      if (doc && !doc.settings.room?.enabled) throw fail(422, 'ROOM_OFF', 'Совместная игра в этой сборке не включена: включите её в «Логика → Совместная игра».');
+      if (enabled && !metricVariableId) throw fail(422, 'METRIC_VARIABLE', 'Выберите число игры, по которому считаются места.');
+      if (metricVariableId && !cand.roomVariables.some((x) => x.id === metricVariableId)) throw fail(422, 'METRIC_VARIABLE', 'Места считаются по числу игры: у переменной должна быть включена «Своя у каждого» или «Общая для игры».');
+    } else if (!has(cand.variables, metricVariableId)) throw fail(422, 'METRIC_VARIABLE', 'Считать можно числовую переменную, которая сохраняется в ответы.');
     if (enabled && groupBy === 'teams' && !teamBlockId) throw fail(422, 'TEAM_BLOCK', 'Выберите вопрос, ответ на который — команда.');
-    if (enabled && metric === 'variable' && !metricVariableId) throw fail(422, 'METRIC_VARIABLE', 'Выберите числовую переменную для подсчёта.');
-    const values = { enabled, groupBy, metric, aggregate, teamBlockId, nickBlockId, consentBlockId, metricVariableId, showOnFinish: b.showOnFinish !== false };
+    if (enabled && groupBy !== 'room' && metric === 'variable' && !metricVariableId) throw fail(422, 'METRIC_VARIABLE', 'Выберите числовую переменную для подсчёта.');
+    const values = { enabled, groupBy, metric: groupBy === 'room' ? 'variable' : metric, prizeText: prizeText === '' ? null : prizeText, roomNames: b.roomNames === true, aggregate, teamBlockId, nickBlockId, consentBlockId, metricVariableId, showOnFinish: b.showOnFinish !== false };
     const [row] = await this.db.select().from(schema.boards).where(eq(schema.boards.projectId, projectId));
     if (row) await this.db.update(schema.boards).set(values).where(eq(schema.boards.projectId, projectId));
     else await this.db.insert(schema.boards).values({ projectId, code: this.newCode(), ...values });
     this.forget(row?.code);
+    this.scoresCache.delete(projectId);
     return this.get(userId, projectId);
   }
 
@@ -210,6 +238,7 @@ export class BoardService {
   /** D-18 · «итоги подведены»: the board keeps what it had at that moment; «возобновить» lets later passages in again. */
   async freeze(userId: string, projectId: string, frozen: unknown): Promise<void> {
     const row = await this.rowOf(userId, projectId);
+    if (row.groupBy === 'room') throw fail(422, 'ROOM_BOARD', 'Таблица игры обновляется сама, а итоги фиксируются, когда игра завершена.');
     await this.db.update(schema.boards).set({ frozenAt: frozen === true ? new Date() : null }).where(eq(schema.boards.projectId, projectId));
     this.forget(row.code);
   }
@@ -217,6 +246,7 @@ export class BoardService {
   /** D-18 · a new round: only passages that end from now on count; the hidden rows are shown again (they belonged to the old round); the freeze is lifted. */
   async reset(userId: string, projectId: string): Promise<void> {
     const row = await this.rowOf(userId, projectId);
+    if (row.groupBy === 'room') throw fail(422, 'ROOM_BOARD', 'Таблица игры считается по самой игре: чтобы начать заново, начните новую игру.');
     await this.db.transaction(async (tx) => {
       await tx.update(schema.boards).set({ resetAt: new Date(), frozenAt: null }).where(eq(schema.boards.projectId, projectId));
       await tx.delete(schema.boardHidden).where(eq(schema.boardHidden.projectId, projectId));
@@ -230,13 +260,14 @@ export class BoardService {
     if (typeof rowKey !== 'string' || rowKey === '' || rowKey.length > 200) throw fail(422, 'ROW', 'Не указана строка.');
     if (hidden === false) await this.db.delete(schema.boardHidden).where(and(eq(schema.boardHidden.projectId, projectId), eq(schema.boardHidden.rowKey, rowKey)));
     else await this.db.insert(schema.boardHidden).values({ projectId, rowKey }).onConflictDoNothing();
+    this.scoresCache.delete(projectId);
     this.forget(row.code);
   }
 
   /** D-18 · the rows for the creator, hidden ones included (marked), with the keys the buttons need. */
   async rowsForCreator(userId: string, projectId: string): Promise<BoardStanding & { frozen: boolean }> {
     const row = await this.rowOf(userId, projectId);
-    const standing = await this.standing(row, { includeHidden: true });
+    const standing = await this.standing(row, { includeHidden: true, names: 'real' });
     return { ...standing, frozen: Boolean(row.frozenAt) };
   }
 
@@ -268,7 +299,8 @@ export class BoardService {
    * or by the number variable; a team (the answer to a choice question) sums or averages its passages, a participant is a row of his own.
    * Equal values share a place (1, 2, 2, 4). A nick that the person did not agree to show, or that the stop words catch (D-16), is «Участник N».
    */
-  async standing(board: typeof schema.boards.$inferSelect, opts: { includeHidden?: boolean } = {}): Promise<BoardStanding> {
+  async standing(board: typeof schema.boards.$inferSelect, opts: { includeHidden?: boolean; names?: 'real' | 'board' } = {}): Promise<BoardStanding> {
+    if (board.groupBy === 'room') return this.roomStanding(board, opts);
     const [project] = await this.db.select({ published: schema.projects.publishedVersionId }).from(schema.projects).where(eq(schema.projects.id, board.projectId));
     const doc = await this.docById(project?.published ?? null);
     const conditions = [eq(schema.participantSessions.projectId, board.projectId), eq(schema.participantSessions.status, 'COMPLETED'), eq(schema.participantSessions.isPreview, false), isNotNull(schema.participantSessions.completedAt)];
@@ -347,6 +379,72 @@ export class BoardService {
     return { rows: visible, total: visible.filter((r) => !r.hidden).reduce((n, r) => n + r.count, 0) };
   }
 
+  /**
+   * D-22 · the places of the latest game of the project by a number of the game: a player has their own, or everybody one shared («Вся
+   * игра»). Only the values leave: the captions of the changes («за что») are in the journal of the organizer and nowhere here, so a hidden
+   * accrual counts in the sum without its reason. Servants and those out of the game are not counted.
+   */
+  private async roomStanding(board: typeof schema.boards.$inferSelect, opts: { includeHidden?: boolean; names?: 'real' | 'board' }): Promise<BoardStanding> {
+    const [room] = await this.db.select().from(schema.rooms).where(eq(schema.rooms.projectId, board.projectId)).orderBy(desc(schema.rooms.startedAt)).limit(1);
+    const variableId = board.metricVariableId;
+    if (!room || !variableId) return { rows: [], total: 0 };
+    const [project] = await this.db.select({ title: schema.projects.title }).from(schema.projects).where(eq(schema.projects.id, board.projectId));
+    const doc = await this.docById(room.versionId);
+    const def = doc?.variables.find((v) => v.id === variableId);
+    if (!def?.room) return { rows: [], total: 0 };
+    const members = await this.db
+      .select({ id: schema.roomMembers.id, name: schema.roomMembers.name, joinedAt: schema.roomMembers.joinedAt })
+      .from(schema.roomMembers)
+      .where(and(eq(schema.roomMembers.roomId, room.id), eq(schema.roomMembers.status, 'IN_GAME'), eq(schema.roomMembers.isService, false)))
+      .orderBy(schema.roomMembers.joinedAt);
+    const hiddenRows = await this.db.select({ key: schema.boardHidden.rowKey }).from(schema.boardHidden).where(eq(schema.boardHidden.projectId, board.projectId));
+    const hidden = new Set(hiddenRows.map((h) => h.key));
+    const showNames = opts.names === 'real' || board.roomNames;
+    let rows: BoardRow[];
+    if (def.room.scope === 'shared') {
+      const key = 'game';
+      rows = [{ key, rank: 0, name: project?.title ?? 'Вся игра', value: round2(num(room.state.shared[variableId])), count: members.length, hidden: hidden.has(key) }];
+    } else {
+      const terms = await this.stopTerms();
+      rows = members.map((m, i) => ({ key: m.id, rank: 0, name: showNames && (opts.names === 'real' || findTerms(m.name, terms).length === 0) ? m.name : `Участник ${i + 1}`, value: round2(num(room.state.members[m.id]?.[variableId])), count: 1, hidden: hidden.has(m.id) }));
+      rows.sort((x, y) => y.value - x.value);
+    }
+    const visible = opts.includeHidden ? rows : rows.filter((r) => !r.hidden);
+    let place = 0;
+    visible.forEach((r, i) => {
+      if (i === 0 || r.value !== visible[i - 1]!.value) place = i + 1;
+      r.rank = place;
+    });
+    return { rows: visible, total: visible.filter((r) => !r.hidden).reduce((n, r) => n + r.count, 0) };
+  }
+
+  /** D-22 · the table of the game for the page of the game itself: the real names (the players know each other), the prize, whether the game is over. null — no such board. */
+  async roomScores(projectId: string): Promise<RoomScores | null> {
+    const now = Date.now();
+    const hit = this.scoresCache.get(projectId);
+    if (hit && now - hit.at < 1000) return hit.value;
+    const value = await this.computeRoomScores(projectId);
+    if (this.scoresCache.size >= CACHE_MAX) this.scoresCache.delete(this.scoresCache.keys().next().value as string);
+    this.scoresCache.set(projectId, { at: now, value });
+    return value;
+  }
+
+  private async computeRoomScores(projectId: string): Promise<RoomScores | null> {
+    const [board] = await this.db.select().from(schema.boards).where(eq(schema.boards.projectId, projectId));
+    if (!board || !board.enabled || board.groupBy !== 'room') return null;
+    const [owner] = await this.db.select({ ownerId: schema.projects.ownerId }).from(schema.projects).where(eq(schema.projects.id, projectId));
+    if (this.entitlements && owner && !(await this.entitlements.scoreboardAllowed(owner.ownerId, projectId))) return null;
+    const standing = await this.standing(board, { names: 'real' });
+    const [room] = await this.db.select({ status: schema.rooms.status, versionId: schema.rooms.versionId }).from(schema.rooms).where(eq(schema.rooms.projectId, projectId)).orderBy(desc(schema.rooms.startedAt)).limit(1);
+    const doc = await this.docById(room?.versionId ?? null);
+    return {
+      title: doc?.variables.find((v) => v.id === board.metricVariableId)?.name ?? 'Баллы',
+      prize: board.prizeText,
+      over: room?.status !== 'ACTIVE',
+      rows: standing.rows.slice(0, ROWS_MAX).map((r) => ({ key: r.key, rank: r.rank, name: r.name, value: r.value })),
+    };
+  }
+
   /** D-15, D-16, D-20 · what everyone sees at `/b/{code}`: null when there is no such board, it is off, or the project is not published. Cached for three seconds. */
   async publicBoard(code: string): Promise<PublicBoard | null> {
     if (!/^[a-z0-9]{10}$/.test(code)) return null;
@@ -371,21 +469,28 @@ export class BoardService {
     const doc = await this.docById(project.published);
     if (!doc) return null;
     const standing = await this.standing(board);
-    const variableName = board.metric === 'variable' ? doc.variables.find((v) => v.id === board.metricVariableId)?.name : undefined;
+    const variableName = board.metric === 'variable' ? doc.variables.find((v) => v.id === board.metricVariableId)?.name ?? (board.groupBy === 'room' ? (await this.roomScores(board.projectId))?.title : undefined) : undefined;
     return {
       title: project.title,
       // The slug of the project is what the page of «Пожаловаться» and the link «Пройти» need; it is public anyway (it is the address of the passage).
       slug: project.slug,
-      groupBy: board.groupBy === 'teams' ? 'teams' : 'participants',
+      groupBy: board.groupBy === 'teams' ? 'teams' : board.groupBy === 'room' ? 'room' : 'participants',
+      prize: board.groupBy === 'room' ? board.prizeText : null,
       metric: board.metric === 'variable' ? 'variable' : 'score',
       metricTitle: variableName ?? 'Баллы',
       aggregate: board.aggregate === 'avg' ? 'avg' : 'sum',
-      frozen: Boolean(board.frozenAt),
+      frozen: board.groupBy === 'room' ? await this.roomOver(board.projectId) : Boolean(board.frozenAt),
       total: standing.total,
       rows: standing.rows.slice(0, ROWS_MAX).map((r) => ({ rank: r.rank, name: r.name, value: r.value, count: r.count })),
       updatedAt: new Date().toISOString(),
       theme: toPublicDocument(doc).theme,
     };
+  }
+
+  /** D-22 · the table of a game is final when the game is over. */
+  private async roomOver(projectId: string): Promise<boolean> {
+    const [room] = await this.db.select({ status: schema.rooms.status }).from(schema.rooms).where(eq(schema.rooms.projectId, projectId)).orderBy(desc(schema.rooms.startedAt)).limit(1);
+    return room !== undefined && room.status !== 'ACTIVE';
   }
 
   // ── The participant's side ───────────────────────────────────────────────

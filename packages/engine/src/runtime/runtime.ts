@@ -25,6 +25,7 @@ import { type BehaviorOf, applyEdge, behaviorOf, constrainDrag, fleeTarget, foll
 import { easingFunction } from './easing.js';
 import { type Box, SpatialGrid } from './grid.js';
 import { type RoomActionRef, actionRefs } from '../room-refs.js';
+import { type RoomClock, deadlineLeft, roomDateCheck } from '../room-clock.js';
 
 /** Width of the artboard in units (E-01): the screen area of moving and fleeing blocks. */
 const ARTBOARD_WIDTH = 390;
@@ -144,6 +145,8 @@ interface TimerState {
   elapsed: number;
   duration: number;
   ended: boolean;
+  /** AC-25 · the timer counts to the deadline of the room. */
+  toDeadline: boolean;
 }
 
 const FRAME_PROPS: Partial<Record<Animatable, 'x' | 'y' | 'w' | 'h' | 'rotation'>> = { x: 'x', y: 'y', w: 'w', h: 'h', rotation: 'rotation' };
@@ -499,7 +502,10 @@ export class Runtime {
   /** Milliseconds left on a timer block (B-08); undefined when the screen has no such timer. */
   timerRemaining(blockId: string): number | undefined {
     const t = this.timers.get(blockId);
-    return t ? Math.max(0, t.duration - t.elapsed) : undefined;
+    if (!t) return undefined;
+    // AC-25 · «до срока комнаты»: what is left is the deadline minus the clock of the server — the same number for every member.
+    const left = t.toDeadline && this.clock ? deadlineLeft(this.clock) : null;
+    return left ?? Math.max(0, t.duration - t.elapsed);
   }
 
   view(id: string): BlockView | undefined {
@@ -724,7 +730,7 @@ export class Runtime {
     const props = b.type === 'timer' ? b.props : undefined;
     let duration = (props?.seconds ?? 60) * 1000;
     if (props?.mode === 'until' && props.until) duration = Math.max(0, Date.parse(props.until) - (this.startedAt + this.time));
-    return { running: props?.autoStart ?? true, elapsed: 0, duration, ended: false };
+    return { running: props?.autoStart ?? true, elapsed: 0, duration, ended: false, toDeadline: props?.mode === 'roomDeadline' };
   }
 
   // ── Step bookkeeping ──────────────────────────────────────────────────────
@@ -854,10 +860,18 @@ export class Runtime {
       ruleCount,
       blockState: (c) => this.blockState(c),
       optionTaken: (id) => this.takenOptions.has(id),
+      ...(this.clock ? { roomDate: roomDateCheck(this.clock) } : {}),
     };
   }
 
   private takenOptions: ReadonlySet<string> = new Set();
+
+  /** CN-07, AC-25 · the clock of the server in a room: «сейчас позже даты» and the timers «до срока комнаты» read it; without one they do not run. */
+  private clock: RoomClock | null = null;
+
+  setRoomClock(clock: RoomClock | null): void {
+    this.clock = clock;
+  }
 
   /** L-09 · the options the server says have no place left for this passage; conditions «вариант занят / свободен» read them. */
   setTakenOptions(ids: Iterable<string>): void {
@@ -1092,7 +1106,10 @@ export class Runtime {
         return true;
       case 'sendMessage':
       case 'drawPairs':
-        // AC-23, AC-22 · a message and a draw of a room are made by the server in a rule of the room (TR-17, TR-19); a browser does nothing.
+      case 'excludeMember':
+      case 'roles':
+      case 'task':
+        // AC-23, AC-22, AC-24 · a message, a draw and an exclusion of a room are made by the server in a rule of the room (TR-17, TR-19); a browser does nothing.
         return true;
       case 'effect': {
         const at = a.at ? this.targets(a.at, job)[0] : undefined;
@@ -1602,10 +1619,11 @@ export class Runtime {
   private advanceTimers(dtMs: number): void {
     for (const [id, t] of this.timers) {
       if (!t.running || t.ended) continue;
-      t.elapsed += dtMs;
+      const left = t.toDeadline && this.clock ? deadlineLeft(this.clock) : null;
+      t.elapsed = left === null ? t.elapsed + dtMs : t.duration - left;
       const inst = this.instances.get(id);
       if (inst) this.touch(inst);
-      if (t.elapsed < t.duration) continue;
+      if (t.elapsed < t.duration && (left === null || left > 0)) continue;
       t.elapsed = t.duration;
       t.ended = true;
       t.running = false;

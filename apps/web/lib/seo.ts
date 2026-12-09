@@ -29,7 +29,7 @@ export function publicPaths(): string[] {
  */
 export const PRIVATE_PREFIXES: readonly string[] = [
   '/api/', '/account', '/admin', '/app', '/cabinet', '/copy', '/dev', '/login', '/onboarding', '/out',
-  '/b/', '/q/', '/s/', '/t/', '/help/questions/',
+  '/b/', '/g/', '/q/', '/s/', '/t/', '/help/questions/',
   // Формы и согласия по конкретной сборке — не документы для поиска.
   '/legal/consent/', '/legal/copyright', '/legal/data-request', '/legal/report',
 ];

@@ -20,6 +20,17 @@ else
   echo "Блоккер ещё не развёрнут"
 fi
 [ -f "$ENV_FILE" ] && echo ".env.prod: есть ($(stat -c %a "$ENV_FILE"))" || echo ".env.prod: НЕТ — нужен server-setup.sh"
+# 09.12.2026 · тревога «Ночная копия медиа не сделана»: что мешает — нет rsync, нет задания в cron, нет скрипта в релизе, ошибка в журнале.
+echo "== Копия медиа (infra/backup-media.sh, задание в 03:50) =="
+echo "  rsync: $(command -v rsync >/dev/null && echo есть || echo 'НЕТ — владельцу: server-setup.sh')"
+echo "  задание cron: $( [ -f /etc/cron.d/blokum-backup ] && grep -c backup-media /etc/cron.d/blokum-backup | sed 's/^0$/файл есть, строки про медиа нет/;s/^[1-9].*/есть/' || echo 'файла /etc/cron.d/blokum-backup НЕТ — server-setup.sh не запускался' )"
+echo "  скрипт в релизе: $( [ -f "$APP_ROOT/current/infra/backup-media.sh" ] && echo есть || echo 'НЕТ' )"
+media_dir="$(grep -E '^MEDIA_ROOT=' "$ENV_FILE" 2>/dev/null | cut -d= -f2-)"
+echo "  папка медиа: ${media_dir:-/srv/blokum/media (по умолчанию)} · файлов: $(find "${media_dir:-/srv/blokum/media}" -type f 2>/dev/null | wc -l) · свободно на диске копий: $(df -h --output=avail /srv/blokum 2>/dev/null | tail -n 1 | tr -d ' ')"
+echo "  снимки: $(find /srv/blokum/backups/media -maxdepth 1 -name 'media-*' 2>/dev/null | wc -l) · последний: $(find /srv/blokum/backups/media -maxdepth 1 -name 'media-*' -printf '%f\n' 2>/dev/null | sort | tail -n 1)"
+echo "  права на папку копий: $(stat -c '%U %a' /srv/blokum/backups 2>/dev/null || echo 'нет папки')"
+echo "  журнал копий (последние строки):"
+tail -n 12 "$LOGS/backup.log" 2>/dev/null | cut -c1-220 | sed 's/^/    /' | mask || echo "    журнала нет"
 # ADR-132 · the Policy says the error log of the web server (with full addresses) is kept 14 days at most: the rotation is shown here.
 echo "== Ротация журналов nginx (политика ПД: журнал ошибок — не дольше 14 дней) =="
 grep -hE '^\s*(daily|weekly|monthly|rotate|maxage)\b' /etc/logrotate.d/nginx 2>/dev/null | tr -s ' ' | sed 's/^/  /' || echo "  файл /etc/logrotate.d/nginx не найден"

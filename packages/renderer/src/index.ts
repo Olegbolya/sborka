@@ -29,6 +29,8 @@ export * from './blocks/questions.js';
 export * from './blocks/display.js';
 export * from './blocks/participants.js';
 export * from './blocks/feed.js';
+export * from './blocks/vote.js';
+export * from './blocks/journal.js';
 export * from './behaviors/pointer.js';
 export * from './behaviors/useDrag.js';
 export * from './behaviors/useScratch.js';

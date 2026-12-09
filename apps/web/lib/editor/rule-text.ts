@@ -1,5 +1,5 @@
 import { type Action, type Condition, type ProjectDocument, type Trigger } from '@blokum/schema';
-import { PROPERTY_TITLES, allBlocks } from './scenario-specs';
+import { PROPERTY_TITLES, allBlocks, issuedTasks } from './scenario-specs';
 
 /** P3.8 · SC-02 · a rule told in a sentence of plain Russian: «Когда нажали на «Кнопка» → прибавить 1 к «Очки»». */
 export interface Names {
@@ -8,6 +8,10 @@ export interface Names {
   screens: Map<string, string>;
   /** PL-31 · the service members of the game, who speak in the messages of the rules (AC-23). */
   services?: Map<string, string>;
+  /** AC-21 · the roles of the game by id. */
+  roles?: Map<string, string>;
+  /** AC-25 · the tasks the rules give out, by key. */
+  tasks?: Map<string, string>;
 }
 
 export function namesOf(doc: ProjectDocument): Names {
@@ -16,6 +20,8 @@ export function namesOf(doc: ProjectDocument): Names {
     variables: new Map(doc.variables.map((v) => [v.id, v.name])),
     screens: new Map(doc.screens.map((s) => [s.id, s.name])),
     services: new Map((doc.settings.room?.serviceMembers ?? []).map((m) => [m.id, m.name])),
+    roles: new Map((doc.settings.room?.roles ?? []).map((r) => [r.id, r.name])),
+    tasks: new Map(issuedTasks(doc).map((t) => [t.key, t.text])),
   };
 }
 
@@ -72,10 +78,11 @@ export function describeTrigger(t: Trigger, n: Names): string {
     case 'key':
       return `нажали клавишу ${q(t.key)}`;
     case 'room':
-      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n)}`;
+      return `в игре: ${roomEvent(t.event, t.count, t.variableId, n, t.outcome, t.voteBlockId, t.taskKey)}`;
     case 'roomTime':
       if (t.mode === 'at') return `в игре наступило ${t.at ? t.at.replace('T', ' в ') : 'время'}`;
       if (t.mode === 'afterStart') return `через ${span(t.amount, t.unit)} после начала игры`;
+      if (t.mode === 'deadline') return 'наступил общий срок комнаты';
       if (t.mode === 'afterEvent') return `через ${span(t.amount, t.unit)} после события «${t.event ? roomEvent(t.event, t.count, undefined, n) : 'событие не выбрано'}»`;
       return `каждый день в ${t.time ?? '—'}`;
   }
@@ -90,9 +97,15 @@ export const ROOM_EVENT_TITLES: Record<string, string> = {
   profileView: 'открыли карточку участника',
   message: 'сообщение в ленте',
   variableChange: 'изменилась переменная комнаты',
+  voteCast: 'голос подан',
+  voteClosed: 'голосование закрылось',
+  taskDone: 'задание выполнено',
 };
+const OUTCOME_TITLES: Record<string, string> = { winner: 'есть победитель', tie: 'ничья', none: 'никто не проголосовал' };
 
-function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names): string {
+function roomEvent(event: string, count: number | undefined, variableId: string | undefined, n: Names, outcome?: string, voteBlockId?: string, taskKey?: string): string {
+  if (event === 'taskDone') return taskKey ? `задание ${q(n.tasks?.get(taskKey) ?? 'задание удалено')} выполнено` : 'любое задание выполнено';
+  if (event === 'voteClosed') return `голосование${voteBlockId ? ` ${block(n, voteBlockId)}` : ''} закрылось${outcome ? ` — ${OUTCOME_TITLES[outcome] ?? outcome}` : ''}`;
   if (event === 'gathered') return `собралось ${count ?? 2} ${plural(count ?? 2, 'участник', 'участника', 'участников')}`;
   if (event === 'variableChange') return variableId ? `изменилась переменная комнаты ${variable(n, variableId)}` : 'изменилась любая переменная комнаты';
   return ROOM_EVENT_TITLES[event] ?? event;
@@ -118,7 +131,14 @@ const OPS: Record<string, string> = { eq: '=', ne: '≠', gt: '>', lt: '<', gte:
 export function describeCondition(c: Condition, n: Names): string {
   switch (c.kind) {
     case 'variable':
-      return `${variable(n, c.variableId)} ${OPS[c.op]!}${c.op === 'empty' || c.value === undefined ? '' : ` ${String(c.value)}`}`;
+      return `${c.of === 'actor' ? 'у того, кто это сделал: ' : ''}${variable(n, c.variableId)} ${OPS[c.op]!}${c.op === 'empty' || c.value === undefined ? '' : ` ${String(c.value)}`}`;
+    case 'roomMember': {
+      const who = c.of === 'actor' ? 'у того, кто это сделал' : 'у того, о ком событие';
+      const value = c.field === 'role' ? (c.value === 'none' ? 'без роли' : q(n.roles?.get(c.value) ?? 'роль удалена')) : ({ IN_GAME: 'в игре', EXCLUDED: 'исключён', LEFT: 'вышел', SERVICE: 'служебный' }[c.value] ?? c.value);
+      return `${who} ${c.field === 'role' ? 'роль' : 'статус'} ${c.op === 'eq' ? '=' : '≠'} ${value}`;
+    }
+    case 'roomDate':
+      return `сейчас ${c.op === 'after' ? 'позже' : 'раньше'} ${c.at.replace('T', ' ')}`;
     case 'answer':
       return `ответ на ${block(n, c.questionBlockId)}: ${c.op === 'correct' ? 'верный' : c.op === 'wrong' ? 'неверный' : c.op === 'empty' ? 'пусто' : c.op === 'selected' ? 'выбран вариант' : c.op === 'notSelected' ? 'вариант не выбран' : c.op === 'taken' ? 'вариант занят' : c.op === 'free' ? 'в варианте есть места' : `${c.op === 'eq' ? '=' : c.op === 'contains' ? 'содержит' : c.op === 'scoreGte' ? 'баллов ≥' : 'баллов ≤'} ${String(c.value ?? '')}`}`;
     case 'blockState':
@@ -148,7 +168,7 @@ export function describeAction(a: Action, n: Names): string {
     case 'move':
       return `переместить ${target(n, a.target)}`;
     case 'setVariable':
-      return `${VAR_OPS[a.op]!} ${variable(n, a.variableId)}${a.value === undefined ? '' : ` (${String(a.value)})`}`;
+      return `${VAR_OPS[a.op]!} ${variable(n, a.variableId)}${a.value === undefined ? '' : ` (${String(a.value)})`}${a.who === 'all' ? ` у всех${a.filter ? `, у кого ${describeCondition(a.filter, n)}` : ', кто играет'}` : ''}`;
     case 'goTo':
       return a.to === 'next' ? 'перейти дальше' : a.to === 'back' ? 'вернуться назад' : a.to === 'branch' ? 'перейти по ветвлению' : `перейти на экран ${q(n.screens.get(a.screenId ?? '') ?? 'экран удалён')}`;
     case 'media':
@@ -183,11 +203,27 @@ export function describeAction(a: Action, n: Names): string {
       return 'сыграть звук';
     case 'sendMessage': {
       const from = a.from === 'service' ? q(n.services?.get(a.serviceId ?? '') ?? 'служебный участник не выбран') : a.from === 'organizer' ? 'организатора' : 'Системы';
-      const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : 'лично тому, о ком событие';
-      return `сообщение ${to} от ${from}: ${q(a.text.length > 40 ? `${a.text.slice(0, 40)}…` : a.text)}`;
+      const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : a.to === 'leader' ? `лично лидеру (больше всего ${variable(n, a.variableId ?? '')})` : 'лично тому, о ком событие';
+      return `сообщение ${to} от ${from}: ${q(a.text.length > 40 ? `${a.text.slice(0, 40)}…` : a.text)}${a.templateSlug && a.linkLabel ? ` с кнопкой ${q(a.linkLabel)}` : ''}`;
     }
     case 'drawPairs':
       return `жеребьёвка пар в ${variable(n, a.variableId)}${a.filter ? ` среди тех, у кого ${describeCondition(a.filter, n)}` : ''}${a.notify ? ', каждому лично' : ''}`;
+    case 'roles':
+      return a.command === 'deal'
+        ? 'раздать роли случайно'
+        : a.command === 'change'
+          ? `дать роль ${q(n.roles?.get(a.roleId ?? '') ?? 'роль не выбрана')} ${a.who === 'actor' ? 'тому, кто это сделал' : 'тому, о ком событие'}`
+          : `раскрыть роль ${a.who === 'all' ? 'всех участников' : a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
+    case 'task': {
+      if (a.command === 'complete') return `отметить выполненным задание ${q(n.tasks?.get(a.key) ?? 'задание удалено')} ${a.who === 'all' ? 'у всех' : a.who === 'actor' ? 'у того, кто это сделал' : 'у того, о ком событие'}`;
+      const to = a.to === 'all' ? 'всем' : a.to === 'role' ? `участникам с ролью ${q(n.roles?.get(a.roleId ?? '') ?? 'роль не выбрана')}` : a.to === 'actor' ? 'тому, кто это сделал' : 'тому, о ком событие';
+      const due = a.due === 'deadline' ? ', срок — общий срок комнаты' : a.due === 'after' ? `, срок — через ${span(a.amount, a.unit)}` : a.due === 'at' ? `, срок — ${a.at?.replace('T', ' ') ?? 'не выбран'}` : '';
+      const pts = a.points ? `, ${a.points > 0 ? '+' : ''}${a.points} за выполнение` : '';
+      const text = a.text ?? '';
+      return `выдать ${to} задание ${q(text.length > 40 ? `${text.slice(0, 40)}…` : text)}${due}${pts}`;
+    }
+    case 'excludeMember':
+      return `${a.mode === 'return' ? 'вернуть в игру' : `исключить из игры (баллы ${a.points === 'reset' ? 'обнулить' : 'заморозить'})`} ${a.who === 'actor' ? 'того, кто это сделал' : 'того, о ком событие'}`;
     case 'if':
       return `если ${describeCondition(a.if, n)}`;
     case 'repeat':

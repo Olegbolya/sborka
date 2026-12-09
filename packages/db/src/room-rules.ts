@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { and, count, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
-import { type RoomEvent, type RoomJob, type RoomMemberInfo, type RoomState, type Rng, allRules, isRoomRule, jobsAfterEvent, playersInGame, roomRulesFor, roomRunKey, runRoomRule } from '@blokum/engine';
+import { type RoomEvent, type RoomJob, type RoomMemberInfo, type RoomState, type Rng, type TaskInfo, allRules, roomDeadlineAt, zonedToUtc, isRoomRule, jobsAfterEvent, playersInGame, roomRulesFor, roomRunKey, runRoomRule } from '@blokum/engine';
 import { type ProjectDocument, createId } from '@blokum/schema';
 import { type Db } from './client.js';
 import * as schema from './schema/index.js';
@@ -97,7 +97,13 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
     if (!version) return { ran: 0, jobs: [], stopped: false };
     const doc = version.document as unknown as ProjectDocument;
     const rows = await tx.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, roomId));
-    const members: RoomMemberInfo[] = rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef }));
+    const members: RoomMemberInfo[] = rows.map((m) => ({ id: m.id, name: m.name, status: m.status as RoomMemberInfo['status'], isService: m.isService, serviceRef: m.serviceRef, role: m.role, roleRevealed: m.roleRevealed }));
+    const roles = doc.settings.room?.roles ?? [];
+    const timeZone = doc.settings.room?.timeZone ?? 'Europe/Moscow';
+    // AC-25 · the deadline of the room and the tasks the members have: the rules read them, the run writes the ones it gives or closes.
+    const deadlineAt = roomDeadlineAt(doc.settings.room?.deadline, timeZone, room.startedAt.getTime(), zonedToUtc);
+    const taskRows = await tx.select().from(schema.roomTasks).where(eq(schema.roomTasks.roomId, roomId));
+    const tasks: TaskInfo[] = taskRows.map((t) => ({ id: t.id, key: t.key, memberId: t.memberId, text: t.text, dueAt: t.dueAt?.getTime() ?? null, points: t.points, variableId: t.variableId, selfComplete: t.selfComplete, status: t.status as 'OPEN' | 'DONE' }));
     const [recent] = await tx.select({ n: count() }).from(schema.roomRuleRuns).where(and(eq(schema.roomRuleRuns.roomId, roomId), gte(schema.roomRuleRuns.createdAt, new Date(now.getTime() - MINUTE))));
     let runs = recent?.n ?? 0;
     let state = asState(room.state);
@@ -124,10 +130,44 @@ export async function runRoomEvent(db: Db, roomId: string, event: RoomEvent, opt
         if (inserted.length === 0) continue;
         runs += 1;
         ran += 1;
-        const result = runRoomRule({ doc, rule, event: e, state, members, rng });
+        const result = runRoomRule({ doc, rule, event: e, state, members, rng, roles, now: now.getTime(), timeZone, deadlineAt, tasks });
         state = result.state;
         for (const c of result.changes) write({ kind: 'VARIABLE', actorKind: 'SYSTEM', ruleId: c.ruleId, variableId: c.variableId, memberId: c.memberId, before: c.before, after: c.after, note: c.note, noteHidden: c.noteHidden });
-        for (const m of result.messages) write({ kind: 'MESSAGE', actorKind: actorKindOf(m.from), actorMemberId: m.speakerId, ruleId: m.ruleId, memberId: m.to, text: m.text });
+        for (const m of result.messages) write({ kind: 'MESSAGE', actorKind: actorKindOf(m.from), actorMemberId: m.speakerId, ruleId: m.ruleId, memberId: m.to, text: m.text, ...(m.link ? { link: m.link } : {}) });
+        // AC-24 · an exclusion or a return of a rule: the status of the member is written here, under the lock, and the journal tells it.
+        for (const st of result.statuses) {
+          await tx.update(schema.roomMembers).set({ status: st.status, leftAt: null }).where(and(eq(schema.roomMembers.id, st.memberId), eq(schema.roomMembers.roomId, roomId)));
+          const m = members.find((x) => x.id === st.memberId);
+          if (m) m.status = st.status;
+          write({ kind: 'MEMBER_STATUS', actorKind: 'SYSTEM', ruleId: rule.id, memberId: st.memberId, text: st.status === 'EXCLUDED' ? 'Исключён из игры правилом' : 'Возвращён в игру правилом' });
+        }
+        // AC-21 · a role dealt, given or revealed by a rule: written here under the lock; the journal tells it to the organizer only.
+        for (const ro of result.roles) {
+          await tx.update(schema.roomMembers).set({ role: ro.role, roleRevealed: ro.revealed }).where(and(eq(schema.roomMembers.id, ro.memberId), eq(schema.roomMembers.roomId, roomId)));
+          const m = members.find((x) => x.id === ro.memberId);
+          if (m) {
+            m.role = ro.role;
+            m.roleRevealed = ro.revealed;
+          }
+          const roleName = roles.find((x) => x.id === ro.role)?.name;
+          write({ kind: 'ROLE', actorKind: 'SYSTEM', ruleId: rule.id, memberId: ro.memberId, text: ro.how === 'reveal' ? `роль «${roleName ?? ''}» раскрыта всем` : roleName ? `получил(а) роль «${roleName}»` : 'роль снята' });
+        }
+        // AC-25 · a task given or done by a rule: written here under the lock, the journal tells it to the organizer only.
+        for (const tk of result.tasks) {
+          if (tk.op === 'issue') {
+            const row = { id: createId(), roomId, key: tk.key, memberId: tk.memberId, text: tk.text, dueAt: tk.dueAt === null ? null : new Date(tk.dueAt), points: tk.points, variableId: tk.variableId, selfComplete: tk.selfComplete, status: 'OPEN', createdAt: now };
+            const put = await tx.insert(schema.roomTasks).values(row).onConflictDoNothing().returning({ id: schema.roomTasks.id });
+            if (put.length === 0) continue;
+            tasks.push({ id: row.id, key: tk.key, memberId: tk.memberId, text: tk.text, dueAt: tk.dueAt, points: tk.points, variableId: tk.variableId, selfComplete: tk.selfComplete, status: 'OPEN' });
+            write({ kind: 'TASK', actorKind: 'SYSTEM', ruleId: rule.id, memberId: tk.memberId, text: `получил(а) задание «${tk.text}»` });
+          } else {
+            const t = tasks.find((x) => x.key === tk.key && x.memberId === tk.memberId && x.status === 'OPEN');
+            if (!t) continue;
+            t.status = 'DONE';
+            await tx.update(schema.roomTasks).set({ status: 'DONE', doneAt: now, doneBy: 'rule' }).where(eq(schema.roomTasks.id, t.id));
+            write({ kind: 'TASK', actorKind: 'SYSTEM', ruleId: rule.id, memberId: tk.memberId, text: `задание «${tk.text}» отмечено выполненным правилом` });
+          }
+        }
         if (result.problems.length > 0) write({ kind: 'RULE_PROBLEM', actorKind: 'SYSTEM', ruleId: rule.id, text: `Правило «${rule.name ?? rule.id}»: ${result.problems.join('; ')}`.slice(0, 1000) });
         queue.push(...result.events);
       }
@@ -158,6 +198,7 @@ export async function sweepRoomPresence(db: Db, sink: RoomJobSink, now = new Dat
     .set({ awayNotedAt: now })
     .where(and(eq(schema.roomMembers.status, 'IN_GAME'), eq(schema.roomMembers.isService, false), isNull(schema.roomMembers.awayNotedAt), lt(schema.roomMembers.lastSeenAt, new Date(now.getTime() - ROOM_GONE_MS)), sql`${schema.roomMembers.roomId} in (select id from rooms where status = 'ACTIVE')`))
     .returning({ id: schema.roomMembers.id, roomId: schema.roomMembers.roomId });
+  if (gone.length > 0) await db.insert(schema.roomEntries).values(gone.map((m) => ({ id: createId(), roomId: m.roomId, memberId: m.id, kind: 'AWAY', ipHash: null, createdAt: now })));
   for (const m of gone) {
     const out = await runRoomEvent(db, m.roomId, { kind: 'left', actor: m.id, subject: m.id }, { now });
     await sink(out.jobs);

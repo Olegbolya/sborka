@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { type ProjectDocument, compileTerms, createId, findTerms } from '@blokum/schema';
+import { type ProjectDocument, compileTerms, createId, dpaAcceptedCurrent, findTerms } from '@blokum/schema';
 import { fail } from '../admin/errors.js';
 import { SafetyService } from '../admin/safety.service.js';
 import { hashIp } from '../auth/ip-hash.js';
@@ -54,6 +54,8 @@ export interface RoomSummary {
   online: number;
   startedAt: string;
   finishedAt: string | null;
+  /** D-23 · the stage of the game; null — none. */
+  stage: string | null;
 }
 
 /** What the page `/g/{code}` gets: the counter for everybody, the list only for a member (and its own entry). */
@@ -67,6 +69,8 @@ export interface RoomPublicView {
   me: { id: string; name: string; status: MemberStatus } | null;
   /** When the game began: «создан …» of a service member without its own caption (PL-31). */
   startedAt: string;
+  /** D-23 · the stage of the game the organizer named; null — none. */
+  stage: string | null;
   list: RoomMemberView[];
 }
 
@@ -131,9 +135,14 @@ export class RoomsService {
     if (!project.operatorInfo || operatorInfoProblem(project.operatorInfo) !== null) {
       throw fail(409, 'OPERATOR_INFO_REQUIRED', 'Участники игры называют себя — это персональные данные. Заполните сведения об операторе ПД на вкладке «Оператор ПД» перед началом игры.');
     }
-    if (!project.dpaAcceptedAt) throw fail(409, 'DPA_REQUIRED', 'Примите условия поручения обработки персональных данных на вкладке «Оператор ПД» перед началом игры.');
+    if (!dpaAcceptedCurrent(project.dpaAcceptedAt)) throw fail(409, 'DPA_REQUIRED', 'Примите (или примите заново — условия обновлены 9 декабря 2026 года) условия поручения обработки персональных данных на вкладке «Оператор ПД» перед началом игры.');
     if (!project.operatorAckAt) throw fail(409, 'OPERATOR_ACK_REQUIRED', 'Подтвердите на вкладке «Оператор ПД», что вы становитесь оператором персональных данных участников, — и начните игру.');
     if (!(await this.play.consentText(projectId, { room: true }))) throw fail(409, 'CONSENT_UNAVAILABLE', 'Текст согласия участника сейчас недоступен. Попробуйте позже.');
+    // D-25 · the plan decides whether the game is on at all and how many games of the owner go at once.
+    const allowance = await this.entitlements.roomsAllowance(project.ownerId, projectId, now);
+    if (!allowance.enabled) throw fail(402, 'PLAN_LIMIT', `«Совместная игра» недоступна на тарифе «${allowance.planTitle}». Перейдите на другой тариф на странице «Тариф и оплата» — и начните игру.`);
+    const [going] = await this.db.select({ n: count() }).from(schema.rooms).where(and(eq(schema.rooms.organizerId, userId), eq(schema.rooms.status, 'ACTIVE')));
+    if ((going?.n ?? 0) >= allowance.concurrent) throw fail(402, 'PLAN_LIMIT', `На тарифе «${allowance.planTitle}» одновременно идёт не больше ${allowance.concurrent} ${plural(allowance.concurrent, 'игры', 'игры', 'игр')}. Завершите одну из них или перейдите на другой тариф.`);
     const limit = await this.entitlements.roomMembersLimit(project.ownerId, projectId, now);
     const maxMembers = Math.min(room.maxMembers ?? limit, limit);
     const roomId = createId();
@@ -188,12 +197,37 @@ export class RoomsService {
   }
 
   /** PL-27 · Q-02…Q-04 · the QR of the room's address `/g/{code}` in the formats of an access point. */
-  async qr(userId: string, projectId: string, code: string, format: 'svg' | 'png' | 'pdf', opts: { size?: 1024 | 2048 | 4096; layout?: PrintLayout } = {}): Promise<string | Buffer> {
+  async qr(userId: string, projectId: string, code: string, format: 'svg' | 'png' | 'pdf', opts: { size?: 1024 | 2048 | 4096; layout?: PrintLayout; point?: string } = {}): Promise<string | Buffer> {
     const room = await this.roomOfOwner(userId, projectId, code);
-    const url = `${this.config.webUrl}/g/${room.code}`;
+    // Q-06 · the QR of a place (an access point «serial-office-N») carries its code: the entries through it are counted for that point.
+    const point = opts.point ? await this.pointOf(projectId, opts.point) : null;
+    const url = `${this.config.webUrl}/g/${room.code}${point ? `?s=${encodeURIComponent(point.code)}` : ''}`;
     if (format === 'svg') return buildSvg(url, DEFAULT_QR_STYLE, null, true).svg;
     if (format === 'png') return renderPng(url, DEFAULT_QR_STYLE, null, opts.size ?? 1024);
     return renderPdf(await renderPng(url, DEFAULT_QR_STYLE, null, 2048), opts.layout ?? 'a4');
+  }
+
+  /** Q-06 · the access point of the project by its code; null — there is none (a stray code from a link is simply not counted). */
+  private async pointOf(projectId: string, code: string): Promise<{ id: string; code: string } | null> {
+    const [ap] = await this.db.select({ id: schema.accessPoints.id, code: schema.accessPoints.code }).from(schema.accessPoints).where(and(eq(schema.accessPoints.projectId, projectId), eq(schema.accessPoints.code, code)));
+    return ap ?? null;
+  }
+
+  /**
+   * Q-06 · a new member who came by the QR or the link of an access point is an «open» of that point (and of the project) on that day;
+   * the passage of the member brings the point its «начатые» and «завершённые» (`source` of the start of the passage).
+   */
+  private async countEntry(projectId: string, source: unknown, now: Date): Promise<void> {
+    if (typeof source !== 'string' || source === '') return;
+    const ap = await this.pointOf(projectId, source);
+    if (!ap) return;
+    const day = now.toISOString().slice(0, 10);
+    for (const accessPointId of [ap.id, '']) {
+      await this.db
+        .insert(schema.projectStatsDaily)
+        .values({ projectId, day, accessPointId, opens: 1 })
+        .onConflictDoUpdate({ target: [schema.projectStatsDaily.projectId, schema.projectStatsDaily.day, schema.projectStatsDaily.accessPointId], set: { opens: sql`${schema.projectStatsDaily.opens} + 1` } });
+    }
   }
 
   // ── The member ──────────────────────────────────────────────────────────
@@ -217,7 +251,7 @@ export class RoomsService {
    * nick (2–30 characters, not caught by the stop words) and the consent (B-20); the entries from one address are limited per hour, past
    * the limit with SmartCaptcha (TS-13); the places are counted under a lock of the room, so a crowd at the QR never goes over the limit.
    */
-  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null }> {
+  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null }> {
     const room = await this.roomByCode(code);
     if (room.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — войти в неё уже нельзя.');
     const known = await this.memberByCookie(room, cookie);
@@ -225,7 +259,11 @@ export class RoomsService {
       if (known.status === 'EXCLUDED') throw fail(403, 'EXCLUDED', 'Вас исключили из этой игры.');
       await this.db.update(schema.roomMembers).set({ status: 'IN_GAME', lastSeenAt: now, leftAt: null, awayNotedAt: null }).where(eq(schema.roomMembers.id, known.id));
       // TR-17 · «вошёл» is also a member who left by «Покинуть игру» and came back.
-      if (known.status === 'LEFT') await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
+      if (known.status === 'LEFT') {
+        // D-23 · the archive of entries keeps the return with the address of that moment.
+        await this.db.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId: known.id, kind: 'RETURNED', ipHash: hashIp(ip, now, 64), createdAt: now });
+        await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
+      }
       return { view: await this.view(code, cookie, now), key: null };
     }
     // The project may have been blocked or unpublished since the game began: nobody new comes in then.
@@ -251,6 +289,8 @@ export class RoomsService {
       const [taken] = await tx.select({ n: count() }).from(schema.roomMembers).where(and(eq(schema.roomMembers.roomId, room.id), eq(schema.roomMembers.isService, false)));
       if ((taken?.n ?? 0) >= room.maxMembers) throw fail(409, 'ROOM_FULL', `В игре уже ${room.maxMembers} ${plural(room.maxMembers, 'участник', 'участника', 'участников')} — мест больше нет.`);
       await tx.insert(schema.roomMembers).values({ id: memberId, roomId: room.id, name, keyHash: keyHash(key), ipHash, joinedAt: now, lastSeenAt: now });
+      // D-23 · the archive of entries: the new member and the address they came from (a hash that changes every day, TS-13).
+      await tx.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId, kind: 'JOINED', ipHash, createdAt: now });
       // 152-ФЗ ч. 3 ст. 9 · the evidence of the consent stays after the room is deleted (no foreign key on the subject).
       await tx.insert(schema.consentRecords).values({
         subjectType: 'PARTICIPANT',
@@ -263,6 +303,7 @@ export class RoomsService {
       });
     });
     const token = `${memberId}.${key}`;
+    await this.countEntry(room.projectId, body.source, now).catch(() => undefined);
     await this.rules.fire(room.id, { kind: 'joined', actor: memberId, subject: memberId }, now);
     return { view: await this.view(code, token, now), key: token };
   }
@@ -274,6 +315,7 @@ export class RoomsService {
     if (!me) throw fail(403, 'NOT_A_MEMBER', 'Вы не участник этой игры.');
     if (room.status === 'ACTIVE' && me.status === 'IN_GAME') {
       await this.db.update(schema.roomMembers).set({ status: 'LEFT', leftAt: now }).where(eq(schema.roomMembers.id, me.id));
+      await this.db.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId: me.id, kind: 'LEFT', ipHash: null, createdAt: now });
       await this.rules.fire(room.id, { kind: 'left', actor: me.id, subject: me.id }, now);
     }
     return this.publicView(room, await this.memberByCookie(room, cookie), now);
@@ -328,7 +370,10 @@ export class RoomsService {
     if (!m?.keyHash) return null;
     const given = Buffer.from(keyHash(key));
     const kept = Buffer.from(m.keyHash);
-    return given.length === kept.length && timingSafeEqual(given, kept) ? m : null;
+    if (!(given.length === kept.length && timingSafeEqual(given, kept))) return null;
+    // D-23 · the organizer closed the entrance: the browser of this member gets nothing from the room, whichever way it asks.
+    if (m.blockedAt !== null) throw fail(403, 'BLOCKED', 'Организатор закрыл вам вход в эту игру.');
+    return m;
   }
 
   async membersOf(roomId: string): Promise<MemberRow[]> {
@@ -352,6 +397,7 @@ export class RoomsService {
       full: places >= room.maxMembers,
       me: me ? { id: me.id, name: me.name, status: me.status as MemberStatus } : null,
       startedAt: room.startedAt.toISOString(),
+      stage: room.stage,
       // B-26 · the excluded stay in the list: the block «Участники» shows them under its filter «исключённые».
       list: sees ? members.map((m) => this.memberView(m, now, ready.has(m.id) ? `/api/v1/rooms/${room.code}/members/${m.id}/avatar?v=${m.avatarMediaId}` : null)) : [],
     };
@@ -367,6 +413,7 @@ export class RoomsService {
       online: room.status === 'ACTIVE' ? inGame.filter((m) => presenceOf(m, now) === 'online').length : 0,
       startedAt: room.startedAt.toISOString(),
       finishedAt: room.finishedAt?.toISOString() ?? null,
+      stage: room.stage,
     };
   }
 
@@ -437,7 +484,7 @@ export class RoomsService {
 }
 
 /** The text of the checkbox on the page of the room, kept as the evidence of the consent. */
-export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре) организатором игры';
+export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре; имя и баллы видны другим участникам и на табло игры) организатором игры';
 
 function plural(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;

@@ -52,6 +52,10 @@ export interface PlanLimits {
    * values of the tariffs (P13.13, `00-OWNER-DECISIONS.md`).
    */
   roomMembers?: number;
+  /** D-25 · «Совместная игра» is on for the plan; absent — on (the owner decides per plan, P13.13). */
+  rooms?: boolean;
+  /** D-25 · how many games of one owner may go at the same time; absent — `ROOMS_CONCURRENT_DEFAULT` of the API. */
+  roomsConcurrent?: number;
 }
 
 export const plans = pgTable('plans', {
