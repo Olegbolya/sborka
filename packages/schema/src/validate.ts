@@ -134,6 +134,9 @@ function actionRefs(a: Action): { blocks: string[]; variables: string[]; screens
     case 'drawPairs':
       r.variables.push(a.variableId);
       break;
+    case 'sendMessage':
+      if (a.variableId) r.variables.push(a.variableId);
+      break;
     case 'goTo':
       if (a.to === 'screen' && a.screenId) r.screens.push(a.screenId);
       break;
@@ -487,7 +490,22 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
     if (a.kind === 'setVariable') {
       const v = variables.get(a.variableId);
       if (v && !v.room) err('ROOM_RULE', p, `Правило ${name} меняет переменную «${v.name}» одного участника — на сервере меняются только переменные комнаты`);
-      else if (v?.room?.scope === 'member' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: переменная «${v.name}» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять`);
+      else if (v?.room?.scope === 'member' && !aboutMember && a.who !== 'all') err('ROOM_RULE', p, `Правило ${name}: переменная «${v.name}» у каждого своя, а событие ни о каком участнике — неясно, у кого её менять`);
+    }
+    if (a.kind === 'setVariable' && (a.who !== undefined || a.filter !== undefined)) {
+      const v = variables.get(a.variableId);
+      if (v?.room && v.room.scope !== 'member') err('ROOM_RULE', p, `Правило ${name}: «для всех» и «кто подходит» относятся к числу «у каждого своя», а «${v.name}» общая на всю комнату`);
+      if (a.filter !== undefined && a.who !== 'all') err('ROOM_RULE', p, `Правило ${name}: «кто подходит» работает вместе с «для всех, кто подходит» — выберите «Для кого» → «для всех, кто подходит»`);
+      // Read for each member with their own values, role and status, so «у каждого своя» and the role are fine whatever the event.
+      for (const cond of walkConditions(a.filter)) {
+        if (!ROOM_CONDITIONS.has(cond.kind)) err('ROOM_RULE', p, `Правило ${name}: кто подходит, решают только переменные комнаты, роль, статус и случайность`);
+        else if (cond.kind === 'variable' && variables.get(cond.variableId) && !variables.get(cond.variableId)?.room) err('ROOM_RULE', p, `Правило ${name}: «кто подходит» смотрит на переменную одного участника — на сервере читаются только переменные комнаты`);
+      }
+    }
+    if (a.kind === 'sendMessage' && a.to === 'leader') {
+      const v = a.variableId ? variables.get(a.variableId) : undefined;
+      if (!v) err('ROOM_RULE', p, `Правило ${name}: выберите число, по которому определяется лидер`);
+      else if (v.room?.scope !== 'member' || v.type !== 'number') err('ROOM_RULE', p, `Правило ${name}: лидера определяют по числу «у каждого своя», а «${v.name}» не такое`);
     }
     if (a.kind === 'drawPairs') {
       const v = variables.get(a.variableId);
@@ -531,7 +549,7 @@ function checkRoomRule(doc: ProjectDocument, rule: Rule, path: Path, err: (code:
       if (!who) err('ROOM_RULE', p, `Правило ${name}: некого ${a.mode === 'return' ? 'вернуть' : 'исключить'} — событие ни о каком участнике. Выберите событие «Голосование закрылось» или «Участник вышел»`);
     }
     if (a.kind === 'sendMessage') {
-      if (a.to !== 'feed' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту`);
+      if (a.to !== 'feed' && a.to !== 'leader' && !aboutMember) err('ROOM_RULE', p, `Правило ${name}: личное сообщение некому отправить — событие ни о каком участнике. Отправьте его в ленту`);
       if (a.from === 'service' && (!a.serviceId || !services.has(a.serviceId))) err('ROOM_RULE', p, `Правило ${name}: выберите служебного участника, от имени которого сообщение`);
       if (!a.templateSlug !== !a.linkLabel) err('ROOM_RULE', p, `Правило ${name}: у кнопки-ссылки в сообщении нужны и адрес шаблона, и подпись кнопки`);
     }

@@ -211,6 +211,12 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
     /** VR-06 · «за что»: the caption of the change in the journal of a room; `noteHidden` shows it to the members as «скрыто». */
     note: z.string().max(200).optional(),
     noteHidden: z.boolean().optional(),
+    /**
+     * AC-04, GS-03 · in a rule of a room, a number «у каждого своя»: `subject` (absent) — for the member the event is about; `all` — for every
+     * member who plays and passes `filter` (read for each member with their own values, their role and status; empty — everyone who plays).
+     */
+    who: z.enum(['subject', 'all']).optional(),
+    filter: Condition.optional(),
   }), // AC-04
   z.strictObject({
     kind: z.literal('goTo'),
@@ -253,7 +259,9 @@ export const ActionLeaf = z.discriminatedUnion('kind', [
    */
   z.strictObject({
     kind: z.literal('sendMessage'),
-    to: z.enum(['feed', 'actor', 'subject']),
+    /** `leader` (GS-03) — personally to the member who plays and has the biggest value of the number `variableId` «у каждого своя»; a tie — to each of them. */
+    to: z.enum(['feed', 'actor', 'subject', 'leader']),
+    variableId: Id.optional(),
     from: z.enum(['service', 'organizer', 'system']),
     serviceId: Id.optional(),
     text: z.string().trim().min(1).max(1000),

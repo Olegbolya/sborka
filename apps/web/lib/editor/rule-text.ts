@@ -168,7 +168,7 @@ export function describeAction(a: Action, n: Names): string {
     case 'move':
       return `переместить ${target(n, a.target)}`;
     case 'setVariable':
-      return `${VAR_OPS[a.op]!} ${variable(n, a.variableId)}${a.value === undefined ? '' : ` (${String(a.value)})`}`;
+      return `${VAR_OPS[a.op]!} ${variable(n, a.variableId)}${a.value === undefined ? '' : ` (${String(a.value)})`}${a.who === 'all' ? ` у всех${a.filter ? `, у кого ${describeCondition(a.filter, n)}` : ', кто играет'}` : ''}`;
     case 'goTo':
       return a.to === 'next' ? 'перейти дальше' : a.to === 'back' ? 'вернуться назад' : a.to === 'branch' ? 'перейти по ветвлению' : `перейти на экран ${q(n.screens.get(a.screenId ?? '') ?? 'экран удалён')}`;
     case 'media':
@@ -203,7 +203,7 @@ export function describeAction(a: Action, n: Names): string {
       return 'сыграть звук';
     case 'sendMessage': {
       const from = a.from === 'service' ? q(n.services?.get(a.serviceId ?? '') ?? 'служебный участник не выбран') : a.from === 'organizer' ? 'организатора' : 'Системы';
-      const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : 'лично тому, о ком событие';
+      const to = a.to === 'feed' ? 'в ленту' : a.to === 'actor' ? 'лично тому, кто это сделал' : a.to === 'leader' ? `лично лидеру (больше всего ${variable(n, a.variableId ?? '')})` : 'лично тому, о ком событие';
       return `сообщение ${to} от ${from}: ${q(a.text.length > 40 ? `${a.text.slice(0, 40)}…` : a.text)}${a.templateSlug && a.linkLabel ? ` с кнопкой ${q(a.linkLabel)}` : ''}`;
     }
     case 'drawPairs':

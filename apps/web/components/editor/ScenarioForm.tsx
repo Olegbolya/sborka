@@ -650,6 +650,10 @@ export function PartForm({ spec, value, onChange, place, ctx }: { spec: PartSpec
       if (f.key === 'count') return value.mode === 'afterEvent' && value.event === 'gathered';
     }
     if (spec.kind === 'sendMessage' && f.key === 'serviceId') return value.from === 'service';
+    if (spec.kind === 'sendMessage' && f.key === 'variableId') return value.to === 'leader';
+    // GS-03 · «для кого» is asked for a number «у каждого своя»; «кто подходит» — when it is for everybody.
+    if (spec.kind === 'setVariable' && f.key === 'who') return ctx.doc.variables.find((x) => x.id === value.variableId)?.room?.scope === 'member';
+    if (spec.kind === 'setVariable' && f.key === 'filter') return value.who === 'all' && ctx.doc.variables.find((x) => x.id === value.variableId)?.room?.scope === 'member';
     if (spec.kind === 'sendMessage' && f.key === 'linkLabel') return value.templateSlug !== undefined;
     if (spec.kind === 'drawPairs' && f.key === 'text') return value.notify !== false;
     if (spec.kind === 'roles' && f.key === 'roleId') return value.command === 'change';

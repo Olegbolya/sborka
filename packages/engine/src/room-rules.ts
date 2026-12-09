@@ -253,12 +253,14 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
   const roles = input.roles ?? [];
   const now = input.now ?? Date.now();
   const timeZone = input.timeZone ?? 'Europe/Moscow';
-  const memberOf = (of: 'actor' | 'subject'): string | null => (of === 'actor' ? event.actor : about);
-  const check = (c: Condition) =>
-    evaluateCondition(c, {
+  const check = (c: Condition, forMember?: string) => {
+    // GS-03 · a filter of «для всех» is read for each member: «actor» and «subject» of a condition are that member then.
+    const memberOf = (of: 'actor' | 'subject'): string | null => (forMember ?? (of === 'actor' ? event.actor : about));
+    const own = forMember ?? about;
+    return evaluateCondition(c, {
       doc: { screens: [] },
       answers: {},
-      variables: conditionValues(doc.variables, out.state, about),
+      variables: conditionValues(doc.variables, out.state, own),
       rng,
       random: rng,
       // CN-07 · what the server knows: the role and the status of a member, the date of the game, the value of the member who did it.
@@ -274,6 +276,7 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
         return d.op === 'after' ? now > at : now < at;
       },
     });
+  };
   if (rule.if && !check(rule.if)) return out;
   let steps = 0;
   const walk = (actions: readonly Action[], depth: number): boolean => {
@@ -310,17 +313,29 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
       out.problems.push('Правило комнаты меняет только переменные комнаты');
       return;
     }
+    // GS-03 · «для всех, кто подходит»: every member who plays and passes the filter (read with their own values, role and status).
+    if (a.who === 'all' && def.room.scope === 'member') {
+      for (const m of people) {
+        if (m.isService || m.status !== 'IN_GAME') continue;
+        if (a.filter && !check(a.filter, m.id)) continue;
+        changeFor(def, a, m.id);
+      }
+      return;
+    }
     const target = def.room.scope === 'member' ? about : null;
     if (def.room.scope === 'member' && !target) {
       out.problems.push(`Переменная «${def.name}» у каждого своя, а у события нет участника`);
       return;
     }
+    changeFor(def, a, target);
+  };
+  const changeFor = (def: Variable, a: Extract<Action, { kind: 'setVariable' }>, target: string | null) => {
     if (target && people.find((m) => m.id === target)?.status === 'EXCLUDED') {
       out.problems.push(`Переменная «${def.name}»: участник исключён, его значения заморожены`);
       return;
     }
     const before = roomValue(def, out.state, target);
-    const result = applyVariableOp(def, before, a, rng, conditionValues(doc.variables, out.state, about));
+    const result = applyVariableOp(def, before, a, rng, conditionValues(doc.variables, out.state, target ?? about));
     if (!result.ok) {
       out.problems.push(`Переменная «${def.name}»: ${result.error}`);
       return;
@@ -345,18 +360,30 @@ export function runRoomRule(input: RoomRunInput): RoomRunResult {
         return;
       }
     }
-    const to = a.to === 'feed' ? null : a.to === 'actor' ? event.actor : about;
-    if (a.to !== 'feed' && !to) {
-      out.problems.push('Личное сообщение некому отправить: у события нет участника');
+    // GS-03 · `leader` — the member(s) who play and have the biggest value of the number; a tie — each of them is told.
+    const recipients: Array<string | null> = a.to === 'feed' ? [null] : a.to === 'leader' ? leaders(a.variableId) : [a.to === 'actor' ? event.actor : about];
+    if (a.to !== 'feed' && recipients.every((r) => !r)) {
+      out.problems.push(a.to === 'leader' ? 'Лидера нет: в игре нет участников с числом, по которому он определяется' : 'Личное сообщение некому отправить: у события нет участника');
       return;
     }
-    const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members: people, event, to, roles }).trim().slice(0, 1000);
-    if (text === '') {
-      out.problems.push('Сообщение оказалось пустым после подстановок');
-      return;
+    for (const to of recipients) {
+      // For the leader the message is about them: {{о_ком}} is their name and a number «у каждого своя» in the text is theirs.
+      const ev = a.to === 'leader' ? { ...event, subject: to } : event;
+      const text = fillRoomText(a.text, { variables: doc.variables, state: out.state, members: people, event: ev, to, roles }).trim().slice(0, 1000);
+      if (text === '') {
+        out.problems.push('Сообщение оказалось пустым после подстановок');
+        return;
+      }
+      const label = a.linkLabel ? fillRoomText(a.linkLabel, { variables: doc.variables, state: out.state, members: people, event: ev, to, roles }).trim().slice(0, 60) : '';
+      out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text, ...(a.templateSlug && label ? { link: { slug: a.templateSlug, label } } : {}) });
     }
-    const label = a.linkLabel ? fillRoomText(a.linkLabel, { variables: doc.variables, state: out.state, members: people, event, to, roles }).trim().slice(0, 60) : '';
-    out.messages.push({ ruleId: rule.id, from: a.from, speakerId, to, text, ...(a.templateSlug && label ? { link: { slug: a.templateSlug, label } } : {}) });
+  };
+  const leaders = (variableId: string | undefined): string[] => {
+    const def = doc.variables.find((v) => v.id === variableId);
+    if (!def?.room || def.room.scope !== 'member' || def.type !== 'number') return [];
+    const scored = people.filter((m) => !m.isService && m.status === 'IN_GAME').map((m) => ({ id: m.id, value: Number(roomValue(def, out.state, m.id)) }));
+    const best = Math.max(...scored.map((x) => x.value));
+    return scored.filter((x) => x.value === best).map((x) => x.id);
   };
   // AC-22 · the draw writes each pair as a change of the room (with its event) and tells each giver personally from «Система».
   const drawPairs = (a: Extract<Action, { kind: 'drawPairs' }>) => {

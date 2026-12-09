@@ -185,3 +185,36 @@ describe('AC-23, TPL-05 · кнопка-ссылка в сообщении: ре
     expect(describeAction(base as never, n)).not.toContain('с кнопкой');
   });
 });
+
+describe('GS-03 · AC-04 · AC-23 · «для всех, кто подходит» и сообщение лидеру в редакторе', () => {
+  const ctx = context();
+  const own = createVariable('Баллы', 'number', 0);
+  own.room = { scope: 'member', public: true, hidden: false };
+  ctx.doc.variables = [own];
+  const setSpec = ACTIONS.find((a) => a.kind === 'setVariable')!;
+  const saySpec = ACTIONS.find((a) => a.kind === 'sendMessage')!;
+
+  it('GS-03 · «для всех» держит фильтр, «для участника» не оставляет следа в правиле; результат проходит схему', () => {
+    const all = setSpec.normalize!({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'all', filter: { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'mirnyj' } }, ctx);
+    expect(all).toMatchObject({ who: 'all', filter: { kind: 'roomMember' } });
+    expect(() => Action.parse(all)).not.toThrow();
+    const one = setSpec.normalize!({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'subject', filter: { kind: 'chance', percent: 50, affectsResult: false } }, ctx);
+    expect(one).not.toHaveProperty('who');
+    expect(one).not.toHaveProperty('filter');
+    expect(() => Action.parse(one)).not.toThrow();
+  });
+
+  it('GS-03 · «лично лидеру» получает число «у каждого своя» из игры; у других адресатов числа нет', () => {
+    const base = { kind: 'sendMessage', from: 'system', text: 'Вы впереди!' };
+    const leader = saySpec.normalize!({ ...base, to: 'leader' }, ctx);
+    expect(leader).toMatchObject({ to: 'leader', variableId: own.id });
+    expect(() => Action.parse(leader)).not.toThrow();
+    expect(saySpec.normalize!({ ...base, to: 'feed', variableId: own.id }, ctx)).not.toHaveProperty('variableId');
+  });
+
+  it('GS-03 · в тексте правила видно «у всех, у кого роль …» и «лично лидеру»', () => {
+    const n = namesOf(ctx.doc);
+    expect(describeAction({ kind: 'setVariable', variableId: own.id, op: 'add', value: 10, who: 'all' } as never, n)).toContain('у всех, кто играет');
+    expect(describeAction({ kind: 'sendMessage', to: 'leader', variableId: own.id, from: 'system', text: 'Вы впереди!' } as never, n)).toContain('лично лидеру (больше всего');
+  });
+});

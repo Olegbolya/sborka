@@ -358,8 +358,16 @@ export const ACTIONS: readonly PartSpec[] = [
       { t: 'number', key: 'max', label: 'Не больше', optional: true },
       { t: 'text', key: 'note', label: 'За что (для журнала совместной игры)', max: 200, optional: true },
       { t: 'bool', key: 'noteHidden', label: 'Скрыть «за что» от участников' },
+      // GS-03 · a number «у каждого своя» in a rule of a room: for the member of the event or for everybody who fits.
+      { t: 'select', key: 'who', label: 'Для кого', options: [['subject', 'для участника, о котором событие'], ['all', 'для всех, кто подходит']] },
+      { t: 'condition', key: 'filter', label: 'Кто подходит (пусто — все, кто играет)', optional: true },
     ],
     make: (c) => ({ kind: 'setVariable', variableId: firstVariable(c), op: 'add', value: 1 }),
+    // «Для всех» keeps its filter; «для участника» is the usual meaning and leaves no trace in the rule.
+    normalize: (v) => {
+      const { who, filter, ...rest } = v as { who?: string; filter?: unknown };
+      return who === 'all' ? { ...rest, who, ...(filter !== undefined ? { filter } : {}) } : rest;
+    },
   },
   {
     kind: 'goTo',
@@ -431,7 +439,8 @@ export const ACTIONS: readonly PartSpec[] = [
     hint: 'Совместная игра: в ленту или лично, от служебного участника, организатора или «Системы». В тексте: {{кто}}, {{о_ком}}, {{участников}} и имена переменных комнаты',
     group: 'Совместная игра',
     fields: [
-      { t: 'select', key: 'to', label: 'Кому', options: [['feed', 'всем, в ленту'], ['actor', 'лично тому, кто это сделал'], ['subject', 'лично тому, о ком событие']] },
+      { t: 'select', key: 'to', label: 'Кому', options: [['feed', 'всем, в ленту'], ['actor', 'лично тому, кто это сделал'], ['subject', 'лично тому, о ком событие'], ['leader', 'лично лидеру — у кого больше всего']] },
+      { t: 'variable', key: 'variableId', label: 'По какому числу определяется лидер («у каждого своя»)' },
       { t: 'select', key: 'from', label: 'От кого', options: [['service', 'от служебного участника'], ['organizer', 'от организатора'], ['system', 'от «Системы»']] },
       { t: 'serviceMember', key: 'serviceId', label: 'Служебный участник' },
       { t: 'text', key: 'text', label: 'Текст сообщения', max: 1000 },
@@ -445,8 +454,11 @@ export const ACTIONS: readonly PartSpec[] = [
     // Only a message from a service member names one.
     normalize: (v, c) => {
       // The button is the address and the caption together: with the address it gets the usual caption, without it the caption goes.
-      const { serviceId, ...whole } = v as { from?: string; serviceId?: string; templateSlug?: string; linkLabel?: string };
-      const { templateSlug, linkLabel, ...bare } = whole;
+      const { serviceId, variableId, ...whole } = v as { from?: string; serviceId?: string; variableId?: string; to?: string; templateSlug?: string; linkLabel?: string };
+      const { templateSlug, linkLabel, ...kept } = whole;
+      // The number of the leader belongs to «лично лидеру» only; it starts with the first number «у каждого своя» of the game.
+      const own = c.doc.variables.find((x) => x.room?.scope === 'member' && x.type === 'number')?.id;
+      const bare = whole.to === 'leader' ? { ...kept, variableId: variableId ?? own } : kept;
       const rest = templateSlug === undefined ? bare : { ...bare, templateSlug, linkLabel: linkLabel ?? 'Собрать такую же' };
       if (rest.from !== 'service') return rest;
       const id = serviceId ?? c.doc.settings.room?.serviceMembers?.[0]?.id;

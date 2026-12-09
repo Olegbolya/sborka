@@ -306,6 +306,32 @@ describe('TR-17 · TR-19 · AC-23 · правила комнаты перед п
     expect(roomIssues(doc).join('\n')).toContain('Исключает участника только правило комнаты');
   });
 
+  it('GS-03 · AC-04 · AC-23: «для всех, кто подходит» и сообщение лидеру проходят в правиле комнаты; ошибки названы по-русски', () => {
+    const { doc, screen, shared, mine, own } = roomDoc();
+    doc.settings.room!.roles = [{ id: 'mirnyi', name: 'Мирный', description: '', secret: true, service: false }];
+    const mirnyj = { kind: 'roomMember', of: 'subject', field: 'role', op: 'eq', value: 'mirnyi' } as const;
+    // «Время игры» — события нет ни о каком участнике: «для всех» и «лидеру» всё равно работают.
+    screen.rules = [
+      createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [
+        { kind: 'setVariable', variableId: mine, op: 'add', value: 10, who: 'all', filter: mirnyj },
+        { kind: 'sendMessage', to: 'leader', variableId: mine, from: 'service', serviceId: 'sluzh_nol', text: 'Вы впереди!' },
+      ], { name: 'Итог' }),
+    ];
+    expect(roomIssues(doc)).toEqual([]);
+    // Общая переменная и обычная одного участника для «для всех» не годятся; фильтр без «для всех» — тоже.
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'setVariable', variableId: shared, op: 'add', value: 1, who: 'all' }], { name: 'Казна' })];
+    expect(roomIssues(doc).join('\n')).toContain('общая на всю комнату');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'setVariable', variableId: mine, op: 'add', value: 1, filter: mirnyj }], { name: 'Без всех' })];
+    expect(roomIssues(doc).join('\n')).toContain('«кто подходит» работает вместе с «для всех');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'sendMessage', to: 'leader', variableId: own, from: 'system', text: 'Вы впереди' }], { name: 'Лидер' })];
+    expect(roomIssues(doc).join('\n')).toContain('лидера определяют по числу «у каждого своя»');
+    screen.rules = [createRule({ kind: 'roomTime', mode: 'afterStart', amount: 1, unit: 'minutes' } as never, [{ kind: 'sendMessage', to: 'leader', from: 'system', text: 'Вы впереди' }], { name: 'Без числа' })];
+    expect(roomIssues(doc).join('\n')).toContain('выберите число, по которому определяется лидер');
+    // Вне правила комнаты сообщение не отправляют вообще.
+    screen.rules = [createRule({ kind: 'screen', phase: 'show' }, [{ kind: 'sendMessage', to: 'leader', variableId: mine, from: 'system', text: 'Нет' }], { name: 'Не комната' })];
+    expect(roomIssues(doc).join('\n')).toContain('Сообщение в игре отправляет только правило комнаты');
+  });
+
   it('AC-21, CN-07 · правило с ролями: раздать, сменить, раскрыть и условия по роли и дате проходят; без ролей в игре, с чужой ролью, вне комнаты — отклоняются', () => {
     const { doc, screen } = roomDoc();
     doc.settings.room!.roles = [
