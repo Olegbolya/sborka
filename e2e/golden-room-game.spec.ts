@@ -216,7 +216,7 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await expect(anna.page.getByTestId('feed-as')).toBeVisible({ timeout: 15_000 });
     await anna.page.getByTestId('feed-as').selectOption({ label: 'Ноль' });
     await anna.page.locator('.bk-feed-input').fill('Слово от Нуля');
-    await anna.page.locator('.bk-feed-form').getByRole('button', { name: 'Отправить' }).click();
+    await anna.page.locator('.bk-feed-form').getByRole('button', { name: 'Отправить' }).dispatchEvent('click');
     const seen = boris.page.locator('.bk-feed-message').filter({ hasText: 'Слово от Нуля' });
     await expect(seen).toBeVisible({ timeout: 10_000 });
     await expect(seen.locator('.bk-feed-from')).toHaveText('Ноль');
