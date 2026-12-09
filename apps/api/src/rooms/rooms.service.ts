@@ -484,7 +484,7 @@ export class RoomsService {
 }
 
 /** The text of the checkbox on the page of the room, kept as the evidence of the consent. */
-export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре) организатором игры';
+export const ROOM_CONSENT_CHECKBOX = 'Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре) организатором игры';
 
 function plural(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;

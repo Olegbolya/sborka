@@ -820,7 +820,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
           <label className="rm-check">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} data-testid="room-consent" />
             <span>
-              Я согласен(на) на обработку моих персональных данных (имени в игре) организатором игры —{' '}
+              Я согласен(на) на обработку моих персональных данных (имени в игре, сообщений, голосов и действий в игре) организатором игры —{' '}
               <a href={`/g/${encodeURIComponent(code)}/consent`} target="_blank" rel="noopener">
                 текст согласия
               </a>
@@ -830,6 +830,11 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
             {busy ? 'Входим…' : 'Войти в игру'}
           </button>
           <p className="rm-note">Регистрация не нужна. Этот браузер запомнит вас: если закроете вкладку, вернётесь тем же участником.</p>
+          <p className="rm-note" data-testid="room-legal">
+            Как обрабатываются данные: <a href="/legal/privacy" target="_blank" rel="noopener">политика обработки персональных данных</a>,{' '}
+            <a href="/legal/participant-notice" target="_blank" rel="noopener">уведомление участника</a>,{' '}
+            <a href="/legal/data-request" target="_blank" rel="noopener">запрос о ваших данных</a>.
+          </p>
         </form>
       )}
     </main>

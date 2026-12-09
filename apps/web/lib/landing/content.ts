@@ -5,6 +5,7 @@ export const LEGAL_LINKS: ReadonlyArray<{ type: string; title: string }> = [
   { type: 'privacy', title: 'Политика обработки персональных данных' },
   { type: 'pd-consent', title: 'Согласие на обработку персональных данных' },
   { type: 'dpa', title: 'Поручение обработки персональных данных' },
+  { type: 'participant-notice', title: 'Уведомление участника об обработке данных' },
   { type: 'content-rules', title: 'Правила допустимого контента' },
   { type: 'cookies', title: 'Файлы cookie' },
   { type: 'marketing', title: 'Согласие на рекламные сообщения' },

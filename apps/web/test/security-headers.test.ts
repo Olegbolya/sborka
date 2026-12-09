@@ -46,6 +46,7 @@ describe('N-04 · заголовки безопасности', () => {
     const { captchaAllowed, CAPTCHA_HOST } = await import('../lib/security-headers');
     expect(captchaAllowed('/s/moya-sborka')).toBe(true);
     expect(captchaAllowed('/q/kod')).toBe(true);
+    expect(captchaAllowed('/g/kod')).toBe(true);
     for (const page of ['/', '/cabinet/projects', '/admin', '/b/tablo', '/app/projects/x']) expect(captchaAllowed(page)).toBe(false);
     const player = contentSecurityPolicy({ nonce: 'a', captcha: true });
     expect(player).toContain(`frame-src 'self' ${CAPTCHA_HOST}`);

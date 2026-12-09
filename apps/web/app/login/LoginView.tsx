@@ -78,7 +78,9 @@ export function LoginView({ failed, notConnected = false, blocked = false }: { f
           </p>
         )}
         <p style={s.note}>
-          Нажимая кнопку, вы переходите к сервису входа. Условия и согласия мы покажем на следующем шаге.
+          Нажимая кнопку, вы переходите к сервису входа. Условия и согласия мы покажем на следующем шаге. Заранее можно прочитать{' '}
+          <a href="/legal/terms" target="_blank" rel="noreferrer">Пользовательское соглашение</a> и{' '}
+          <a href="/legal/privacy" target="_blank" rel="noreferrer">Политику обработки персональных данных</a>.
         </p>
       </div>
     </main>

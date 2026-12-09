@@ -168,6 +168,12 @@ export default function OnboardingPage() {
                 </li>
               )}
             </ul>
+            <p style={s.label}>
+              Как мы обрабатываем персональные данные — в{' '}
+              <a href="/legal/privacy" target="_blank" rel="noreferrer" style={s.link}>
+                Политике обработки персональных данных
+              </a>.
+            </p>
             <button
               type="button"
               style={canContinue ? s.btn : { ...s.btn, ...s.btnDisabled }}

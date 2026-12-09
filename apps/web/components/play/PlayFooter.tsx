@@ -138,6 +138,15 @@ export function PlayFooter({ slug, watermark, ageRating = null, buildSimilar = n
             Пожаловаться
           </button>
         </span>
+        <span data-testid="play-legal">
+          <a className="pl-link" href="/legal/privacy" target="_blank" rel="noopener">
+            Политика данных
+          </a>{' '}
+          ·{' '}
+          <a className="pl-link" href="/legal/participant-notice" target="_blank" rel="noopener">
+            Уведомление участника
+          </a>
+        </span>
         {board && (
           <a className="pl-link" href={boardHref(board.code)} target="_blank" rel="noopener" data-testid="play-board">
             Открыть табло

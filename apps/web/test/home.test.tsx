@@ -17,7 +17,7 @@ describe('P10.1 · главная и подвал', () => {
     for (const l of LEGAL_LINKS) expect(html).toContain(`href="/legal/${l.type}"`);
     expect(html).toContain('Реквизиты исполнителя');
     expect(LEGAL_LINKS.map((l) => l.type)).toEqual(
-      expect.arrayContaining(['terms', 'offer', 'privacy', 'pd-consent', 'dpa', 'content-rules', 'cookies', 'marketing', 'complaints', 'contacts']),
+      expect.arrayContaining(['terms', 'offer', 'privacy', 'pd-consent', 'dpa', 'participant-notice', 'content-rules', 'cookies', 'marketing', 'complaints', 'contacts']),
     );
   });
 
