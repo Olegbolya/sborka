@@ -1,0 +1,24 @@
+{
+  "name": "@blokum/cartoon-studio",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "check": "tsc --noEmit",
+    "render": "remotion render src/index.ts",
+    "production:prepare": "bash scripts/prepare-production.sh",
+    "production:check": "tsc --project tsconfig.production.json --noEmit",
+    "production:studio": "remotion studio .production/src/index.ts --public-dir=.production/public",
+    "production:render": "remotion render .production/src/index.ts --public-dir=.production/public"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.544",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.544"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}
