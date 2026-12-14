@@ -46,3 +46,7 @@
 node scripts/verify.mjs          # до появления монорепо
 pnpm verify                      # после задачи P0.1
 ```
+
+## Мультсериал
+
+[Студия Remotion и сборка серий](studio/cartoon/README.md).
