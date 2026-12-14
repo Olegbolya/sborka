@@ -1,0 +1,7 @@
+model_auto_compact_token_limit = 130000
+model_reasoning_effort = "medium"
+tool_output_token_limit = 15000
+
+[agents]
+max_threads = 2
+max_depth = 1
