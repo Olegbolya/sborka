@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -14,11 +14,13 @@ import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { checkStorageQuota, QuotaError } from '../media/entitlements.js';
 import { LocalStorageService } from '../media/storage.js';
-import { type FontLicense, type FontProcessResult } from './font-processor.js';
+import { type FontLicense, type FontProcessResult, storedFontHasCyrillic } from './font-processor.js';
 import { processFontOffThread } from './font-thread.js';
 
 /** Review P11.7-2, В-2 · how many fonts one person may upload in an hour. */
 const FONT_UPLOADS_PER_HOUR = 20;
+
+type FontStyles = (typeof schema.fonts.$inferSelect)['styles'];
 
 export interface FontDto {
   id: string;
@@ -81,67 +83,55 @@ export class FontsService {
 
     // М-6 · the font takes room in the plan's storage: the check and the row go together under the owner's lock (as for files, М-3).
     const limits = await this.entitlements.limitsOf(ownerId);
-    try {
-      await this.db.transaction(async (tx) => {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
-        const [taken] = await tx.select({ total: sum(schema.media.bytes) }).from(schema.media).where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
-        checkStorageQuota(Number(taken?.total ?? 0), woff2Buffer.length, limits);
-        await tx.insert(schema.media).values({
-          id: mediaId,
-          ownerId,
-          kind: 'FONT_SOURCE',
-          status: 'READY',
-          mime: 'font/woff2',
-          bytes: woff2Buffer.length,
-          sha256: computeSha256(woff2Buffer),
-          variants: {},
-        });
+    const activeFamily = and(eq(schema.fonts.ownerId, ownerId), eq(schema.fonts.family, family), isNull(schema.fonts.deletedAt));
+    const { row, replaced } = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
+      const [taken] = await tx.select({ total: sum(schema.media.bytes) }).from(schema.media).where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
+      checkStorageQuota(Number(taken?.total ?? 0), woff2Buffer.length, limits);
+      await tx.insert(schema.media).values({
+        id: mediaId,
+        ownerId,
+        kind: 'FONT_SOURCE',
+        status: 'READY',
+        mime: 'font/woff2',
+        bytes: woff2Buffer.length,
+        sha256: computeSha256(woff2Buffer),
+        variants: {},
       });
-    } catch (e) {
+
+      const [existing] = await tx.select().from(schema.fonts).where(activeFamily).for('update');
+      const styles: FontStyles = { ...existing?.styles, [styleKey]: { mediaId, hasCyrillic } };
+      // М1 · the family is Cyrillic only if a current style is. Resolve old style entries by their WOFF2 only when they could change the answer.
+      if (!Object.values(styles).some((style) => style.hasCyrillic === true)) await this.inspectLegacyStyles(ownerId, styles);
+      const values = { styles, hasCyrillic: Object.values(styles).some((style) => style.hasCyrillic === true), license };
+      const [row] = existing
+        ? await tx.update(schema.fonts).set(values).where(eq(schema.fonts.id, existing.id)).returning()
+        : await tx.insert(schema.fonts).values({ id: createId(), ownerId, family, ...values }).returning();
+      if (!row) throw new Error('Запись шрифта не найдена после создания');
+      return { row, replaced: existing?.styles[styleKey]?.mediaId };
+    }).catch(async (e: unknown) => {
       await rm(this.storage.getPath(key), { force: true });
       if (e instanceof QuotaError) throw new HttpException({ error: { code: e.code, message: e.message } }, 402);
       throw e;
-    }
-
-    // Ищем существующую запись шрифта с таким же family и ownerId
-    const [existing] = await this.db
-      .select()
-      .from(schema.fonts)
-      .where(and(eq(schema.fonts.ownerId, ownerId), eq(schema.fonts.family, family), isNull(schema.fonts.deletedAt)));
-
-    let fontId: string;
-    let styles: Record<string, { mediaId: string }>;
-
-    if (existing) {
-      fontId = existing.id;
-      // Обновляем стили: добавляем/перезаписываем данный стиль
-      const replaced = existing.styles[styleKey]?.mediaId;
-      styles = { ...existing.styles, [styleKey]: { mediaId } };
-      await this.db
-        .update(schema.fonts)
-        .set({ styles, hasCyrillic: existing.hasCyrillic || hasCyrillic, license })
-        .where(eq(schema.fonts.id, fontId));
-      // М-7 · файл заменённого начертания больше никому не нужен — его место в квоте освобождается.
-      if (replaced && replaced !== mediaId) await this.freeFiles(ownerId, [replaced]);
-    } else {
-      fontId = createId();
-      styles = { [styleKey]: { mediaId } };
-      await this.db.insert(schema.fonts).values({
-        id: fontId,
-        ownerId,
-        family,
-        styles,
-        hasCyrillic,
-        license,
-      });
-    }
-
-    const [row] = await this.db
-      .select()
-      .from(schema.fonts)
-      .where(eq(schema.fonts.id, fontId));
-    if (!row) throw new Error('Запись шрифта не найдена после создания');
+    });
+    // М-7 · файл заменённого начертания больше никому не нужен — его место в квоте освобождается.
+    if (replaced && replaced !== mediaId) await this.freeFiles(ownerId, [replaced]);
     return toDto(row);
+  }
+
+  private async inspectLegacyStyles(ownerId: string, styles: FontStyles): Promise<void> {
+    for (const [key, style] of Object.entries(styles)) {
+      if (style.hasCyrillic !== undefined) continue;
+      let buffer: Buffer;
+      try {
+        buffer = await readFile(this.storage.getPath(`${ownerId}/${style.mediaId}`));
+      } catch (e) {
+        // A missing file supplies no glyphs; keep coverage unknown if the file is later restored.
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw e;
+      }
+      styles[key] = { ...style, hasCyrillic: storedFontHasCyrillic(buffer) };
+    }
   }
 
   /** Список шрифтов пользователя (не удалённых). */
@@ -221,7 +211,7 @@ function toDto(row: typeof schema.fonts.$inferSelect): FontDto {
     id: row.id,
     family: row.family,
     displayName: row.displayName ?? row.family,
-    styles: row.styles,
+    styles: Object.fromEntries(Object.entries(row.styles).map(([style, { mediaId }]) => [style, { mediaId }])),
     hasCyrillic: row.hasCyrillic,
     license: (row.license as FontLicense | null) ?? null,
     createdAt: row.createdAt,

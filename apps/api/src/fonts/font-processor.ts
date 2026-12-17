@@ -97,6 +97,23 @@ function detectFontFormat(buffer: Buffer): string | null {
   return null;
 }
 
+function hasCyrillicGlyphs(font: ReturnType<typeof fontkit.create>): boolean {
+  try {
+    return font.characterSet.some((cp) => cp >= CYRILLIC_START && cp <= CYRILLIC_END);
+  } catch {
+    return false;
+  }
+}
+
+/** Read the glyph coverage from an already-processed legacy style, without converting it again. */
+export function storedFontHasCyrillic(buffer: Buffer): boolean {
+  try {
+    return hasCyrillicGlyphs(fontkit.create(buffer));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Обрабатывает буфер шрифта: проверяет формат, извлекает метаданные, конвертирует в WOFF2.
  * Выбрасывает HttpException-совместимую ошибку при проблемах.
@@ -145,14 +162,7 @@ export async function processFont(buffer: Buffer, declared?: FontLicense): Promi
 
   const styleKey = isItalic ? `${weight}i` : `${weight}`;
 
-  // Проверяем наличие кириллицы
-  let hasCyrillic = false;
-  try {
-    const codepoints = font.characterSet;
-    hasCyrillic = codepoints.some((cp) => cp >= CYRILLIC_START && cp <= CYRILLIC_END);
-  } catch {
-    // hasCyrillic остаётся false
-  }
+  const hasCyrillic = hasCyrillicGlyphs(font);
 
   // Метаданные: авторские права, производитель, код производителя, текст лицензии.
   const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
