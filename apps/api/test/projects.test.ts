@@ -87,7 +87,7 @@ describe('D-01 · Мои сборки', () => {
     const list = await request(t.http()).get(`/${API_PREFIX}/projects`).set('Cookie', cookie).expect(200);
     expect(list.body).toBeInstanceOf(Array);
     expect(list.body.length).toBeGreaterThanOrEqual(1);
-    expect(list.body.find((item: { id: string }) => item.id === id)).toMatchObject({ opens: 3, starts: 0, maxStarts: 7, maxCompletions: 4 });
+    expect((list.body as Array<{ id: string }>).find((item) => item.id === id)).toMatchObject({ opens: 3, starts: 0, maxStarts: 7, maxCompletions: 4 });
   });
 
   it('D-01: получить сборку по id', async () => {

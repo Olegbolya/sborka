@@ -129,12 +129,13 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: secrets-checkout
     steps:
-      - name: Вернуть права рабочей папки (после прерванного запуска)
-        run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: secrets-checkout
           persist-credentials: false
           fetch-depth: 0
       - name: gitleaks по всей истории

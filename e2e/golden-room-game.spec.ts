@@ -20,6 +20,7 @@ interface Built {
 }
 
 interface GameState {
+  seq: number;
   me: { id: string; status: string };
   values: { mine: Record<string, number | string> };
   events: Array<{ text?: string }>;
@@ -308,8 +309,13 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     const give = await ownerPost('/vars', { variableId: scoreId, memberId: leader.memberId, value: 20 });
     expect(give.ok(), await give.text()).toBe(true);
     await runTimedRule(roomCode, rules[3]!.id, 5);
-    expect((await state(leader.page)).events.some((event) => event.text === 'Ты лидер по баллам — берегись')).toBe(true);
+    let leaderState: GameState | undefined;
+    await expect.poll(async () => {
+      leaderState = await state(leader.page);
+      return leaderState.events.some((event) => event.text === 'Ты лидер по баллам — берегись');
+    }).toBe(true);
     const another = players.find((person) => person !== leader && person !== winner)!;
+    await expect.poll(async () => (await state(another.page)).seq).toBeGreaterThanOrEqual(leaderState!.seq);
     expect((await state(another.page)).events.some((event) => event.text === 'Ты лидер по баллам — берегись')).toBe(false);
 
     const board = await page.request.put(`/api/v1/projects/${id}/board`, {

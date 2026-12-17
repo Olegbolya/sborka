@@ -36,6 +36,9 @@ jobs:
           OUT="$OUT приветствие SSH: ${banner:-не пришло за 25 с}"
           echo "$OUT"
           echo "::notice title=Связь с $HOST::$OUT"
+          if [ "$HOST" = mybst.ru ]; then
+            curl -fsS --connect-timeout 5 --max-time 15 -o /dev/null -w 'BST API: HTTP %{http_code}\n' https://mybst.ru/api/health
+          fi
 
   public-health:
     name: Публичный сайт и API

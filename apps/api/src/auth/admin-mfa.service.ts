@@ -157,7 +157,7 @@ export class AdminMfaService {
     });
     if (!result) {
       await this.audit.log({ actorId: p.u, action: 'TOTP_FAILED', targetType: 'user', targetId: p.u, ip });
-      throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный или уже использованный код. Проверьте время на телефоне и введите новый код.' } });
+      throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный код или этот код уже использован. Проверьте время на телефоне и введите новый код.' } });
     }
     const { row, backupCodes, usedBackup } = result;
     if (backupCodes) await this.audit.log({ actorId: row.id, action: 'TOTP_CONFIRMED', targetType: 'user', targetId: row.id, ip });
