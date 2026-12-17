@@ -87,6 +87,7 @@ export class Saver {
   private inFlight: Promise<void> | null = null;
   private timer: unknown = null;
   private overwrite = false;
+  private conflictBaseRevision: number | null = null;
   private view: SaveView;
   private readonly listeners = new Set<(v: SaveView) => void>();
 
@@ -119,7 +120,11 @@ export class Saver {
     const doc = withWholeScreenHeights(input);
     this.latest = doc;
     this.dirty = true;
-    if (this.view.status === 'conflict') return; // waits for the choice; the newest document is kept
+    if (this.view.status === 'conflict') {
+      // An input already accepted before the conflict dialog rendered must survive a reload.
+      void this.queueDraft(doc);
+      return;
+    }
     if (this.view.status !== 'offline') this.set('saving');
     this.arm(AUTOSAVE_DELAY_MS);
   }
@@ -160,6 +165,7 @@ export class Saver {
     try {
       const revision = await this.deps.send(this.projectId, doc, ifMatch, false);
       this.overwrite = false;
+      this.conflictBaseRevision = null;
       if (this.latest === doc) {
         this.dirty = false;
         await this.clearQueued();
@@ -177,8 +183,10 @@ export class Saver {
     if (failure.kind === 'network') {
       await this.park(this.latest ?? doc);
     } else if (failure.kind === 'conflict') {
-      await this.queueDraft(this.latest ?? doc);
+      // Lock out network saves before IndexedDB finishes, but keep the original document base.
+      this.conflictBaseRevision ??= this.view.revision;
       this.set('conflict', STATUS_TEXT.conflict, failure.currentRevision);
+      await this.queueDraft(this.latest ?? doc);
     } else if (failure.kind === 'auth') {
       this.deps.onAuthLost();
       this.set('error', 'Войдите заново — изменения сохранены на этом устройстве');
@@ -189,7 +197,7 @@ export class Saver {
   }
 
   private queueDraft(document: ProjectDocument): Promise<void> {
-    const draft = { document, baseRevision: this.view.revision, snapshotId: this.snapshotId, queuedAt: Date.now() };
+    const draft = { document, baseRevision: this.conflictBaseRevision ?? this.view.revision, snapshotId: this.snapshotId, queuedAt: Date.now() };
     this.queued = draft;
     return this.deps.queue.put(this.projectId, draft).catch(() => undefined);
   }
@@ -226,8 +234,12 @@ export class Saver {
    * to the server with a request that outlives the page.
    */
   leaving(): void {
-    if (!this.dirty || !this.latest || this.view.status === 'conflict') return;
+    if (!this.dirty || !this.latest) return;
     const doc = this.latest;
+    if (this.view.status === 'conflict') {
+      if (this.queued?.document !== doc) void this.queueDraft(doc);
+      return; // unresolved conflicts are never sent by pagehide
+    }
     void this.queueDraft(doc);
     // Review P11.7-2, В-1 · the request that outlives the page is a save like any other: one at a time, its answer (the new revision) is
     // taken, and the autosave timer does not send the same revision a second later (that was answered 409 — a false «changed elsewhere»).
@@ -241,6 +253,7 @@ export class Saver {
     const sent = this.deps.send(this.projectId, doc, ifMatch, true).then(
       async (revision) => {
         this.overwrite = false;
+        this.conflictBaseRevision = null;
         if (this.latest === doc) {
           this.dirty = false;
           await this.clearQueued();
@@ -271,6 +284,7 @@ export class Saver {
     this.latest = null;
     this.dirty = false;
     this.overwrite = false;
+    this.conflictBaseRevision = null;
     await this.clearQueued();
     this.set('saved', STATUS_TEXT.saved, revision);
   }

@@ -136,6 +136,96 @@ it('E-18 · 409 на pagehide сохраняет обе вкладки; «Заг
   expect(shared.titles()).toEqual(['Первая вкладка без сети']);
 });
 
+it.each([false, true])('E-18 · правка во время задержанной записи 409 переживает уход (keepalive=%s)', async (keepalive) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let conflictWrite: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => (conflictWrite = resolve));
+  let calls = 0;
+  let committed: QueuedDraft | undefined;
+  let tail = Promise.resolve();
+  const queue: DraftQueue = {
+    put: (_id, draft) => {
+      const block = ++calls === (keepalive ? 2 : 1);
+      if (block) conflictWrite?.();
+      tail = tail.then(async () => {
+        if (block) await gate;
+        committed = structuredClone(draft);
+      });
+      return tail;
+    },
+    remove: () => Promise.resolve(),
+  };
+  const first = setup(5, queue);
+  first.failNext({ kind: 'conflict', currentRevision: 6 });
+  first.saver.changed(doc('Первая правка'));
+  if (keepalive) first.saver.leaving();
+  const finished = first.saver.flush();
+  await pending;
+
+  try {
+    expect(first.saver.state).toMatchObject({ status: 'conflict', revision: 6 });
+    first.saver.changed(doc('Последняя принятая правка'));
+    if (keepalive) {
+      first.saver.leaving();
+      first.saver.dispose();
+    }
+  } finally {
+    release();
+  }
+  await finished;
+  if (!keepalive) {
+    first.saver.leaving();
+    first.saver.dispose();
+  }
+  await tail;
+  expect(first.sent).toEqual([{ title: 'Первая правка', ifMatch: '5', keepalive }]);
+  expect(committed).toMatchObject({ baseRevision: 5, document: { meta: { title: 'Последняя принятая правка' } } });
+
+  const reopened = setup(6);
+  reopened.failNext({ kind: 'conflict', currentRevision: 6 });
+  reopened.saver.restore(committed!);
+  await reopened.saver.flush();
+  expect(reopened.sent).toEqual([{ title: 'Последняя принятая правка', ifMatch: '5', keepalive: false }]);
+  expect(reopened.saver.state.status).toBe('conflict');
+});
+
+it('E-18 · позднее завершение записи не возвращает закрытый конфликт', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let tail = Promise.resolve();
+  let committed: QueuedDraft | undefined;
+  const queue: DraftQueue = {
+    put: (_id, draft) => {
+      tail = tail.then(async () => {
+        await gate;
+        committed = draft;
+      });
+      return tail;
+    },
+    remove: (_id, expected) => {
+      tail = tail.then(() => {
+        if (sameQueuedDraft(committed, expected)) committed = undefined;
+      });
+      return tail;
+    },
+  };
+  const tab = setup(5, queue);
+  tab.failNext({ kind: 'conflict', currentRevision: 6 });
+  tab.saver.changed(doc('Локальная правка'));
+  const saving = tab.saver.flush();
+  let accepted: Promise<void>;
+  try {
+    await vi.waitFor(() => expect(tab.saver.state.status).toBe('conflict'));
+    accepted = tab.saver.acceptServerVersion(6);
+  } finally {
+    release();
+  }
+  await Promise.all([saving, accepted]);
+  expect(tab.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(committed).toBeUndefined();
+});
+
 describe('E-17 · автосохранение', () => {
   let s: ReturnType<typeof setup>;
   beforeEach(() => {
