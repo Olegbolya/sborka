@@ -14,11 +14,12 @@ export interface TemplateContent { id: string; name: string; screens: Screen[]; 
  * «Шаблоны» и поиска вкладки «Добавить» (E-14).
  */
 export function useInsertTemplateScreen(): (content: TemplateContent, fromScreenId: string) => Promise<void> {
-  const { flash, media, store } = useEnv();
+  const { flash, media, saver, store } = useEnv();
   const inserting = useRef(false);
   return useCallback(
     async (content: TemplateContent, fromScreenId: string) => {
-      if (inserting.current) return;
+      const generation = saver.documentGeneration;
+      if (inserting.current || !saver.isCurrentDocument(generation)) return;
       const target = store.getState();
       const payload = copyScreen({ ...target.doc, screens: content.screens, variables: content.variables }, fromScreenId);
       if (!payload) return;
@@ -31,6 +32,7 @@ export function useInsertTemplateScreen(): (content: TemplateContent, fromScreen
       inserting.current = true;
       try {
         const fragment = await api<Pick<TemplateContent, 'screens' | 'variables'>>(`/templates/${content.id}/screens/${fromScreenId}/copy`, { method: 'POST' });
+        if (!saver.isCurrentDocument(generation)) return;
         const copied = copyScreen({ ...target.doc, ...fragment }, fromScreenId);
         if (!copied) return;
         let created = '';
@@ -41,11 +43,11 @@ export function useInsertTemplateScreen(): (content: TemplateContent, fromScreen
           void Promise.allSettled([media.load(), loadEditorFonts()]);
         } else flash('Не удалось вставить: в сборке уже 50 экранов или слишком много переменных.', 'error');
       } catch (e) {
-        flash(errorText(e), 'error');
+        if (saver.isCurrentDocument(generation)) flash(errorText(e), 'error');
       } finally {
         inserting.current = false;
       }
     },
-    [store, flash, media],
+    [store, flash, media, saver],
   );
 }

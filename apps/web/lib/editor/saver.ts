@@ -88,6 +88,8 @@ export class Saver {
   private timer: unknown = null;
   private overwrite = false;
   private conflictBaseRevision: number | null = null;
+  private acceptingServer = false;
+  private epoch = 0;
   private view: SaveView;
   private readonly listeners = new Set<(v: SaveView) => void>();
 
@@ -101,6 +103,15 @@ export class Saver {
 
   get state(): SaveView {
     return this.view;
+  }
+
+  /** Capture this before awaiting work that will mutate the currently open document. */
+  get documentGeneration(): number {
+    return this.epoch;
+  }
+
+  isCurrentDocument(generation: number): boolean {
+    return !this.acceptingServer && generation === this.epoch;
   }
 
   subscribe = (fn: (v: SaveView) => void): (() => void) => {
@@ -117,6 +128,7 @@ export class Saver {
 
   /** The document changed: schedule saving. */
   changed(input: ProjectDocument): void {
+    if (this.acceptingServer) return;
     const doc = withWholeScreenHeights(input);
     this.latest = doc;
     this.dirty = true;
@@ -280,12 +292,20 @@ export class Saver {
   }
 
   /** E-18 «Загрузить свежую»: the local changes are dropped, the caller shows the server's document. */
-  async acceptServerVersion(revision: number): Promise<void> {
+  async acceptServerVersion(revision: number, install?: () => void): Promise<void> {
+    if (this.acceptingServer) return;
+    this.acceptingServer = true;
+    this.epoch += 1;
     this.latest = null;
     this.dirty = false;
     this.overwrite = false;
     this.conflictBaseRevision = null;
-    await this.clearQueued();
+    try {
+      await this.clearQueued();
+      install?.(); // keep the guard held until the fresh document is actually in the editor
+    } finally {
+      this.acceptingServer = false;
+    }
     this.set('saved', STATUS_TEXT.saved, revision);
   }
 

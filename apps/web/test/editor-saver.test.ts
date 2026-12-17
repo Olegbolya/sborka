@@ -226,6 +226,49 @@ it('E-18 · позднее завершение записи не возвращ
   expect(committed).toBeUndefined();
 });
 
+it('E-18 · принятие серверной версии блокирует поздние правки до и после очистки', async () => {
+  let release!: () => void;
+  const cleanup = new Promise<void>((resolve) => (release = resolve));
+  let removeStarted!: () => void;
+  const removing = new Promise<void>((resolve) => (removeStarted = resolve));
+  const put = vi.fn(() => Promise.resolve());
+  const tab = setup(5, { put, remove: () => { removeStarted(); return cleanup; } });
+  tab.failNext({ kind: 'conflict', currentRevision: 6 });
+  tab.saver.changed(doc('Старый документ'));
+  await tab.saver.flush();
+  const generation = tab.saver.documentGeneration;
+  const lateCallback = () => {
+    if (tab.saver.isCurrentDocument(generation)) tab.saver.changed(doc('Старая асинхронная операция'));
+  };
+
+  const installed = vi.fn(() => expect(tab.saver.isCurrentDocument(tab.saver.documentGeneration)).toBe(false));
+  const accepted = tab.saver.acceptServerVersion(6, installed);
+  await removing;
+  try {
+    tab.saver.changed(doc('Событие из старого документа в паузе'));
+    lateCallback();
+    tab.saver.leaving();
+    await tab.saver.flush();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(tab.sent).toHaveLength(1);
+    expect(installed).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await accepted;
+  expect(installed).toHaveBeenCalledTimes(1);
+  lateCallback(); // an async template/preview operation from the discarded generation must still be ignored
+  await tab.saver.flush();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(tab.sent).toHaveLength(1);
+
+  expect(tab.saver.isCurrentDocument(tab.saver.documentGeneration)).toBe(true);
+  tab.okNext();
+  tab.saver.changed(doc('Новая правка'));
+  await tab.saver.flush();
+  expect(tab.sent[1]).toEqual({ title: 'Новая правка', ifMatch: '6', keepalive: false });
+});
+
 describe('E-17 · автосохранение', () => {
   let s: ReturnType<typeof setup>;
   beforeEach(() => {

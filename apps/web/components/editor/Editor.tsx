@@ -141,14 +141,15 @@ export function Editor({ projectId, initialPreview = false }: { projectId: strin
   // TH-03: a theme the creator changed since the draft was saved reaches the draft when it is opened (a published
   // version changes only at the next publication).
   useEffect(() => {
-    if (!store) return;
+    if (!store || !saver) return;
+    const generation = saver.documentGeneration;
     const themeId = store.getState().doc.theme.themeId;
     if (!themeId) return;
     let cancelled = false;
     void getTheme(themeId).then(
       (t) => {
         const current = store.getState().doc.theme;
-        if (cancelled || current.themeId !== t.id || stableJson(current.tokens) === stableJson(t.tokens)) return;
+        if (cancelled || !saver.isCurrentDocument(generation) || current.themeId !== t.id || stableJson(current.tokens) === stableJson(t.tokens)) return;
         store.getState().apply(applyTheme(t.id, t.tokens), { label: `Тема «${t.name}» обновлена` });
         flash(`Тема «${t.name}» изменилась — оформление сборки обновлено. Ваши правки блоков сохранены.`, 'ok');
       },
@@ -157,7 +158,7 @@ export function Editor({ projectId, initialPreview = false }: { projectId: strin
     return () => {
       cancelled = true;
     };
-  }, [store, flash]);
+  }, [store, saver, flash]);
 
   // E-17: network events and leaving the page.
   useEffect(() => {
