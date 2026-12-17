@@ -317,6 +317,44 @@ describe('A-03, A-05, D-10 · Аккаунт', () => {
     expect(res.vk).toBeNull();
   });
 
+  it('D-10 · экспорт содержит свои темы, шаблоны, элементы и шрифты, но не чужие и системные', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991240040');
+    const otherCookie = await loginViaOtp('+79991240041');
+    const account = async (session: string) => (await request(t.http())
+      .get(`/${API_PREFIX}/auth/account`).set('Cookie', session).expect(200)).body as { id: string };
+    const own = (await account(cookie)).id;
+    const other = (await account(otherCookie)).id;
+    const deletedAt = new Date('2026-12-01T09:00:00.000Z');
+    await db.db.insert(schema.themes).values([
+      { ownerId: own, name: 'Моя тема', tokens: { background: '#ffffff' }, deletedAt },
+      { ownerId: other, name: 'Чужая тема', tokens: {} },
+      { isSystem: true, name: 'Системная тема', tokens: {} },
+    ]);
+    await db.db.insert(schema.templates).values([
+      { ownerId: own, name: 'Мой шаблон', document: { screens: [] }, category: 'test' },
+      { ownerId: other, name: 'Чужой шаблон', document: {} },
+      { isSystem: true, name: 'Системный шаблон', document: {} },
+    ]);
+    await db.db.insert(schema.savedElements).values([
+      { ownerId: own, name: 'Мой элемент', fragment: { blocks: [] } },
+      { ownerId: other, name: 'Чужой элемент', fragment: {} },
+    ]);
+    await db.db.insert(schema.fonts).values([
+      { ownerId: own, family: 'fixture-family', displayName: 'Мой шрифт', styles: { regular: { mediaId: 'test-font-media' } }, hasCyrillic: true },
+      { ownerId: other, family: 'other-family', styles: {}, hasCyrillic: false },
+      { family: 'system-family', styles: {}, hasCyrillic: false },
+    ]);
+    const { body } = await request(t.http()).post(`/${API_PREFIX}/auth/account/export`)
+      .set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
+    expect(body.themes).toEqual([expect.objectContaining({ name: 'Моя тема', tokens: { background: '#ffffff' }, deletedAt: deletedAt.toISOString() })]);
+    expect(body.templates).toEqual([expect.objectContaining({ name: 'Мой шаблон', document: { screens: [] }, category: 'test' })]);
+    expect(body.savedElements).toEqual([expect.objectContaining({ name: 'Мой элемент', fragment: { blocks: [] } })]);
+    expect(body.fonts).toEqual([expect.objectContaining({
+      family: 'fixture-family', displayName: 'Мой шрифт', styles: { regular: { mediaId: 'test-font-media' } }, hasCyrillic: true,
+    })]);
+  });
+
   it('D-10 · экспорт не содержит данных другого пользователя', async () => {
     if (skip()) return;
     const cookie1 = await loginViaOtp('+79991240011');

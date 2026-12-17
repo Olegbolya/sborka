@@ -327,6 +327,17 @@ test.describe('P3.4 · работа с контролами', () => {
     // «Проиграть» runs the frames on the block of the canvas: it changes while playing and returns to rest.
     await setNumber(anim, 'Длительность, мс', '1500');
     const layer = page.locator('[data-block-id="figura_1"] .bk-anim');
+    // Make the native opacity animation finish after the JavaScript-driven CSS variables.
+    await layer.evaluate((el) => {
+      const animate = el.animate.bind(el);
+      el.animate = (keyframes, options) => {
+        const animation = animate(keyframes, options);
+        const effect = animation.effect;
+        const duration = effect?.getTiming().duration;
+        if (JSON.stringify(keyframes).includes('opacity') && typeof duration === 'number') effect?.updateTiming({ duration: duration + 120 });
+        return animation;
+      };
+    });
     await editor.getByTestId('keyframes-enter-play').click();
     await expect.poll(async () => layer.evaluate((el) => el.getAnimations().length > 0 || (el as HTMLElement).style.opacity !== ''), { timeout: 1500 }).toBe(true);
     await expect.poll(async () => layer.evaluate((el) => ({ animations: el.getAnimations().length, opacity: (el as HTMLElement).style.opacity })), { timeout: 5000 }).toEqual({ animations: 0, opacity: '' });

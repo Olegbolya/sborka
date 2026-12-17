@@ -1,6 +1,6 @@
 'use client';
 import { type Block, type Color, type ThemeTokens } from '@blokum/schema';
-import { type ANIM_VARS, customKeyframes, loopPlan, runPlan } from '@blokum/renderer';
+import { type ANIM_VARS, customKeyframes, loopPlan, runPreviewPlan } from '@blokum/renderer';
 import { useState } from 'react';
 import { ColorInput, NumberInput } from './controls';
 
@@ -43,11 +43,7 @@ export function playFrames(blockId: string, frames: Frames, durationMs: number, 
   const layer = document.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"] .bk-anim`);
   if (!layer) return false;
   const plan = customKeyframes(frames, tokens);
-  const controls = runPlan(layer, { ...plan, duration: durationMs / 1000, delay: 0, ease: (t) => t });
-  void controls.finished.then(() => {
-    controls.cancel();
-    for (const name of Object.keys(plan.keyframes)) layer.style.removeProperty(name);
-  });
+  runPreviewPlan(layer, { ...plan, duration: durationMs / 1000, delay: 0, ease: (t) => t });
   return true;
 }
 
@@ -171,10 +167,6 @@ export function playMotionPath(blockId: string, path: string, tokens: Pick<Theme
   if (!layer) return false;
   const plan = loopPlan({ kind: 'followPath', speed: 1, amplitude: 1, pauseMs: 0, path }, tokens, false);
   if (!plan) return false;
-  const controls = runPlan(layer, { ...plan, repeat: 0, repeatDelay: 0 });
-  void controls.finished.then(() => {
-    controls.cancel();
-    for (const name of Object.keys(plan.keyframes)) layer.style.removeProperty(name);
-  });
+  runPreviewPlan(layer, { ...plan, repeat: 0, repeatDelay: 0 });
   return true;
 }

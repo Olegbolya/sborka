@@ -54,15 +54,19 @@ export function TopBar({ status, onStatus, onPreview, onHistory, onLogic, onScen
    * PL-04 · перед публикацией делаем снимок первого экрана для превью ссылки. Если автор выбрал свою картинку, снимок не нужен.
    * Не вышло — публикуем без снимка. Возвращает снимок, который нужно убрать после успешной публикации (прежний).
    */
-  const refreshSnapshot = async (): Promise<string | null> => {
+  const refreshSnapshot = async (generation: number): Promise<string | null> => {
     const current = store.getState().doc;
     if (current.meta.ogImage) return null;
     try {
       const blob = await snapshotFirstScreen(current, media.resolver);
-      if (!blob) return null;
+      if (!blob || !saver.isCurrentDocument(generation)) return null;
       const form = new FormData();
       form.append('file', blob, 'preview.png');
       const item = await upload<{ id: string }>('/media', form);
+      if (!saver.isCurrentDocument(generation)) {
+        void api(`/media/${encodeURIComponent(item.id)}`, { method: 'DELETE' }).catch(() => undefined);
+        return null;
+      }
       const previous = current.meta.ogSnapshot?.source === 'media' ? current.meta.ogSnapshot.id : null;
       apply(setOgSnapshot(item.id), { label: 'Превью ссылки' });
       await saver.flush();
@@ -73,9 +77,12 @@ export function TopBar({ status, onStatus, onPreview, onHistory, onLogic, onScen
   };
 
   const publish = async (ageKnown = false) => {
+    const generation = saver.documentGeneration;
+    if (!saver.isCurrentDocument(generation)) return;
     setPublishing(true);
     try {
       await saver.flush();
+      if (!saver.isCurrentDocument(generation)) return;
       if (saver.state.status === 'conflict' || saver.state.status === 'error') {
         flash(
           saver.state.status === 'conflict'
@@ -88,12 +95,14 @@ export function TopBar({ status, onStatus, onPreview, onHistory, onLogic, onScen
       // P8.7: no age category yet — ask for it right here instead of failing after the click.
       if (!ageKnown) {
         const access = await api<{ ageRating?: number | null; ageRatingRequired?: boolean }>(`/projects/${encodeURIComponent(projectId)}/access-settings`);
+        if (!saver.isCurrentDocument(generation)) return;
         if (access.ageRatingRequired && (access.ageRating === undefined || access.ageRating === null)) {
           setAskAge(true);
           return;
         }
       }
-      const previousSnapshot = await refreshSnapshot();
+      const previousSnapshot = await refreshSnapshot(generation);
+      if (!saver.isCurrentDocument(generation)) return;
       const sent = store.getState().doc;
       const result = await api<{ review?: boolean; warnings?: string[] } | null>(`/projects/${encodeURIComponent(projectId)}/publish`, { method: 'POST' });
       setPublishedDoc(sent);
@@ -109,6 +118,7 @@ export function TopBar({ status, onStatus, onPreview, onHistory, onLogic, onScen
       const warning = result?.warnings && result.warnings.length > 0 ? ` Обратите внимание: ${result.warnings[0]}` : '';
       flash(`Сборка опубликована: ${window.location.origin}/s/${slug}. QR-код можно взять в кабинете.${warning}`, 'ok');
     } catch (e) {
+      if (!saver.isCurrentDocument(generation)) return;
       const issues = isApiError(e) ? (e.issues ?? []) : [];
       if (isApiError(e) && issues.some((i) => i.code === 'NO_AGE_RATING')) {
         setAskAge(true);

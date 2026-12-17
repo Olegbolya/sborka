@@ -106,7 +106,7 @@ export class FileCopierService {
               ...f,
               id: fontIds.get(f.id)!,
               ownerId: userId,
-              styles: Object.fromEntries(Object.entries(f.styles).map(([k, v]) => [k, { mediaId: mediaIds.get(v.mediaId) ?? v.mediaId }])),
+              styles: Object.fromEntries(Object.entries(f.styles).map(([k, v]) => [k, { ...v, mediaId: mediaIds.get(v.mediaId) ?? v.mediaId }])),
               createdAt: new Date(),
             })),
           );

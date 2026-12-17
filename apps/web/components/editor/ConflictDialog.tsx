@@ -14,9 +14,9 @@ export function ConflictDialog() {
     setBusy(true);
     try {
       const p = await loadProject(projectId);
-      if (!p.document || p.draftVersionNumber === null) throw new ApiError(500, 'NO_DRAFT', 'У сборки нет черновика');
-      await saver.acceptServerVersion(p.draftVersionNumber);
-      loadDocument(p.document);
+      const doc = p.document;
+      if (!doc || p.draftVersionNumber === null) throw new ApiError(500, 'NO_DRAFT', 'У сборки нет черновика');
+      await saver.acceptServerVersion(p.draftVersionNumber, () => loadDocument(doc));
       flash('Загружена свежая версия. Ваши правки с этой вкладки не сохранены.', 'ok');
     } catch {
       flash('Не удалось загрузить свежую версию. Проверьте соединение и повторите.', 'error');
