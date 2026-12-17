@@ -90,7 +90,7 @@ export function Editor({ projectId, initialPreview = false }: { projectId: strin
           saver.restore(queued);
           restored = true;
         } else if (queued) {
-          await queue.remove(projectId);
+          await queue.remove(projectId, queued);
         }
         if (cancelled) return;
         setStatus(p.status);
