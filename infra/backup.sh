@@ -21,6 +21,7 @@ command -v age >/dev/null || { echo "Нет программы age" >&2; exit 2;
 command -v pg_dump >/dev/null || { echo "Нет pg_dump" >&2; exit 2; }
 
 # Ключевые таблицы, по которым сверяется восстановление.
+# shellcheck source=infra/backup-db-counts.sh
 source "$(dirname "$0")/backup-db-counts.sh"
 
 mkdir -p "$BACKUP_DIR"
@@ -42,7 +43,12 @@ cleanup_stage() {
   # Release the timestamp lock only after all orphan sidecars are gone.
   rmdir -- "$STAGE"
 }
-trap 'status=$?; cleanup_stage || true; exit "$status"' EXIT
+cleanup_on_exit() {
+  local status="$1"
+  cleanup_stage || true
+  exit "$status"
+}
+trap 'cleanup_on_exit "$?"' EXIT
 
 # Один снимок базы для счётчиков и для дампа: сессия psql держит транзакцию открытой, пока идёт pg_dump.
 coproc SNAP { psql -qAtX -v ON_ERROR_STOP=1 "$DATABASE_URL"; }

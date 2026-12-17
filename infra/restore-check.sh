@@ -8,6 +8,7 @@
 #   файл копии первым аргументом; без аргумента берётся самая свежая из BACKUP_DIR
 set -euo pipefail
 
+# shellcheck source=infra/backup-db-counts.sh
 source "$(dirname "$0")/backup-db-counts.sh"
 
 : "${ADMIN_DATABASE_URL:?ADMIN_DATABASE_URL не задан}"

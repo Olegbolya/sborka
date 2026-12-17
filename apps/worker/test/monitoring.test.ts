@@ -77,7 +77,7 @@ describe('P0.6 · тревога о ночной копии базы (ревью
     const newest = `${dir}/blokum-20261205-032002.dump.age`;
     const oldest = `${dir}/blokum-20261203-032001.dump.age`;
     const counts = 'users=1\nprojects=0\nproject_versions=0\nparticipant_sessions=0\nanswers=0\nmedia=0\naudit_log=0\nmoderation_actions=0\n';
-    const look = async (): Promise<string[]> => {
+    const look = async (): Promise<Alert['details'][]> => {
       const sent: Alert[] = [];
       const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
       const watch = startBackupWatch({ dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh,
