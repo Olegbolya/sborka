@@ -30,12 +30,18 @@ jobs:
     # ADR-188: проверки идут на своём сервере (раннер GitHub), каждая — в контейнере со своими PostgreSQL и Redis (infra/ci).
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: verify-checkout
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/verify-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: verify-checkout
           persist-credentials: false
           fetch-depth: 0
       - name: Скрипты репозитория разбираются
@@ -53,6 +59,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: e2e-${{ matrix.key }}-checkout
     strategy:
       fail-fast: false
       matrix:
@@ -67,10 +76,15 @@ jobs:
             perf: true
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
+        env:
+          CHECKOUT: e2e-${{ matrix.key }}-checkout
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/$CHECKOUT"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: e2e-${{ matrix.key }}-checkout
           persist-credentials: false
       - name: Установка зависимостей, браузер и сборка
         run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
@@ -87,11 +101,11 @@ jobs:
         with:
           name: e2e-report-${{ matrix.key }}-${{ github.sha }}
           path: |
-            playwright-report/
-            playwright-report-perf/
-            test-results/
-            test-results-perf/
-            e2e/__screenshots__/
+            e2e-${{ matrix.key }}-checkout/playwright-report/
+            e2e-${{ matrix.key }}-checkout/playwright-report-perf/
+            e2e-${{ matrix.key }}-checkout/test-results/
+            e2e-${{ matrix.key }}-checkout/test-results-perf/
+            e2e-${{ matrix.key }}-checkout/e2e/__screenshots__/
           retention-days: 3
           if-no-files-found: ignore
 
@@ -101,12 +115,18 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra-checkout
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/infra-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: infra-checkout
           persist-credentials: false
       - name: shellcheck
         run: bash infra/ci/run.sh 'shellcheck -x infra/*.sh infra/test/*.sh infra/ci/*.sh scripts/*.sh'
@@ -133,6 +153,11 @@ jobs:
       run:
         working-directory: secrets-checkout
     steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
+        run: |
+          checkout="$GITHUB_WORKSPACE/secrets-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
           path: secrets-checkout
