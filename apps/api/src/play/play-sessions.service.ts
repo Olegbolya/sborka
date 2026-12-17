@@ -260,7 +260,7 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
    * PL-15 · the end: the points, the right answers and the result are worked out here by the same engine, from the answers the
    * server holds. Repeating the call returns the same result and counts the completion once.
    */
-  async complete(sessionId: string): Promise<{ score: number; max: number; correct: number; keyed: number; result: { key: string; screenId: string | null } | null; feedback: Array<{ blockId: string; correct: boolean | null; correctOptionIds: string[]; score: number }>; board: { place: number | null; total: number } | null }> {
+  async complete(sessionId: string): Promise<{ score: number; max: number; correct: number; keyed: number; result: { key: string; screenId: string | null } | null; feedback: Array<{ blockId: string; correct: boolean | null; correctOptionIds: string[]; score: number }>; board: { place: number | null; total: number } | null; boardLink: { code: string } | null }> {
     this.throttle(sessionId);
     const { session, doc, ownerId, settings } = await this.load(sessionId);
     // 05-LEGAL §2.4, ADR-131: personal data left without the consent checkbox ticked is not kept — whatever the browser did.
@@ -329,8 +329,8 @@ export class PlaySessionsService implements OnModuleInit, OnModuleDestroy {
     // D-07: the creator hears about a finished passage in the cabinet. It is an extra: its failure never fails the participant's end.
     if (firstCompletion) await this.notifyOwner(session, doc, ownerId, answers, variables, result?.key ?? null, result?.screenId ?? null).catch(() => undefined);
     // D-18: the place on the board of the project (for «{{место}}»); the board is an extra, its failure does not fail the end.
-    const board = this.board ? await this.board.placeOf(session.projectId, sessionId).catch(() => null) : null;
-    return { score: totals.score, max: totals.max, correct: totals.correct, keyed: totals.keyed, result: result ? { key: result.key, screenId: result.screenId } : null, feedback, board };
+    const finishBoard = await this.board?.finishDetails(session.projectId, sessionId).catch(() => null);
+    return { score: totals.score, max: totals.max, correct: totals.correct, keyed: totals.keyed, result: result ? { key: result.key, screenId: result.screenId } : null, feedback, board: finishBoard?.board ?? null, boardLink: finishBoard?.boardLink ?? null };
   }
 
   /**
