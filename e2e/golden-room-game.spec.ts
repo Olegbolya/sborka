@@ -83,6 +83,11 @@ async function buildGame(page: Page, id: string): Promise<Built> {
   for (const type of ['participants', 'feed', 'vote']) {
     await openTab(page, 'Добавить');
     await page.locator(`[data-add-type="${type}"]`).click();
+    if (type === 'participants') {
+      // GS-03: счётчик игроков в B-26; общий счётчик комнаты включает «Ноль» (PL-31).
+      await openTab(page, /^Содержимое$/);
+      await page.getByTestId('props-inspector').getByLabel('Показывать служебных участников', { exact: true }).uncheck();
+    }
   }
   await expect.poll(async () => (await serverDraft(page, id)).doc.screens[0]!.blocks.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
   // ── 4 · Сценарии → Правила экрана: четыре правила.
@@ -196,11 +201,17 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     const people: Array<{ name: string; ctx: BrowserContext; page: Page }> = [];
     for (const name of NAMES) people.push({ name, ...(await enter(browser, baseURL, link, name)) });
 
-    // Проверяем счётчик игроков отдельно от служебной карточки «Ноль».
-    await expect.poll(async () => Promise.all(people.map(async ({ page: member }) => {
-      const view = await (await member.request.get(roomPath)).json() as { list: Array<{ status: string; isService: boolean }> };
-      return view.list.filter((entry) => !entry.isService && entry.status === 'IN_GAME').length;
-    })), { timeout: 6_000 }).toEqual(NAMES.map(() => 10));
+    // Оба видимых счётчика догоняют за 6 с, одновременно с проверкой списка по API.
+    await Promise.all([
+      expect.poll(async () => Promise.all(people.map(async ({ page: member }) => {
+        const view = await (await member.request.get(roomPath)).json() as { list: Array<{ status: string; isService: boolean }> };
+        return view.list.filter((entry) => !entry.isService && entry.status === 'IN_GAME').length;
+      })), { timeout: 6_000 }).toEqual(NAMES.map(() => 10)),
+      ...people.flatMap(({ page: member }) => [
+        expect(member.locator('.bk-participants-count:visible')).toHaveText(/^10 участников · в сети \d+$/, { timeout: 6_000 }),
+        expect(member.getByTestId('room-members-count').filter({ visible: true })).toHaveText('11 участников', { timeout: 6_000 }),
+      ]),
+    ]);
 
     // Десятый участник собирает комнату: правило 1 раздаёт роли на сервере и пишет в ленту от «Ноль».
     const gatheredAt = Date.now();
