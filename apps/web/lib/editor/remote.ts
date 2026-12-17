@@ -1,6 +1,6 @@
 import { type ProjectDocument } from '@blokum/schema';
 import { ApiError, api, isApiError } from '../api-browser';
-import { type DraftQueue, type QueuedDraft, SaveError, type SaveFailure, type SaverDeps } from './saver';
+import { type DraftQueue, type QueuedDraft, sameQueuedDraft, SaveError, type SaveFailure, type SaverDeps } from './saver';
 
 /** Everything the editor page needs from the server about one project. */
 export interface LoadedProject {
@@ -85,9 +85,20 @@ export class IdbQueue implements DraftQueue {
     return stored ?? this.memory.get(projectId) ?? null;
   }
 
-  async remove(projectId: string): Promise<void> {
-    this.memory.delete(projectId);
-    await this.run('readwrite', (s) => s.delete(projectId));
+  async remove(projectId: string, expected: QueuedDraft): Promise<void> {
+    if (sameQueuedDraft(this.memory.get(projectId), expected)) this.memory.delete(projectId);
+    // Read and delete in one transaction, so another tab cannot replace the record between them.
+    const db = await this.open();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.oncomplete = tx.onabort = () => resolve();
+      const store = tx.objectStore(STORE);
+      const get = store.get(projectId);
+      get.onsuccess = () => {
+        if (sameQueuedDraft(get.result as QueuedDraft | undefined, expected)) store.delete(projectId);
+      };
+    });
   }
 }
 
