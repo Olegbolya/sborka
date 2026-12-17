@@ -25,6 +25,9 @@ export interface SaveView {
 
 export interface QueuedDraft {
   document: ProjectDocument;
+  /** Missing only for entries written by older editors under the project key. */
+  snapshotId?: string;
+  queuedAt?: number;
   /** The revision the document was based on when it was queued. */
   baseRevision: number;
 }
@@ -32,14 +35,14 @@ export interface QueuedDraft {
 /** Local queue of unsent changes (IndexedDB in the browser). */
 export interface DraftQueue {
   put(projectId: string, draft: QueuedDraft): Promise<void>;
-  get(projectId: string): Promise<QueuedDraft | null>;
   /** Remove only this snapshot, not a different tab's newer local draft. */
   remove(projectId: string, expected: QueuedDraft): Promise<void>;
 }
 
 /** A persisted snapshot is cloned by IndexedDB; object identity does not survive a reload. */
 export function sameQueuedDraft(current: QueuedDraft | null | undefined, expected: QueuedDraft): boolean {
-  return current?.baseRevision === expected.baseRevision && JSON.stringify(current.document) === JSON.stringify(expected.document);
+  return current?.baseRevision === expected.baseRevision && current.snapshotId === expected.snapshotId &&
+    current.queuedAt === expected.queuedAt && JSON.stringify(current.document) === JSON.stringify(expected.document);
 }
 
 /** What a failed request tells the saver. */
@@ -79,6 +82,8 @@ export class Saver {
   private latest: ProjectDocument | null = null;
   private dirty = false;
   private queued: QueuedDraft | null = null;
+  private restored: QueuedDraft | null = null;
+  private readonly snapshotId = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   private inFlight: Promise<void> | null = null;
   private timer: unknown = null;
   private overwrite = false;
@@ -170,7 +175,7 @@ export class Saver {
   private async failed(e: unknown, doc: ProjectDocument): Promise<void> {
     const failure: SaveFailure = e instanceof SaveError ? e.failure : { kind: 'network' };
     if (failure.kind === 'network') {
-      await this.park(doc);
+      await this.park(this.latest ?? doc);
     } else if (failure.kind === 'conflict') {
       await this.queueDraft(this.latest ?? doc);
       this.set('conflict', STATUS_TEXT.conflict, failure.currentRevision);
@@ -184,16 +189,17 @@ export class Saver {
   }
 
   private queueDraft(document: ProjectDocument): Promise<void> {
-    const draft = { document, baseRevision: this.view.revision };
+    const draft = { document, baseRevision: this.view.revision, snapshotId: this.snapshotId, queuedAt: Date.now() };
     this.queued = draft;
     return this.deps.queue.put(this.projectId, draft).catch(() => undefined);
   }
 
   private async clearQueued(): Promise<void> {
-    const draft = this.queued;
-    if (!draft) return;
-    this.queued = null;
-    await this.deps.queue.remove(this.projectId, draft).catch(() => undefined);
+    const snapshots = [this.queued, this.restored];
+    this.queued = this.restored = null;
+    for (const draft of snapshots) {
+      if (draft) await this.deps.queue.remove(this.projectId, draft).catch(() => undefined);
+    }
   }
 
   /** No network: keep the document in the local queue and try again later. */
@@ -271,7 +277,7 @@ export class Saver {
 
   /** Local changes found in the queue after loading the page: they are saved again on top of their base revision. */
   restore(draft: QueuedDraft): void {
-    this.queued = draft;
+    this.restored = draft;
     this.view = { ...this.view, revision: draft.baseRevision };
     this.changed(draft.document);
   }

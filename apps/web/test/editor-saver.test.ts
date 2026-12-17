@@ -18,7 +18,8 @@ import {
 
 const doc = (title: string): ProjectDocument => createDocument({ title });
 
-function setup(revision = 5, queue = new Map<string, QueuedDraft>()) {
+function setup(revision = 5, shared?: DraftQueue) {
+  const queue = new Map<string, QueuedDraft>();
   const timers: Array<{ fn: () => void; ms: number; id: number; live: boolean }> = [];
   let online = true;
   const sent: Array<{ title: string; ifMatch: string; keepalive: boolean }> = [];
@@ -27,7 +28,6 @@ function setup(revision = 5, queue = new Map<string, QueuedDraft>()) {
   const authLost = vi.fn();
   const q: DraftQueue = {
     put: (id, d) => Promise.resolve(void queue.set(id, d)),
-    get: (id) => Promise.resolve(queue.get(id) ?? null),
     remove: (id, expected) => {
       if (sameQueuedDraft(queue.get(id), expected)) queue.delete(id);
       return Promise.resolve();
@@ -38,7 +38,7 @@ function setup(revision = 5, queue = new Map<string, QueuedDraft>()) {
       sent.push({ title: d.meta.title, ifMatch, keepalive });
       return next ? next() : Promise.resolve(++revCounter);
     },
-    queue: q,
+    queue: shared ?? q,
     online: () => online,
     setTimer: (fn, ms) => {
       const t = { fn, ms, id: timers.length, live: true };
@@ -72,9 +72,24 @@ function setup(revision = 5, queue = new Map<string, QueuedDraft>()) {
   };
 }
 
+function sharedQueue() {
+  const entries = new Map<string, QueuedDraft>();
+  const key = (id: string, draft: QueuedDraft) => JSON.stringify([id, draft.snapshotId]);
+  const queue: DraftQueue = {
+    put: (id, draft) => Promise.resolve(void entries.set(key(id, draft), structuredClone(draft))),
+    remove: (id, expected) => {
+      const k = key(id, expected);
+      if (sameQueuedDraft(entries.get(k), expected)) entries.delete(k);
+      return Promise.resolve();
+    },
+  };
+  return { queue, titles: () => [...entries.values()].map((draft) => draft.document.meta.title).sort() };
+}
+
 it('E-17/E-18 · сохранение в другой вкладке не удаляет офлайн-правку', async () => {
-  const first = setup();
-  const second = setup(5, first.queue);
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
   first.setOnline(false);
   first.saver.changed(doc('Правка первой вкладки'));
   await first.saver.flush();
@@ -83,32 +98,42 @@ it('E-17/E-18 · сохранение в другой вкладке не уда
   second.saver.changed(doc('Правка второй вкладки'));
   await second.saver.flush();
   expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
-  const pending = second.queue.get('p1');
-  expect(pending?.document.meta.title).toBe('Правка первой вкладки');
-
-  const reopened = setup(6, second.queue);
-  reopened.failNext({ kind: 'conflict', currentRevision: 6 });
-  reopened.saver.restore(pending!);
-  await reopened.saver.flush();
-  expect(reopened.sent[0]).toMatchObject({ title: 'Правка первой вкладки', ifMatch: '5' });
-  expect(reopened.saver.state.status).toBe('conflict');
+  expect(shared.titles()).toEqual(['Правка первой вкладки']);
 });
 
-it('E-17 · завершение отправки не удаляет снимок, поставленный другой вкладкой позже', async () => {
-  const first = setup();
+it('E-17 · успешный pagehide/keepalive удаляет только отправленный снимок', async () => {
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
   first.setOnline(false);
-  first.saver.changed(doc('Старая запись'));
+  first.saver.changed(doc('Первая вкладка без сети'));
   await first.saver.flush();
-  first.setOnline(true);
 
-  const second = setup(5, first.queue);
-  second.setOnline(false);
-  second.saver.changed(doc('Новая запись'));
+  second.saver.changed(doc('Вторая вкладка при закрытии'));
+  second.saver.leaving();
   await second.saver.flush();
+  expect(second.sent).toEqual([{ title: 'Вторая вкладка при закрытии', ifMatch: '5', keepalive: true }]);
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(shared.titles()).toEqual(['Первая вкладка без сети']);
+});
 
+it('E-18 · 409 на pagehide сохраняет обе вкладки; «Загрузить свежую» не стирает чужую', async () => {
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
+  first.setOnline(false);
+  first.saver.changed(doc('Первая вкладка без сети'));
   await first.saver.flush();
-  expect(first.saver.state.status).toBe('saved');
-  expect(second.queue.get('p1')?.document.meta.title).toBe('Новая запись');
+  second.failNext({ kind: 'conflict', currentRevision: 6 });
+  second.saver.changed(doc('Вторая вкладка с конфликтом'));
+  second.saver.leaving();
+  await second.saver.flush();
+  expect(second.saver.state).toMatchObject({ status: 'conflict', revision: 6 });
+  expect(shared.titles()).toEqual(['Вторая вкладка с конфликтом', 'Первая вкладка без сети']);
+
+  await second.saver.acceptServerVersion(6);
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(shared.titles()).toEqual(['Первая вкладка без сети']);
 });
 
 describe('E-17 · автосохранение', () => {
