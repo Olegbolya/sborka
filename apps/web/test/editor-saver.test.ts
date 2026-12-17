@@ -10,6 +10,7 @@ import {
   type QueuedDraft,
   type SaveFailure,
   SaveError,
+  sameQueuedDraft,
   Saver,
   type SaverDeps,
   withWholeScreenHeights,
@@ -17,8 +18,7 @@ import {
 
 const doc = (title: string): ProjectDocument => createDocument({ title });
 
-function setup(revision = 5) {
-  const queue = new Map<string, QueuedDraft>();
+function setup(revision = 5, queue = new Map<string, QueuedDraft>()) {
   const timers: Array<{ fn: () => void; ms: number; id: number; live: boolean }> = [];
   let online = true;
   const sent: Array<{ title: string; ifMatch: string; keepalive: boolean }> = [];
@@ -28,7 +28,10 @@ function setup(revision = 5) {
   const q: DraftQueue = {
     put: (id, d) => Promise.resolve(void queue.set(id, d)),
     get: (id) => Promise.resolve(queue.get(id) ?? null),
-    remove: (id) => Promise.resolve(void queue.delete(id)),
+    remove: (id, expected) => {
+      if (sameQueuedDraft(queue.get(id), expected)) queue.delete(id);
+      return Promise.resolve();
+    },
   };
   const deps: SaverDeps = {
     send: (_id, d, ifMatch, keepalive) => {
@@ -68,6 +71,45 @@ function setup(revision = 5) {
     okNext: () => (next = null),
   };
 }
+
+it('E-17/E-18 · сохранение в другой вкладке не удаляет офлайн-правку', async () => {
+  const first = setup();
+  const second = setup(5, first.queue);
+  first.setOnline(false);
+  first.saver.changed(doc('Правка первой вкладки'));
+  await first.saver.flush();
+  first.saver.dispose();
+
+  second.saver.changed(doc('Правка второй вкладки'));
+  await second.saver.flush();
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  const pending = second.queue.get('p1');
+  expect(pending?.document.meta.title).toBe('Правка первой вкладки');
+
+  const reopened = setup(6, second.queue);
+  reopened.failNext({ kind: 'conflict', currentRevision: 6 });
+  reopened.saver.restore(pending!);
+  await reopened.saver.flush();
+  expect(reopened.sent[0]).toMatchObject({ title: 'Правка первой вкладки', ifMatch: '5' });
+  expect(reopened.saver.state.status).toBe('conflict');
+});
+
+it('E-17 · завершение отправки не удаляет снимок, поставленный другой вкладкой позже', async () => {
+  const first = setup();
+  first.setOnline(false);
+  first.saver.changed(doc('Старая запись'));
+  await first.saver.flush();
+  first.setOnline(true);
+
+  const second = setup(5, first.queue);
+  second.setOnline(false);
+  second.saver.changed(doc('Новая запись'));
+  await second.saver.flush();
+
+  await first.saver.flush();
+  expect(first.saver.state.status).toBe('saved');
+  expect(second.queue.get('p1')?.document.meta.title).toBe('Новая запись');
+});
 
 describe('E-17 · автосохранение', () => {
   let s: ReturnType<typeof setup>;
