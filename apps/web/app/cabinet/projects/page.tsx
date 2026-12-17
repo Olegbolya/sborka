@@ -241,8 +241,8 @@ export default function ProjectsPage() {
             <div style={s.meta}>
               <span style={s.badge(p.status)}>{STATUS_LABEL[p.status]}</span>
               <span>Открытий по ссылкам: {p.opens ?? 0}</span>
-              <span>Начато: {p.starts}{p.maxStarts == null ? '' : ` из ${p.maxStarts}`}</span>
-              <span>Завершено: {p.completions}{p.maxCompletions == null ? '' : ` из ${p.maxCompletions}`}</span>
+              <span>Начато: {p.starts}{typeof p.maxStarts === 'number' ? ` из ${p.maxStarts}` : ''}</span>
+              <span>Завершено: {p.completions}{typeof p.maxCompletions === 'number' ? ` из ${p.maxCompletions}` : ''}</span>
               <span>Обновлена: {new Date(p.updatedAt).toLocaleDateString('ru-RU')}</span>
             </div>
           </div>

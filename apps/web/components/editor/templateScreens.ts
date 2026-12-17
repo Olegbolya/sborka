@@ -12,7 +12,7 @@ export interface TemplateContent { id: string; name: string; screens: Screen[]; 
  * TPL-02 · один экран шаблона вставляется после текущего вместе с переменными, которые ему нужны. Общая вставка для вкладки
  * «Шаблоны» и поиска вкладки «Добавить» (E-14).
  */
-export function useInsertTemplateScreen(): (content: TemplateContent, fromScreenId: string) => void {
+export function useInsertTemplateScreen(): (content: TemplateContent, fromScreenId: string) => Promise<void> {
   const { flash, store } = useEnv();
   const inserting = useRef(false);
   return useCallback(
@@ -22,7 +22,7 @@ export function useInsertTemplateScreen(): (content: TemplateContent, fromScreen
       const payload = copyScreen({ ...target.doc, screens: content.screens, variables: content.variables }, fromScreenId);
       if (!payload) return;
       let canInsert = false;
-      pasteScreen(payload, target.selection.screenId, () => { canInsert = true; })(structuredClone(target.doc));
+      pasteScreen(payload, target.selection.screenId, () => { canInsert = true; })({ ...target.doc, screens: [...target.doc.screens], variables: [...target.doc.variables] });
       if (!canInsert) {
         flash('Не удалось вставить: в сборке уже 50 экранов или слишком много переменных.', 'error');
         return;
