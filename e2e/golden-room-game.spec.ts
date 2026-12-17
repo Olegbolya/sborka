@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { createDb, runRoomEvent } from '../packages/db/dist/index.js';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 import { subscribeOwner } from './helpers/plan';
 import { openEditor, openTab, seedProject, serverDraft } from './helpers/editor';
@@ -15,7 +16,26 @@ interface Built {
   settings: { room?: { enabled?: boolean; roles?: Array<{ id: string; name: string; secret: boolean; count?: number }>; serviceMembers?: Array<{ id: string; name: string; avatar: unknown }> } };
   variables: Array<{ id: string; name: string; type: string; room?: { scope: string } }>;
   rules?: Array<{ id: string; when: { kind: string; event?: string } }>;
-  screens: Array<{ rules?: Array<{ when: { kind: string; event?: string }; do: Array<{ kind: string }> }>; blocks: Array<{ type: string; name: string }> }>;
+  screens: Array<{ rules?: Array<{ id: string; when: { kind: string; event?: string; amount?: number }; do: Array<{ kind: string }> }>; blocks: Array<{ id: string; type: string; name: string }> }>;
+}
+
+interface GameState {
+  me: { id: string; status: string };
+  values: { mine: Record<string, number | string> };
+  events: Array<{ text?: string }>;
+  votes: Array<{ id: string; status: string; winners: string[]; candidates: Array<{ id: string; votes: number | null }> }>;
+}
+
+async function runTimedRule(code: string, ruleId: string, minutes: number): Promise<void> {
+  const connection = createDb(process.env.DATABASE_URL ?? 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test');
+  try {
+    const { rows: [room] } = await connection.pool.query<{ id: string; startedAt: Date }>('select id, started_at as "startedAt" from rooms where code = $1', [code]);
+    if (!room) throw new Error('Не найдена тестовая комната');
+    const at = room.startedAt.getTime() + minutes * 60_000;
+    await runRoomEvent(connection.db, room.id, { kind: 'time', actor: null, subject: null, ruleId }, { at });
+  } finally {
+    await connection.close();
+  }
 }
 
 async function buildGame(page: Page, id: string): Promise<Built> {
@@ -109,6 +129,7 @@ async function buildGame(page: Page, id: string): Promise<Built> {
   await when.selectOption({ label: 'Время игры' });
   r = await openRule(page, 3);
   await r.getByLabel('Как считать время').selectOption({ label: 'через время после начала игры' });
+  await r.getByLabel('Через сколько').fill('5');
   await act(r, 1, 'Отправить сообщение в игре');
   await r.getByLabel('Кому', { exact: true }).selectOption({ label: 'лично лидеру — у кого больше всего' });
   await r.getByLabel('По какому числу определяется лидер («у каждого своя»)').selectOption({ label: 'баллы' });
@@ -154,6 +175,7 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     expect(built.settings.room?.roles?.map((x) => x.name)).toEqual(['Мирный', 'Заговорщик']);
     const rules = built.screens[0]!.rules!;
     expect(rules.map((x) => x.when.kind)).toEqual(['room', 'roomTime', 'room', 'roomTime']);
+    expect([rules[1]!.when.amount, rules[3]!.when.amount]).toEqual([1, 5]);
     // Правило 3: если исключённый — «Заговорщик», то всем мирным +10 (GS-03: «для всех, кто подходит» с фильтром по роли).
     expect(JSON.stringify(rules[2]!.do)).toContain('"who":"all"');
     // Правило 4: лично лидеру по баллам.
@@ -163,10 +185,22 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await page.goto(`/cabinet/projects/${id}?tab=game`);
     await page.getByTestId('room-start').click();
     const link = (await page.getByTestId('room-link').innerText()).trim();
+    await expect(page.getByTestId('room-qr')).toBeVisible();
+    const roomCode = new URL(link, baseURL).pathname.split('/').filter(Boolean).pop()!;
+    const roomPath = `/api/v1/rooms/${roomCode}`;
+    const creatorPath = `/api/v1/projects/${id}/rooms/${roomCode}`;
+    const state = async (member: Page): Promise<GameState> => await (await member.request.get(`${roomPath}/state?since=0`)).json();
+    const ownerPost = (suffix: string, data: object = {}) => page.request.post(`${creatorPath}${suffix}`, { data, headers: { origin: baseURL } });
     const people: Array<{ name: string; ctx: BrowserContext; page: Page }> = [];
     for (const name of NAMES) people.push({ name, ...(await enter(browser, baseURL, link, name)) });
 
-    // Десятый участник собирает комнату: правило 1 раздаёт роли на сервере и пишет в ленту от «Ноль» — не позже чем через 6 с.
+    // Проверяем счётчик игроков отдельно от служебной карточки «Ноль».
+    await expect.poll(async () => Promise.all(people.map(async ({ page: member }) => {
+      const view = await (await member.request.get(roomPath)).json() as { list: Array<{ status: string; isService: boolean }> };
+      return view.list.filter((entry) => !entry.isService && entry.status === 'IN_GAME').length;
+    })), { timeout: 6_000 }).toEqual(NAMES.map(() => 10));
+
+    // Десятый участник собирает комнату: правило 1 раздаёт роли на сервере и пишет в ленту от «Ноль».
     const gatheredAt = Date.now();
     for (const p of people) {
       const line = p.page.getByRole('log', { name: 'Общий чат' }).getByRole('listitem').filter({ hasText: 'Наконец-то вы все собрались' });
@@ -191,6 +225,22 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
       expect(answer).not.toContain('Заговорщик');
       expect(await p.page.locator('body').innerText()).not.toContain('Заговорщик');
     }
+
+    // Прогоняем тот же обработчик, который вызывает воркер, с исходным ключом расписания.
+    await runTimedRule(roomCode, rules[1]!.id, 1);
+    type Pair = { memberId: string; name: string; pair: string };
+    const draws = await (await page.request.get(`${creatorPath}/draws`)).json() as { draws: Array<{ variableId: string; pairs: Pair[] }> };
+    const draw = draws.draws[0]!;
+    expect(draw.pairs.map((entry) => entry.pair).sort()).toEqual([...NAMES].sort());
+    expect(draw.pairs.every((entry) => entry.pair !== entry.name)).toBe(true);
+    const first = draw.pairs[0]!;
+    const second = draw.pairs.find((entry) => entry !== first && entry.name !== first.pair && entry.pair !== first.name)!;
+    const swapped = await ownerPost('/draws/swap', { variableId: draw.variableId, a: first.memberId, b: second.memberId });
+    expect(swapped.ok(), await swapped.text()).toBe(true);
+    const swappedPairs = (await swapped.json() as typeof draws).draws[0]!.pairs;
+    expect(swappedPairs.find((entry) => entry.memberId === first.memberId)?.pair).toBe(second.pair);
+    const journal = await (await page.request.get(`${creatorPath}/archive?type=values`)).json() as { items: Array<{ at: string; text: string }> };
+    expect(journal.items.some((entry) => Boolean(entry.at) && entry.text.includes(first.pair) && entry.text.includes(second.pair))).toBe(true);
 
     // Ключ служебного участника «Ноль»: у Ани его нет — сервер отказывает; после выдачи она пишет от «Ноль», остальные видят только «Ноль»; после отзыва — снова отказ.
     const raw = (pg: Page, method: string, path: string, body?: unknown) =>
@@ -221,10 +271,61 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await expect(seen).toBeVisible({ timeout: 10_000 });
     await expect(seen.locator('.bk-feed-from')).toHaveText('Ноль');
     expect(await boris.page.locator('body').innerText()).not.toMatch(/ключом/);
+    const archive = await (await page.request.get(`${creatorPath}/archive?type=messages`)).json() as { items: Array<{ text: string; via: string | null }> };
+    expect(archive.items).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'Слово от Нуля', via: 'ключом: Аня' })]));
     await page.waitForTimeout(2200);
     await panel.locator('[data-testid^="room-key-revoke-"]').click();
     await expect(panel.locator('[data-revoked="true"]')).toHaveCount(1);
     await expect(anna.page.getByTestId('feed-as')).toHaveCount(0, { timeout: 15_000 });
+
+    const voteBlock = built.screens[0]!.blocks.find((block) => block.type === 'vote')!;
+    const opened = await ownerPost('/votes', { blockId: voteBlock.id });
+    expect(opened.ok(), await opened.text()).toBe(true);
+    const vote = (await opened.json() as { votes: GameState['votes'] }).votes[0]!;
+    const players = await Promise.all(people.map(async (person) => ({ ...person, memberId: (await state(person.page)).me.id })));
+    const winner = players.find((person) => own.get(person.name) === 'Заговорщик')!;
+    const leader = players.find((person) => own.get(person.name) === 'Мирный')!;
+    for (const voter of players) {
+      expect(await raw(voter.page, 'POST', `/votes/${vote.id}/ballot`, { candidateId: voter === winner ? leader.memberId : winner.memberId })).toBe(200);
+    }
+    const closed = await ownerPost(`/votes/${vote.id}/close`);
+    expect(closed.ok(), await closed.text()).toBe(true);
+    expect((await closed.json() as { ballots: unknown[] }).ballots).toHaveLength(10);
+    for (const voter of players) {
+      const result = (await state(voter.page)).votes.find((item) => item.id === vote.id)!;
+      expect(result.winners).toEqual([winner.memberId]);
+      expect(result.candidates.find((item) => item.id === winner.memberId)?.votes).toBe(9);
+      expect(await raw(voter.page, 'GET', '/log')).toBe(403);
+    }
+    await expect(winner.page.getByTestId('room-excluded')).toBeVisible({ timeout: 15_000 });
+    await expect(winner.page.getByTestId('room-excluded-vote')).toHaveCount(1);
+    expect(await raw(winner.page, 'POST', `/votes/${vote.id}/ballot`, { candidateId: leader.memberId })).toBe(403);
+
+    const scoreId = built.variables.find((variable) => variable.name === 'баллы')!.id;
+    for (const person of players.filter((player) => own.get(player.name) === 'Мирный')) {
+      await expect.poll(async () => (await state(person.page)).values.mine[scoreId]).toBe(10);
+    }
+    const give = await ownerPost('/vars', { variableId: scoreId, memberId: leader.memberId, value: 20 });
+    expect(give.ok(), await give.text()).toBe(true);
+    await runTimedRule(roomCode, rules[3]!.id, 5);
+    expect((await state(leader.page)).events.some((event) => event.text === 'Ты лидер по баллам — берегись')).toBe(true);
+    const another = players.find((person) => person !== leader && person !== winner)!;
+    expect((await state(another.page)).events.some((event) => event.text === 'Ты лидер по баллам — берегись')).toBe(false);
+
+    const board = await page.request.put(`/api/v1/projects/${id}/board`, {
+      data: { enabled: true, groupBy: 'room', metricVariableId: scoreId, prizeText: 'Приз за первое место' }, headers: { origin: baseURL },
+    });
+    expect(board.ok(), await board.text()).toBe(true);
+    const boardPage = await page.context().newPage();
+    await boardPage.goto(`/b/${(await board.json() as { code: string }).code}`);
+    await expect(boardPage.getByTestId('board-row')).toHaveCount(9);
+    const boardValues = await boardPage.getByTestId('board-row').locator('.bd-value').allInnerTexts();
+    const expected = await Promise.all(players.filter((person) => person !== winner).map(async (person) => Number((await state(person.page)).values.mine[scoreId])));
+    expect(boardValues.map((value) => Number(value.replace(/\s/g, '')))).toEqual(expected.sort((a, b) => b - a));
+    await boardPage.close();
+    const xlsx = await page.request.get(`${creatorPath}/export.xlsx`);
+    expect(xlsx.ok(), await xlsx.text()).toBe(true);
+    expect((await xlsx.body()).subarray(0, 2).toString()).toBe('PK');
 
     // Организатор завершает игру: страница игры остаётся только для чтения — писать и входить нельзя, состояние читается.
     await page.getByTestId('room-finish').click();
