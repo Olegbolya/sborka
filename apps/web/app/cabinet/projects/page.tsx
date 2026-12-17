@@ -102,15 +102,12 @@ export default function ProjectsPage() {
     let active = true;
     setLoading(true);
     setError('');
-    const params = new URLSearchParams();
-    if (search) params.set('search', search);
-    if (statusFilter) params.set('status', statusFilter);
-    apiFetch<Project[]>(`/projects?${params}`)
+    apiFetch<Project[]>('/projects')
       .then((data) => { if (active) setProjects(data); })
       .catch((e: Error) => { if (active) setError(e.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [search, statusFilter, version]);
+  }, [version]);
 
   useEffect(() => {
     let active = true;
@@ -167,6 +164,12 @@ export default function ProjectsPage() {
     } catch (e) { setError((e as Error).message); }
   }
 
+  // Search and status apply to this list only; «Моё творчество» needs all projects for its editor links.
+  const searchTerm = search.toLowerCase();
+  const visibleProjects = projects.filter((project) =>
+    (!statusFilter || project.status === statusFilter) && project.title.toLowerCase().includes(searchTerm),
+  );
+
   return (
     <>
     <CabinetHeader current="projects" />
@@ -212,13 +215,13 @@ export default function ProjectsPage() {
       </div>
 
       {loading && <p style={s.empty}>Загрузка...</p>}
-      {!loading && projects.length === 0 && (
+      {!loading && visibleProjects.length === 0 && (
         <p style={s.empty}>
           {search || statusFilter ? 'Ничего не найдено' : 'Сборок нет — создайте первую в мастере или сразу в редакторе.'}
         </p>
       )}
 
-      {projects.toSorted(projectSorters[sort]).map((p) => (
+      {visibleProjects.toSorted(projectSorters[sort]).map((p) => (
         <div key={p.id} style={s.card}>
           <CoverThumb id={p.previewMediaId ?? null} />
           <div style={s.cardInfo}>
