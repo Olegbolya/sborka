@@ -56,6 +56,33 @@ test.describe('D-01 · шапка кабинета', () => {
     await page.screenshot({ path: `${SHOTS}/account-plan-${info.project.name}.png`, fullPage: false });
   });
 
+  test('D-01/D-11 · фильтры сборок не убирают выбор редактора в «Моём творчестве»', async ({ page }) => {
+    await loginAndOnboard(page, freshUser('Творчество и фильтры'));
+    const north = await seedProject(page, undefined, 'Север');
+    const south = await seedProject(page, undefined, 'Юг');
+    await page.goto('/cabinet/projects');
+    const editors = page.getByRole('link', { name: 'Редактор', exact: true });
+    await expect(editors).toHaveCount(2);
+
+    const creative = page.getByRole('region', { name: 'Моё творчество' });
+    await creative.getByRole('combobox', { name: 'Раздел' }).selectOption('elements');
+    const editor = creative.getByRole('link', { name: 'Открыть редактор' });
+    const project = creative.getByRole('combobox', { name: 'Сборка' });
+    await project.selectOption(north.id);
+    await expect(editor).toHaveAttribute('href', `/app/projects/${north.id}/edit`);
+
+    await page.getByLabel('Поиск по названию', { exact: true }).fill('ЮГ');
+    await expect(editors).toHaveCount(1);
+    await expect(editors.first()).toHaveAttribute('href', `/app/projects/${south.id}/edit`);
+    await expect(editor).toHaveAttribute('href', `/app/projects/${north.id}/edit`);
+
+    await page.getByLabel('Фильтр по статусу').selectOption('PUBLISHED');
+    await expect(editors).toHaveCount(0);
+    await expect(page.getByText('Ничего не найдено', { exact: true })).toBeVisible();
+    await expect(project).toHaveValue(north.id);
+    await expect(editor).toHaveAttribute('href', `/app/projects/${north.id}/edit`);
+  });
+
   test('D-01 · сортировка и предпросмотр, D-11 · темы в списке, поиск и переименование', async ({ page }, info) => {
     await loginAndOnboard(page, freshUser('Мои сборки'));
     const north = await seedProject(page, undefined, 'Север');
