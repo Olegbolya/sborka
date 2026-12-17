@@ -202,40 +202,33 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const provider = withPromo ? this.provider : this.requireProvider();
     const priced = await this.priceOrder(userId, body);
     const { kind, description } = priced;
-    let { amountKop, item } = priced;
-    let redemptionId: string | null = null;
-    if (withPromo) {
-      const r = await this.promos.reserve(userId, body.promo, kind, amountKop);
-      redemptionId = r.redemptionId;
-      item = { ...item, promo: r.code, listPriceKop: r.listKop, discountKop: r.discountKop };
-      amountKop = r.finalKop;
+    const { order, amountKop, item } = await this.db.transaction(async (tx) => {
+      const promo = withPromo ? await this.promos.reserve(tx, userId, body.promo, kind, priced.amountKop) : null;
+      const amountKop = promo?.finalKop ?? priced.amountKop;
+      const item = promo ? { ...priced.item, promo: promo.code, listPriceKop: promo.listKop, discountKop: promo.discountKop } : priced.item;
       if (amountKop > 0 && !provider) {
-        await this.promos.release({ redemptionId });
         throw fail(503, 'PAYMENTS_UNAVAILABLE', 'Оплата пока не подключена. Попробуйте позже.');
       }
-    }
-    const [order] = await this.db
-      .insert(schema.orders)
-      .values({ userId, kind, item, amountKop, provider: amountKop === 0 ? 'promo' : provider!.name })
-      .returning({ id: schema.orders.id })
-      .catch(async (e: unknown) => {
-        if (redemptionId) await this.promos.release({ redemptionId });
-        throw e;
-      });
-    if (redemptionId) await this.promos.attach(redemptionId, order!.id);
-    const returnUrl = kind === 'PASS' ? `${this.config.webUrl}/app/projects/${String(item.projectId)}/edit?paid=${order!.id}` : `${this.config.webUrl}/cabinet/billing?order=${order!.id}`;
+      const [made] = await tx.insert(schema.orders)
+        .values({ userId, kind, item, amountKop, provider: amountKop === 0 ? 'promo' : provider!.name })
+        .returning({ id: schema.orders.id });
+      if (promo) await this.promos.attach(tx, promo.redemptionId, made!.id);
+      return { order: made!, amountKop, item };
+    });
+    const returnUrl = kind === 'PASS' ? `${this.config.webUrl}/app/projects/${String(item.projectId)}/edit?paid=${order.id}` : `${this.config.webUrl}/cabinet/billing?order=${order.id}`;
     // A free pass by a promo code: nothing to pay, the rights are given at once, the same way as after a payment.
     if (amountKop === 0) {
-      await this.markPaid(order!.id);
-      return { orderId: order!.id, confirmationUrl: returnUrl };
+      await this.markPaid(order.id);
+      return { orderId: order.id, confirmationUrl: returnUrl };
     }
     try {
-      const created = await provider!.createPayment({ orderId: order!.id, amountKop, description, returnUrl });
-      await this.db.update(schema.orders).set({ providerPaymentId: created.providerPaymentId }).where(eq(schema.orders.id, order!.id));
-      return { orderId: order!.id, confirmationUrl: created.confirmationUrl };
+      const created = await provider!.createPayment({ orderId: order.id, amountKop, description, returnUrl });
+      await this.db.update(schema.orders).set({ providerPaymentId: created.providerPaymentId }).where(eq(schema.orders.id, order.id));
+      return { orderId: order.id, confirmationUrl: created.confirmationUrl };
     } catch (e) {
-      await this.db.update(schema.orders).set({ status: 'CANCELED' }).where(eq(schema.orders.id, order!.id));
-      await this.promos.release({ orderId: order!.id });
+      const canceled = await this.db.update(schema.orders).set({ status: 'CANCELED' })
+        .where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, 'PENDING'))).returning({ id: schema.orders.id });
+      if (canceled.length > 0) await this.promos.release({ orderId: order.id });
       if (e instanceof PaymentProviderError) throw fail(502, 'PAYMENTS_FAILED', 'Платёжный сервис сейчас не отвечает. Попробуйте позже.', e);
       throw e;
     }
@@ -482,8 +475,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         .returning();
       if (!order) return { ok: true as const, duplicate: true };
       await tx.update(schema.entitlements).set({ validTo: now }).where(eq(schema.entitlements.sourceOrderId, order.id));
-      const item = order.item as { planCode?: string; period?: 'MONTH' | 'YEAR' };
-      if (order.kind === 'SUBSCRIPTION' && order.userId && item.planCode) {
+      const item = order.item as { planCode?: string; period?: 'MONTH' | 'YEAR'; paidAfterCancel?: boolean };
+      if (order.kind === 'SUBSCRIPTION' && order.userId && item.planCode && item.paidAfterCancel !== true) {
         // ADR-126: the refunded period is taken back from the tariff (other paid periods of it stay); the queue moves up.
         await takeBackSubscription(tx, order.userId, item.planCode, item.period === 'YEAR' ? 12 : 1, now);
       }

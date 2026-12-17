@@ -349,6 +349,11 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(late.item).toMatchObject({ paidAfterCancel: true });
     expect(await subsNow()).toBe(before + 1);
     expect(t.alerts.slice(alertsBefore).map((a) => a.title)).toContain('Оплачен отменённый заказ — верните деньги');
+    const subscriptions = () => db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId));
+    const beforeRefund = await subscriptions();
+    await notify(t, { event: 'refund.succeeded', object: { id: 'rf-late', payment_id: late.providerPaymentId, status: 'succeeded' } }).expect(200);
+    expect((await statusOf(first)).status).toBe('REFUNDED');
+    expect(await subscriptions()).toEqual(beforeRefund);
     // Третий раз тот же код не принимается.
     const again = await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'YEAR', promo: promo.code }).expect(400);
     expect(again.body.error.code).toBe('PROMO_USED');
@@ -446,6 +451,19 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(results.filter((r) => r.status === 201)).toHaveLength(1);
     expect(results.filter((r) => r.status === 400)).toHaveLength(4);
     expect((await promoRow(last.id)).activations).toBe(1);
+  });
+
+  it('P7.5 · параллельные заявки одного пользователя оставляют один заказ с активным резервом', async () => {
+    const { cookie, userId } = await login(t, db);
+    const promo = await makePromo({ maxActivations: 1 });
+    const body = { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH', promo: promo.code };
+    const replies = await Promise.all([order(t, cookie, body).expect(201), order(t, cookie, body).expect(201)]);
+    const ids = replies.map((reply) => (reply.body as { orderId: string }).orderId);
+    const orders = await db.db.select().from(schema.orders).where(eq(schema.orders.userId, userId));
+    expect(orders.filter((row) => ids.includes(row.id)).map((row) => row.status).sort()).toEqual(['CANCELED', 'PENDING']);
+    const [active] = orders.filter((row) => ids.includes(row.id) && row.status === 'PENDING');
+    expect(await db.db.select().from(schema.promoRedemptions).where(eq(schema.promoRedemptions.promoId, promo.id))).toMatchObject([{ orderId: active!.id }]);
+    expect((await promoRow(promo.id)).activations).toBe(1);
   });
 
   it('P7.5 · админка промокодов: только администратор; проверка полей; повтор кода отклонён; выключение и лимит правятся, вид скидки — нет; всё в журнале', async () => {

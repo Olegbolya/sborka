@@ -145,6 +145,38 @@ describe('PL-27 · PL-29 · комната «Совместной игры»: з
     expect(((await browser('get', `/rooms/${code}`).expect(200)).body as RoomView).full).toBe(true);
   });
 
+  it('PL-08 · PL-09 · вход в защищённую комнату и загрузка её сборки требуют пароль и подтверждение возраста', async () => {
+    const { owner, id, code } = await startRoom();
+    const path = `/rooms/${code}`;
+    const prior = await join(code, 'Старый участник');
+    expect(prior.res.status).toBe(200);
+    await call(owner.cookie, 'patch', `/projects/${id}/access-settings`, { password: 'секрет комнаты', age18: true }).expect(200);
+    expect((await browser('get', path).expect(200)).body).toMatchObject({ passwordRequired: true, ageRequired: true });
+    await browser('get', `${path}/play`, prior.key).expect(403);
+
+    const guest = { name: 'Участник', consent: true, password: 'секрет комнаты' };
+    await browser('post', `${path}/join`, undefined, { ...guest, password: undefined }).expect(403);
+    await browser('post', `${path}/join`, undefined, guest).expect(403);
+    const entered = await browser('post', `${path}/join`, undefined, { ...guest, age18: true }).expect(200);
+    const unlock = (entered.body as { unlock: string }).unlock;
+    const key = keyOf(entered);
+    expect(unlock).toBeTruthy();
+    expect(key).toBeTruthy();
+    await browser('get', `${path}/play`, key).set('X-Play-Unlock', unlock).expect(403);
+    const open = await browser('get', `${path}/play`, key).set('X-Play-Unlock', unlock).set('X-Play-Age', '1').expect(200);
+    expect(open.body).toMatchObject({ state: 'ok', projectId: id, mediaKey: expect.any(String) });
+    await browser('post', `/play/${id}/sessions`, key, { room: code, unlock, age18: true }).expect(201);
+  });
+
+  it('D-25 · параллельный запуск игр учитывает общий лимит организатора', async () => {
+    const { owner, id } = await project();
+    const path = `/projects/${id}/rooms`;
+    const runs = await Promise.all([call(owner.cookie, 'post', path), call(owner.cookie, 'post', path)]);
+    expect(runs.map((run) => run.status).sort()).toEqual([201, 402]);
+    const listed = (await call(owner.cookie, 'get', path).expect(200)).body as { rooms: Summary[] };
+    expect(listed.rooms).toHaveLength(1);
+  });
+
   it('PL-27 · толпа у QR не переполняет комнату: 14 одновременных входов при лимите 10 — ровно 10 участников', async () => {
     const { code } = await startRoom();
     const results = await Promise.all(Array.from({ length: 14 }, (_, i) => join(code, `Игрок ${i + 1}`)));

@@ -3,6 +3,7 @@ import { type Screen, type Variable } from '@blokum/schema';
 import { useCallback, useRef } from 'react';
 import { api, errorText } from '../../lib/api-browser';
 import { copyScreen, pasteScreen } from '../../lib/editor/clipboard';
+import { loadEditorFonts } from '../../lib/editor/fonts';
 import { useEnv } from './context';
 
 export interface TemplateItem { id: string; name: string; category: string | null; coverMediaId: string | null; isSystem: boolean }
@@ -13,7 +14,7 @@ export interface TemplateContent { id: string; name: string; screens: Screen[]; 
  * «Шаблоны» и поиска вкладки «Добавить» (E-14).
  */
 export function useInsertTemplateScreen(): (content: TemplateContent, fromScreenId: string) => Promise<void> {
-  const { flash, store } = useEnv();
+  const { flash, media, store } = useEnv();
   const inserting = useRef(false);
   return useCallback(
     async (content: TemplateContent, fromScreenId: string) => {
@@ -37,6 +38,7 @@ export function useInsertTemplateScreen(): (content: TemplateContent, fromScreen
         if (created) {
           target.selectScreen(created);
           flash('Экран вставлен после текущего.', 'ok');
+          void Promise.allSettled([media.load(), loadEditorFonts()]);
         } else flash('Не удалось вставить: в сборке уже 50 экранов или слишком много переменных.', 'error');
       } catch (e) {
         flash(errorText(e), 'error');
@@ -44,6 +46,6 @@ export function useInsertTemplateScreen(): (content: TemplateContent, fromScreen
         inserting.current = false;
       }
     },
-    [store, flash],
+    [store, flash, media],
   );
 }

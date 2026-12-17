@@ -267,18 +267,23 @@ export class PlayService {
     return null;
   }
 
-  private unlocked(p: Awaited<ReturnType<PlayService['published']>>, token: string | undefined): boolean {
+  private unlocked(p: { id: string; settings: ProjectSettings }, token: string | undefined): boolean {
     return !p.settings.passwordHash || checkUnlockToken(this.config.totpSecretKey, p.id, p.settings.passwordHash, token);
   }
 
   /** The open project of a published version for a participant who is already in it (resuming a passage). */
-  async openFor(projectId: string, versionId: string): Promise<PlayOpen> {
+  async openFor(projectId: string, versionId: string, roomProof?: { unlock?: string | undefined; age18?: boolean }): Promise<PlayOpen> {
     const [row] = await this.db
       .select({ slug: schema.projects.slug, ownerId: schema.projects.ownerId, title: schema.projects.title, isAdvertising: schema.projects.isAdvertising, adMarking: schema.projects.adMarking, settings: schema.projects.settings, document: schema.projectVersions.document })
       .from(schema.projectVersions)
       .innerJoin(schema.projects, eq(schema.projects.id, schema.projectVersions.projectId))
       .where(and(eq(schema.projectVersions.id, versionId), eq(schema.projects.id, projectId)));
     if (!row) throw unavailable();
+    if (roomProof) {
+      const settings = row.settings as ProjectSettings;
+      if (!this.unlocked({ id: projectId, settings }, roomProof.unlock)) throw fail(403, 'PASSWORD_REQUIRED', 'Нужен пароль.');
+      if (settings.age18 && roomProof.age18 !== true) throw fail(403, 'AGE_REQUIRED', 'Нужно подтвердить возраст.');
+    }
     const doc = row.document as unknown as ProjectDocument;
     const limits = (await this.entitlements.limitsOfProject(row.ownerId, projectId)).plan.limits;
     const fontsMap = await this.fontsOf(row.ownerId, doc);
@@ -370,7 +375,26 @@ export class PlayService {
   /** PL-08, PL-09 · «Войти»: the password and/or the confirmation of age; the answer is the open project with the proof of the password. */
   async enter(slug: string, body: { password?: unknown; age18?: unknown }, ip: string): Promise<PlayView> {
     const p = await this.published({ slug });
-    if (p.settings.passwordHash) {
+    const token = await this.passwordProof(p, body.password, ip);
+    const next = await this.view(slug, { unlock: token, ageConfirmed: body.age18 === true });
+    return token ? { ...next, unlock: token } : next;
+  }
+
+  /** PL-08, PL-09 · rooms use the same password proof and age confirmation as the published project. */
+  async requireRoomAccess(projectId: string, body: { unlock?: unknown; password?: unknown; age18?: unknown }, ip?: string): Promise<string | undefined> {
+    const p = await this.published({ projectId });
+    let unlock = typeof body.unlock === 'string' ? body.unlock : undefined;
+    if (!this.unlocked(p, unlock)) {
+      if (ip === undefined || typeof body.password !== 'string' || body.password === '') throw fail(403, 'PASSWORD_REQUIRED', 'Нужен пароль.');
+      unlock = await this.passwordProof(p, body.password, ip);
+    }
+    if (p.settings.age18 && body.age18 !== true) throw fail(403, 'AGE_REQUIRED', 'Нужно подтвердить возраст.');
+    return p.settings.passwordHash ? unlock : undefined;
+  }
+
+  private async passwordProof(p: { id: string; settings: ProjectSettings }, password: unknown, ip: string): Promise<string | undefined> {
+    const passwordHash = p.settings.passwordHash;
+    if (passwordHash) {
       const key = `${ip}:${p.id}`;
       // ADR-132: once a minute the windows that are over are dropped, so the map holds only the last ten minutes.
       const nowMs = Date.now();
@@ -381,15 +405,14 @@ export class PlayService {
       const t = this.tries.get(key);
       const fresh = t && Date.now() - t.since < PASSWORD_WINDOW_MS ? t : { n: 0, since: Date.now() };
       if (fresh.n >= PASSWORD_TRIES) throw fail(429, 'TOO_MANY_ATTEMPTS', 'Слишком много попыток. Подождите несколько минут.');
-      if (typeof body.password !== 'string' || !(await verifyPassword(body.password, p.settings.passwordHash))) {
+      if (typeof password !== 'string' || !(await verifyPassword(password, passwordHash))) {
         this.tries.set(key, { n: fresh.n + 1, since: fresh.since });
         throw fail(403, 'WRONG_PASSWORD', 'Неверный пароль.');
       }
       this.tries.delete(key);
+      return unlockToken(this.config.totpSecretKey, p.id, passwordHash);
     }
-    const token = p.settings.passwordHash ? unlockToken(this.config.totpSecretKey, p.id, p.settings.passwordHash) : undefined;
-    const next = await this.view(slug, { unlock: token, ageConfirmed: body.age18 === true });
-    return token ? { ...next, unlock: token } : next;
+    return undefined;
   }
 
   /** PL-08, PL-09 · ADR-132 · the project is behind a gate: a password or «Мне есть 18». */

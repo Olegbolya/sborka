@@ -82,6 +82,7 @@ export class AccountMergeService {
       for (const table of ['projects', 'themes', 'templates', 'saved_elements', 'fonts', 'media']) {
         await tx.execute(sql`update ${sql.identifier(table)} set owner_id = ${a} where owner_id = ${b}`);
       }
+      await tx.update(schema.rooms).set({ organizerId: a }).where(eq(schema.rooms.organizerId, b));
       await tx.execute(sql`update project_versions set created_by_id = ${a} where created_by_id = ${b}`);
       for (const table of ['orders', 'subscriptions', 'entitlements', 'notifications', 'appeals', 'passage_digest_queue', 'support_questions']) {
         await tx.execute(sql`update ${sql.identifier(table)} set user_id = ${a} where user_id = ${b}`);

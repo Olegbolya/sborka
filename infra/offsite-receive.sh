@@ -47,14 +47,23 @@ case "$CMD" in
   put)
     NAME="${ARGS[1]:-}"
     printf '%s' "$NAME" | grep -Eq "$NAME_RE" || fail "недопустимое имя файла: $NAME" 2
+    exec 9>"$COPIES_DIR/.receive.lock"
+    flock 9
     COPY="${NAME%.sha256}"; COPY="${COPY%.counts}"
     [ ! -e "$COPIES_DIR/$COPY.sha256" ] || fail "копия $COPY уже проверена — заменять её нельзя"
+    if [ "$NAME" = "$COPY.sha256" ]; then
+      [ -f "$COPIES_DIR/$COPY" ] || fail "сначала нужна сама копия $COPY"
+    fi
     STAMP_DAY="${COPY:7:8}"
     [ "$STAMP_DAY" -le "$(date -d tomorrow +%Y%m%d)" ] || fail "дата в имени $COPY позже завтрашней" 2
     LIMIT="$MAX_BYTES"
     case "$NAME" in *.sha256 | *.counts) LIMIT=65536 ;; esac
     FREE="$(df -PB1 "$COPIES_DIR" | awk 'NR==2 {print $4}')"
     [ "$FREE" -gt "$MIN_FREE" ] || fail "на диске меньше $MIN_FREE байт свободно — копия не принята"
+    BLOCK="$(stat -f -c %S "$COPIES_DIR")"
+    DISK_LIMIT="$(((FREE - MIN_FREE) / BLOCK * BLOCK - 1))"
+    [ "$DISK_LIMIT" -gt 0 ] || fail "на диске мало свободного места — копия не принята"
+    if [ "$DISK_LIMIT" -lt "$LIMIT" ]; then LIMIT="$DISK_LIMIT"; fi
     TMP="$COPIES_DIR/.$NAME.partial"
     trap 'rm -f "$TMP"' EXIT
     rm -f "$TMP"
@@ -73,7 +82,6 @@ case "$CMD" in
     case "$NAME" in
       *.sha256)
         COPY="${NAME%.sha256}"
-        [ -f "$COPIES_DIR/$COPY" ] || fail "сначала нужна сама копия $COPY"
         # В .sha256 должна быть ровно одна строка «сумма  имя» именно этой копии — иначе sha256sum -c проверил бы чужой файл.
         LINE="$(cat "$COPIES_DIR/$NAME")"
         printf '%s\n' "$LINE" | grep -Eq "^[0-9a-f]{64}  ${COPY//./\\.}\$" || { rm -f "$COPIES_DIR/$COPY" "$COPIES_DIR/$NAME"; fail "неверный файл контрольной суммы для $COPY"; }
@@ -83,7 +91,11 @@ case "$CMD" in
         fi
         echo "принято: $COPY ($(stat -c %s "$COPIES_DIR/$COPY") байт), контрольная сумма совпала"
         # Хранение: последние KEEP проверенных копий со своими файлами сверки.
-        find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age' -printf '%f\n' | sort -r | tail -n +"$((KEEP + 1))" |
+        find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age.sha256' -printf '%f\n' |
+          while IFS= read -r marker; do
+            old="${marker%.sha256}"
+            if [ -f "$COPIES_DIR/$old" ]; then printf '%s\n' "$old"; fi
+          done | sort -r | tail -n +"$((KEEP + 1))" |
           while IFS= read -r old; do
             rm -f -- "$COPIES_DIR/$old" "$COPIES_DIR/$old.sha256" "$COPIES_DIR/$old.counts"
             echo "удалена старая копия: $old"

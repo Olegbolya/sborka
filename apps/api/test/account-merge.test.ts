@@ -112,10 +112,13 @@ describe('A-06 · способы входа и объединение аккау
     expect(b.userId).not.toBe(a.userId);
     // У второго аккаунта: две сборки (одна удалена), тема, подписка «Автор», заказ, расход за месяц, привязка ВКонтакте для сообщений.
     const now = new Date();
-    await db.db.insert(schema.projects).values([
+    const [project] = await db.db.insert(schema.projects).values([
       { ownerId: b.userId, title: 'Квиз из Яндекса', slug: `ya-${Date.now()}` },
       { ownerId: b.userId, title: 'Удалённая', slug: `ya-del-${Date.now()}`, deletedAt: now },
-    ]);
+    ]).returning({ id: schema.projects.id });
+    const [version] = await db.db.insert(schema.projectVersions).values({ projectId: project!.id, number: 1, document: { schemaVersion: 1 }, schemaVersion: 1, sha256: 'test-version', kind: 'PUBLISHED', createdById: b.userId }).returning({ id: schema.projectVersions.id });
+    const [room] = await db.db.insert(schema.rooms).values({ projectId: project!.id, versionId: version!.id, organizerId: b.userId, code: 'merge-room', maxMembers: 10 }).returning({ id: schema.rooms.id });
+    await db.db.insert(schema.roomMembers).values({ roomId: room!.id, name: 'Участник' });
     await db.db.insert(schema.themes).values({ ownerId: b.userId, name: 'Тема из Яндекса', tokens: {} });
     await db.db.insert(schema.subscriptions).values({ userId: b.userId, planCode: 'AUTHOR', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: now, currentPeriodEnd: new Date(now.getTime() + 20 * 86_400_000) });
     await db.db.insert(schema.orders).values({ userId: b.userId, kind: 'SUBSCRIPTION', item: { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH' }, amountKop: 19900, provider: 'yookassa', providerPaymentId: `p-${Date.now()}`, status: 'PAID', paidAt: now });
@@ -138,6 +141,8 @@ describe('A-06 · способы входа и объединение аккау
     await http().post(`/${API_PREFIX}/auth/account/merge`).set('Cookie', a.cookie).set('X-Blokum-CSRF', '1').send({ token }).expect(200);
     expect(await db.db.select().from(schema.users).where(eq(schema.users.id, b.userId))).toHaveLength(0);
     expect((await db.db.select().from(schema.projects).where(eq(schema.projects.ownerId, a.userId))).map((p) => p.title).sort()).toEqual(['Квиз из Яндекса', 'Удалённая']);
+    expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.id, room!.id))).toMatchObject([{ organizerId: a.userId, code: 'merge-room' }]);
+    expect(await db.db.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, room!.id))).toMatchObject([{ name: 'Участник' }]);
     expect(await db.db.select().from(schema.themes).where(eq(schema.themes.ownerId, a.userId))).toHaveLength(1);
     expect(await db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, a.userId))).toHaveLength(1);
     expect(await db.db.select().from(schema.orders).where(eq(schema.orders.userId, a.userId))).toHaveLength(1);

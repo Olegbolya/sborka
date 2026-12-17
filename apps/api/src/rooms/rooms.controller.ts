@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Ip, Param, Post, Query, Body, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Headers, HttpCode, Inject, Ip, Param, Post, Query, Body, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
@@ -73,10 +73,10 @@ export class RoomsController {
   /** PL-27 · «Войти в игру»: a nick and the consent; the same browser comes back as the same member. */
   @Post(':code/join')
   @HttpCode(200)
-  async join(@Param('code') code: string, @Body() body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
-    const { view, key } = await this.rooms.join(code, body ?? {}, cookieOf(req, roomCookieName(code)), ip);
+  async join(@Param('code') code: string, @Body() body: Parameters<RoomsService['join']>[1], @Req() req: Request, @Res({ passthrough: true }) res: Response, @Ip() ip: string) {
+    const { view, key, unlock } = await this.rooms.join(code, body ?? {}, cookieOf(req, roomCookieName(code)), ip);
     if (key) res.setHeader('Set-Cookie', `${roomCookieName(code)}=${key}; Path=${roomCookiePath(code)}; HttpOnly; SameSite=Lax; Max-Age=${ROOM_COOKIE_MAX_AGE_S}${this.secure() ? '; Secure' : ''}`);
-    return view;
+    return unlock ? { ...view, unlock } : view;
   }
 
   /** PL-29 · «Покинуть игру». */
@@ -144,8 +144,9 @@ export class RoomsController {
 
   /** PL-28 · the project of the room for its member: the version of the game, without the key of answers. */
   @Get(':code/play')
-  play(@Param('code') code: string, @Req() req: Request) {
-    return this.roomState.playOf(code, cookieOf(req, roomCookieName(code)));
+  play(@Param('code') code: string, @Req() req: Request, @Res({ passthrough: true }) res: Response, @Headers('x-play-unlock') unlock: string | undefined, @Headers('x-play-age') age: string | undefined) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.roomState.playOf(code, cookieOf(req, roomCookieName(code)), { unlock, age18: age === '1' });
   }
 
   /** PL-30 · a member opened another member's card: the event «просмотр профиля». */

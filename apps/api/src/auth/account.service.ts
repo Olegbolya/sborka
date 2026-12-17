@@ -281,10 +281,12 @@ export class AccountService {
   async deleteAccount(userId: string): Promise<void> {
     const now = new Date();
     await this.db.transaction(async (tx) => {
-      await tx
+      const [deleted] = await tx
         .update(schema.users)
         .set({ status: 'DELETED', deletedAt: now })
-        .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)));
+        .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)))
+        .returning({ id: schema.users.id });
+      if (!deleted) return;
 
       // Close all published/draft projects immediately (A-05: сборки снимаются сразу).
       await tx
@@ -313,22 +315,25 @@ export class AccountService {
     if (user.status !== 'DELETED' || !user.deletedAt) {
       throw new ForbiddenException({ error: { code: 'NOT_DELETED', message: 'Аккаунт не удалён' } });
     }
-    const graceCutoff = new Date(user.deletedAt.getTime() + DELETE_GRACE_DAYS * 24 * 60 * 60 * 1000);
+    const deletedAt = user.deletedAt;
+    const graceCutoff = new Date(deletedAt.getTime() + DELETE_GRACE_DAYS * 24 * 60 * 60 * 1000);
     if (new Date() > graceCutoff) {
       throw new ForbiddenException({ error: { code: 'GRACE_PERIOD_EXPIRED', message: 'Срок восстановления истёк' } });
     }
 
     await this.db.transaction(async (tx) => {
-      await tx
+      const [restored] = await tx
         .update(schema.users)
         .set({ status: 'ACTIVE', deletedAt: null })
-        .where(eq(schema.users.id, userId));
+        .where(and(eq(schema.users.id, userId), eq(schema.users.status, 'DELETED'), eq(schema.users.deletedAt, deletedAt)))
+        .returning({ id: schema.users.id });
+      if (!restored) throw new ForbiddenException({ error: { code: 'NOT_DELETED', message: 'Аккаунт не удалён' } });
 
       await tx
         .update(schema.projects)
         .set({ status: 'DRAFT', deletedAt: null })
         // Review P11.7-1, В-3: what the moderators took down stays taken down; only what the deletion closed comes back.
-        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED'), notInArray(schema.projects.moderationStatus, ['FLAGGED', 'BLOCKED'])));
+        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED'), eq(schema.projects.deletedAt, deletedAt), notInArray(schema.projects.moderationStatus, ['FLAGGED', 'BLOCKED'])));
     });
   }
 

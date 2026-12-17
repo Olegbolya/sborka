@@ -365,17 +365,21 @@ describe('A-03, A-05, D-10 · Аккаунт', () => {
     await request(t.http()).get(`/${API_PREFIX}/projects`).set('Cookie', cookie).expect(403);
   });
 
-  it('A-05 · восстановление не возвращает сборку, снятую модерацией (ревью P11.7-1, В-3)', async () => {
+  it('A-05 · восстановление возвращает сборку, закрытую удалением аккаунта, и сохраняет прежнюю корзину и статус модерации', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp('+79991240023');
     const [u] = await db.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.phoneE164, '+79991240023'));
     const [mine] = await db.db.insert(schema.projects).values({ ownerId: u!.id, title: 'Своя', slug: `svoya-${Date.now()}`, status: 'PUBLISHED' }).returning();
     const [banned] = await db.db.insert(schema.projects).values({ ownerId: u!.id, title: 'Снята', slug: `snyata-${Date.now()}`, status: 'CLOSED', moderationStatus: 'BLOCKED' }).returning();
+    const deletedAt = new Date(Date.now() - 3600_000);
+    const [trashed] = await db.db.insert(schema.projects).values({ ownerId: u!.id, title: 'В корзине', slug: `trash-${Date.now()}`, status: 'CLOSED', deletedAt }).returning();
     await request(t.http()).delete(`/${API_PREFIX}/auth/account`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
     await request(t.http()).post(`/${API_PREFIX}/auth/account/restore`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
     const status = async (id: string) => (await db.db.select({ s: schema.projects.status }).from(schema.projects).where(eq(schema.projects.id, id)))[0]!.s;
     expect(await status(mine!.id)).toBe('DRAFT');
     expect(await status(banned!.id)).toBe('CLOSED');
+    const [old] = await db.db.select().from(schema.projects).where(eq(schema.projects.id, trashed!.id));
+    expect(old).toMatchObject({ status: 'CLOSED', deletedAt });
   });
 
   it('A-05 · POST /auth/account/restore → восстанавливает аккаунт в течение 30 дней', async () => {

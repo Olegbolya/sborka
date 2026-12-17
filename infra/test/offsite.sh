@@ -62,6 +62,7 @@ head -c 1000 /dev/urandom | receive "put blokum-20261108-032001.dump.age" >/dev/
 (cd "$BACKUP_DIR" && sha256sum blokum-20261101-032001.dump.age) | sed 's/20261101/20261108/' | receive "put blokum-20261108-032001.dump.age.sha256" 2>/dev/null && die "чужая сумма принята"
 test ! -e "$COPIES_DIR/blokum-20261108-032001.dump.age" || die "копия с чужой суммой осталась"
 echo "0000000000000000000000000000000000000000000000000000000000000000  blokum-20261109-032001.dump.age" | receive "put blokum-20261109-032001.dump.age.sha256" 2>/dev/null && die "сумма без копии принята"
+test ! -e "$COPIES_DIR/blokum-20261109-032001.dump.age.sha256" || die "сумма без копии осталась"
 pass "контрольная сумма без копии или от другой копии отклонена"
 
 # 4б. Проверенную копию нельзя заменить или удалить подставной суммой (защита от взломанного VPS).
@@ -89,10 +90,12 @@ if echo x | MIN_FREE=999999999999999 COPIES_DIR="$COPIES_DIR" SSH_ORIGINAL_COMMA
 test -z "$(find "$COPIES_DIR" -name '*2026111[0-4]*' -o -name '.*partial')" || die "остались обрывки"
 pass "файл больше предела, пустой, большой .counts, переполнение папки и диска отклонены, обрывков нет"
 
-# 6. Хранятся последние KEEP копий.
+# 6. Хранятся последние KEEP проверенных копий, незавершённая передача их не вытесняет.
+echo partial | receive "put blokum-20261108-000001.dump.age" >/dev/null
 for d in 04 05 06 07; do make_copy "202611$d-032001" "$((30 + 10#$d))"; KEEP=2 bash "$ROOT/infra/backup-offsite.sh" >/dev/null; done
-test "$(receive list | wc -l)" = 2 || die "хранение: $(receive list)"
-receive list | grep -q 20261107 || die "удалена свежая копия"
+test -f "$COPIES_DIR/blokum-20261106-032001.dump.age" || die "незавершённая передача вытеснила проверенную копию за 6 ноября"
+test -f "$COPIES_DIR/blokum-20261107-032001.dump.age" || die "удалена свежая копия за 7 ноября"
+test "$(find "$COPIES_DIR" -name '*.dump.age.sha256' | wc -l)" = 2 || die "лишние проверенные копии"
 test "$(find "$COPIES_DIR" -name '*.counts' | wc -l)" = 2 || die "остались лишние .counts"
 pass "хранятся только последние копии"
 
