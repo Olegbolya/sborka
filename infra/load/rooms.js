@@ -40,6 +40,7 @@ export const options = {
     // N-02, P13.14: 95-й процентиль ответа `GET /rooms/{код}/state` ниже 300 мс при 200 участниках.
     state_request_ms: ['p(95)<300'],
     http_req_failed: ['rate<0.01'],
+    members_joined: [`count==${VUS}`],
     members_join_failed: ['count==0'],
   },
 };
@@ -55,33 +56,36 @@ export function setup() {
 }
 
 // У каждого виртуального участника своё состояние: он вошёл один раз и дальше опрашивает.
-let me = null;
+let memberParams = null;
 let since = 0;
 let polls = 0;
 
 function join(code) {
   const name = `Игрок ${__VU}`;
   const res = http.post(`${API}/rooms/${code}/join`, JSON.stringify({ name, consent: true }), { headers });
-  const ok = check(res, { 'вход в игру': (r) => r.status === 200 });
+  const key = `bk_room_${code}`;
+  const cookie = res.cookies[key]?.[0]?.value;
+  const ok = check(res, { 'вход в игру': (r) => r.status === 200 && Boolean(cookie) });
   if (!ok) {
     joinFailed.add(1);
-    return false;
+    return null;
   }
   joined.add(1);
-  return true;
+  // The load runner calls the local HTTP listener; production sends a Secure cookie.
+  return { headers: { ...headers, Cookie: `${key}=${cookie}` } };
 }
 
 export default function () {
   const code = CODES[(__VU - 1) % CODES.length];
-  if (me === null) {
-    if (!join(code)) {
+  if (memberParams === null) {
+    memberParams = join(code);
+    if (memberParams === null) {
       sleep(POLL_S);
       return;
     }
-    me = true;
   }
 
-  const res = http.get(`${API}/rooms/${code}/state?since=${since}`, { tags: { name: 'state' } });
+  const res = http.get(`${API}/rooms/${code}/state?since=${since}`, { ...memberParams, tags: { name: 'state' } });
   stateTime.add(res.timings.duration);
   if (!check(res, { 'состояние отвечает': (r) => r.status === 200 })) {
     sleep(POLL_S);
@@ -96,15 +100,15 @@ export default function () {
     if (vote.status !== 'OPEN' || !vote.canVote || vote.myVote) continue;
     const candidate = (vote.candidates || []).find((c) => c.id !== state.me.id);
     if (!candidate) continue;
-    const ballot = http.post(`${API}/rooms/${code}/votes/${vote.id}/ballot`, JSON.stringify({ candidateId: candidate.id }), { headers });
+    const ballot = http.post(`${API}/rooms/${code}/votes/${vote.id}/ballot`, JSON.stringify({ candidateId: candidate.id }), memberParams);
     check(ballot, { 'голос принят': (r) => r.status === 200 });
-    ballots.add(1);
+    if (ballot.status === 200) ballots.add(1);
   }
 
   if (polls % MESSAGE_EVERY === 0) {
-    const sent = http.post(`${API}/rooms/${code}/messages`, JSON.stringify({ text: `Привет от участника ${__VU}, опрос ${polls}` }), { headers });
+    const sent = http.post(`${API}/rooms/${code}/messages`, JSON.stringify({ text: `Привет от участника ${__VU}, опрос ${polls}` }), memberParams);
     check(sent, { 'сообщение отправлено': (r) => r.status === 200 });
-    messages.add(1);
+    if (sent.status === 200) messages.add(1);
   }
 
   sleep(POLL_S);
