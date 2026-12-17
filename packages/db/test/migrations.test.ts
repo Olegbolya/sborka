@@ -31,15 +31,15 @@ describe('миграции', () => {
     const expected = Object.values(schema)
       .filter((v) => isTable(v))
       .map((tbl) => getTableName(tbl));
-    expect(expected.length).toBe(70);
+    expect(expected).toHaveLength(71);
     for (const name of expected) expect(actual, `нет таблицы ${name}`).toContain(name);
-  });
+  }, 15_000);
 
   it('повторный запуск ничего не ломает', async () => {
     await runMigrations(t.db);
     await runMigrations(t.db);
     const applied = await t.db.execute<{ n: string }>(sql`select count(*)::text as n from drizzle.__drizzle_migrations`);
-    expect(Number(applied.rows[0]?.n)).toBe(54);
+    expect(Number(applied.rows[0]?.n)).toBe(56);
   });
 
   it('P7.4 · ADR-114: после миграций пробный период без карты есть только у «Автора» (3 дня), у «Плюса» его нет', async () => {

@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createDb, runRoomEvent } from '../packages/db/dist/index.js';
 import { freshUser, loginAndOnboard } from './helpers/auth';
@@ -339,6 +340,8 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await expect(page.getByTestId('room-new-game')).toBeVisible({ timeout: 15_000 });
     expect(await raw(boris.page, 'POST', '/messages', { text: 'Уже после конца' })).toBe(403);
     expect(await raw(boris.page, 'GET', '/state?since=0')).toBe(200);
+    mkdirSync('e2e/__screenshots__', { recursive: true });
+    await page.screenshot({ path: `e2e/__screenshots__/gs03-organizer-${info.project.name}.png`, fullPage: true });
     for (const p of people) await p.ctx.close();
   });
 });

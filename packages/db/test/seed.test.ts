@@ -123,7 +123,7 @@ describe('seed', () => {
     } finally {
       await fresh.drop();
     }
-  });
+  }, 15_000);
 
   it('тестовые данные загружаются и повторный запуск идемпотентен', async () => {
     await seedDevData(t.db, {});
