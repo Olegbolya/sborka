@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, HttpException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, lte, sql } from 'drizzle-orm';
 import QRCode from 'qrcode';
 import { type Db, schema } from '@blokum/db';
 import type { ApiConfig } from '../config.js';
@@ -14,9 +14,10 @@ import { TotpService } from './totp.service.js';
 export const MFA_COOKIE = 'bk_mfa';
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const TRIES = 5;
-const TRIES_WINDOW_MS = 10 * 60 * 1000;
 
 interface Pending {
+  /** A challenge is shared by all requests carrying this pending cookie. */
+  id: string;
   /** The user. */
   u: string;
   /** Expiry, ms. */
@@ -43,8 +44,6 @@ export interface MfaStart {
  */
 @Injectable()
 export class AdminMfaService {
-  private readonly tries = new Map<string, { n: number; since: number }>();
-
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(API_CONFIG) private readonly config: ApiConfig,
@@ -67,78 +66,101 @@ export class AdminMfaService {
   }
 
   private open(token: string | undefined): Pending {
-    const bad = () => new UnauthorizedException({ error: { code: 'MFA_EXPIRED', message: 'Вход устарел. Войдите через VK ID или Яндекс ID ещё раз.' } });
-    if (!token) throw bad();
+    if (!token) throw this.expired();
     const [body, sig] = token.split('.');
-    if (!body || !sig) throw bad();
+    if (!body || !sig) throw this.expired();
     const expected = createHmac('sha256', this.key()).update(body).digest();
     const given = Buffer.from(sig, 'base64url');
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw bad();
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw this.expired();
     let p: Pending;
     try {
       p = JSON.parse(Buffer.from(body, 'base64url').toString()) as Pending;
     } catch {
-      throw bad();
+      throw this.expired();
     }
-    if (typeof p.u !== 'string' || typeof p.e !== 'number' || p.e < Date.now()) throw bad();
+    if (!p || typeof p.id !== 'string' || typeof p.u !== 'string' || typeof p.e !== 'number' || p.e < Date.now()) throw this.expired();
     return p;
   }
 
   /** The pending sign-in of a user who has passed the provider. */
-  begin(userId: string): string {
-    return this.seal({ u: userId, e: Date.now() + PENDING_TTL_MS });
+  async begin(userId: string): Promise<string> {
+    const now = new Date();
+    const pending = { id: randomUUID(), u: userId, e: now.getTime() + PENDING_TTL_MS };
+    await this.db.delete(schema.adminMfaChallenges).where(lte(schema.adminMfaChallenges.expiresAt, now));
+    await this.db.insert(schema.adminMfaChallenges).values({ id: pending.id, userId, expiresAt: new Date(pending.e) });
+    return this.seal(pending);
+  }
+
+  private expired(): UnauthorizedException {
+    return new UnauthorizedException({ error: { code: 'MFA_EXPIRED', message: 'Вход устарел. Начните вход заново.' } });
+  }
+
+  private activeChallenge(p: Pending) {
+    return and(eq(schema.adminMfaChallenges.id, p.id), eq(schema.adminMfaChallenges.userId, p.u),
+      isNull(schema.adminMfaChallenges.consumedAt), gt(schema.adminMfaChallenges.expiresAt, new Date()));
   }
 
   async start(token: string | undefined): Promise<MfaStart> {
     const p = this.open(token);
-    const [row] = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc, displayName: schema.users.displayName }).from(schema.users).where(eq(schema.users.id, p.u));
-    if (!row) throw new UnauthorizedException({ error: { code: 'MFA_EXPIRED', message: 'Вход устарел. Войдите ещё раз.' } });
-    if (row.totpSecretEnc) return { mode: 'verify', pending: this.seal({ u: p.u, e: p.e }) };
+    const [row] = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc, displayName: schema.users.displayName })
+      .from(schema.adminMfaChallenges).innerJoin(schema.users, eq(schema.users.id, schema.adminMfaChallenges.userId))
+      .where(and(this.activeChallenge(p), eq(schema.users.status, 'ACTIVE')));
+    if (!row) throw this.expired();
+    if (row.totpSecretEnc) return { mode: 'verify', pending: this.seal({ id: p.id, u: p.u, e: p.e }) };
     const enc = p.s ?? this.totp.encryptSecret(this.totp.generateSecret());
     const totpUri = this.totp.totpUri(enc, row.displayName || p.u);
     const secret = new URL(totpUri).searchParams.get('secret') ?? '';
-    return { mode: 'enrol', totpUri, qrSvg: await QRCode.toString(totpUri, { type: 'svg', margin: 1 }), secret, pending: this.seal({ u: p.u, e: p.e, s: enc }) };
+    return { mode: 'enrol', totpUri, qrSvg: await QRCode.toString(totpUri, { type: 'svg', margin: 1 }), secret, pending: this.seal({ ...p, s: enc }) };
   }
 
-  private spend(userId: string): void {
-    const now = Date.now();
-    const t = this.tries.get(userId);
-    const fresh = t && now - t.since < TRIES_WINDOW_MS ? t : { n: 0, since: now };
-    if (fresh.n >= TRIES) throw new HttpException({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Слишком много попыток. Подождите несколько минут.' } }, 429);
-    this.tries.set(userId, { n: fresh.n + 1, since: fresh.since });
+  private async spend(p: Pending): Promise<void> {
+    const [attempt] = await this.db.update(schema.adminMfaChallenges)
+      .set({ attempts: sql`${schema.adminMfaChallenges.attempts} + 1` })
+      .where(and(this.activeChallenge(p), lt(schema.adminMfaChallenges.attempts, TRIES)))
+      .returning({ id: schema.adminMfaChallenges.id });
+    if (attempt) return;
+    const [pending] = await this.db.select({ id: schema.adminMfaChallenges.id }).from(schema.adminMfaChallenges).where(this.activeChallenge(p));
+    if (!pending) throw this.expired();
+    throw new HttpException({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Слишком много попыток. Начните вход заново.' } }, 429);
   }
 
-  /** The code of the authenticator (or a backup code) is right: the session begins. On the first time the secret is kept and backup codes are given once. */
+  /** A successful challenge and its authenticator time step can only be used once. */
   async verify(token: string | undefined, rawCode: unknown, ip: string, ua: string): Promise<{ token: string; user: RequestUser; backupCodes?: string[] }> {
     const p = this.open(token);
     const code = typeof rawCode === 'string' ? rawCode.replace(/\s/g, '') : '';
     if (code === '') throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Введите код из приложения.' } });
-    this.spend(p.u);
-    const [row] = await this.db.select().from(schema.users).where(eq(schema.users.id, p.u));
-    if (!row || row.status !== 'ACTIVE' || !this.required({ role: row.role })) throw new UnauthorizedException({ error: { code: 'MFA_EXPIRED', message: 'Вход устарел. Войдите ещё раз.' } });
+    await this.spend(p);
+    const result = await this.db.transaction(async (tx) => {
+      const [row] = await tx.select().from(schema.users).where(eq(schema.users.id, p.u)).for('update');
+      if (!row || row.status !== 'ACTIVE' || !this.required(row)) throw this.expired();
+      const [pending] = await tx.select({ id: schema.adminMfaChallenges.id }).from(schema.adminMfaChallenges).where(this.activeChallenge(p)).for('update');
+      if (!pending) throw this.expired();
 
-    let backupCodes: string[] | undefined;
-    let usedBackup = false;
-    if (row.totpSecretEnc) {
-      let ok = this.totp.verifyTotpCode(row.totpSecretEnc, code);
-      if (!ok) ok = usedBackup = await this.totp.verifyAndConsumeBackupCode(row.id, code);
-      if (!ok) {
-        await this.audit.log({ actorId: row.id, action: 'TOTP_FAILED', targetType: 'user', targetId: row.id, ip });
-        throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный код. Проверьте время на телефоне и попробуйте ещё раз.' } });
+      const enrol = !row.totpSecretEnc;
+      const secret = row.totpSecretEnc ?? p.s;
+      if (!secret) throw new BadRequestException({ error: { code: 'TOTP_NOT_SETUP', message: 'Сначала настройте приложение-аутентификатор.' } });
+      const step = this.totp.totpStep(secret, code);
+      const usedBackup = !enrol && step === null && await this.totp.verifyAndConsumeBackupCode(row.id, code, tx);
+      if (!usedBackup && (step === null || (!enrol && row.lastAdminTotpStep !== null && step <= row.lastAdminTotpStep))) return null;
+
+      let backupCodes: string[] | undefined;
+      if (enrol) {
+        const pairs = this.totp.generateBackupCodes();
+        await this.totp.storeBackupCodes(row.id, pairs.map((pair) => pair.hash), tx);
+        backupCodes = pairs.map((pair) => pair.code);
       }
-    } else {
-      if (!p.s) throw new BadRequestException({ error: { code: 'TOTP_NOT_SETUP', message: 'Сначала настройте приложение-аутентификатор.' } });
-      if (!this.totp.verifyTotpCode(p.s, code)) {
-        await this.audit.log({ actorId: row.id, action: 'TOTP_FAILED', targetType: 'user', targetId: row.id, ip });
-        throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный код. Проверьте время на телефоне и попробуйте ещё раз.' } });
-      }
-      await this.db.update(schema.users).set({ totpSecretEnc: p.s }).where(eq(schema.users.id, row.id));
-      const pairs = this.totp.generateBackupCodes();
-      await this.totp.storeBackupCodes(row.id, pairs.map((x) => x.hash));
-      backupCodes = pairs.map((x) => x.code);
-      await this.audit.log({ actorId: row.id, action: 'TOTP_CONFIRMED', targetType: 'user', targetId: row.id, ip });
+      if (step !== null) await tx.update(schema.users)
+        .set({ lastAdminTotpStep: step, ...(enrol ? { totpSecretEnc: secret } : {}) })
+        .where(eq(schema.users.id, row.id));
+      await tx.update(schema.adminMfaChallenges).set({ consumedAt: new Date() }).where(eq(schema.adminMfaChallenges.id, p.id));
+      return { row, backupCodes, usedBackup };
+    });
+    if (!result) {
+      await this.audit.log({ actorId: p.u, action: 'TOTP_FAILED', targetType: 'user', targetId: p.u, ip });
+      throw new BadRequestException({ error: { code: 'INVALID_TOTP', message: 'Неверный или уже использованный код. Проверьте время на телефоне и введите новый код.' } });
     }
-    this.tries.delete(p.u);
+    const { row, backupCodes, usedBackup } = result;
+    if (backupCodes) await this.audit.log({ actorId: row.id, action: 'TOTP_CONFIRMED', targetType: 'user', targetId: row.id, ip });
     await this.audit.log({ actorId: row.id, action: usedBackup ? 'TOTP_LOGIN_BACKUP' : 'TOTP_LOGIN', targetType: 'user', targetId: row.id, ip });
     const session = await this.sessions.create(row.id, { ip, ua });
     return { token: session, user: { id: row.id, role: row.role, status: row.status, displayName: row.displayName, phoneE164: row.phoneE164 }, ...(backupCodes ? { backupCodes } : {}) };

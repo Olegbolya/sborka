@@ -7,12 +7,19 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
+import { isClamAvailable, scanFile, scannersRequired } from '@blokum/observability/clamav';
 import { and, eq, isNull, sum } from 'drizzle-orm';
 import { FeatureFlagsService } from '../src/admin/feature-flags.service.js';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import { commercialVendor, isFontLicense } from '../src/fonts/font-processor.js';
 import { createTestDb, grantPlan, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
+
+vi.mock('@blokum/observability/clamav', () => ({
+  isClamAvailable: vi.fn().mockResolvedValue(false),
+  scanFile: vi.fn(),
+  scannersRequired: vi.fn().mockReturnValue(false),
+}));
 
 /** Буфер с валидным TTF-заголовком, но мусорным содержимым — fontkit не сможет прочитать. */
 const BROKEN_TTF = Buffer.concat([
@@ -190,6 +197,28 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(res.body.error?.message).toMatch(/[а-яё]/i);
   });
 
+  it('TS-21 · шрифт проверяется до перекодирования, заражённый файл удаляется, без обязательного сканера загрузка останавливается', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    const user = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', cookie).expect(200);
+    await grantPlan(db.db, 'PRO');
+    const send = () => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
+      .field('license', 'OFL').attach('file', BROKEN_TTF, { filename: 'suspect.ttf', contentType: 'application/octet-stream' });
+    vi.mocked(isClamAvailable).mockResolvedValueOnce(true);
+    let scannedPath = '';
+    vi.mocked(scanFile).mockImplementationOnce(async (filename) => {
+      scannedPath = filename;
+      expect(await readFile(filename)).toEqual(BROKEN_TTF);
+      return { isVirus: true, virusName: 'test-signature' };
+    });
+    expect((await send().expect(422)).body.error.code).toBe('FONT_MALWARE');
+    expect(scannedPath).toBeTruthy();
+    expect(existsSync(scannedPath)).toBe(false);
+    vi.mocked(scannersRequired).mockReturnValueOnce(true);
+    expect((await send().expect(503)).body.error.code).toBe('FONT_SCANNER_UNAVAILABLE');
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.ownerId, user.body.id as string))).toHaveLength(0);
+  });
+
   it('TH-04 · TS-26 · не больше 20 загрузок шрифтов в час на человека — перекодирование тяжёлое (ревью P11.7-2, В-2)', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp();
@@ -266,6 +295,18 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(font.id).toBeTruthy();
     expect(font.family).toBeTruthy();
     expect(font.createdAt).toBeTruthy();
+  });
+
+  it('D-11 · переименование шрифта меняет отображаемое имя и сохраняет исходное семейство', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    const user = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', cookie).expect(200);
+    const [font] = await db.db.insert(schema.fonts).values({ ownerId: user.body.id as string, family: 'Test Font', styles: {}, hasCyrillic: false }).returning();
+    const rename = (session: string) => request(t.http()).patch(`/${API_PREFIX}/fonts/${font!.id}`).set('Cookie', session)
+      .set('X-Blokum-CSRF', '1').send({ name: 'Мой шрифт' });
+    await rename(await loginViaOtp()).expect(404);
+    const result = await rename(cookie).expect(200);
+    expect(result.body).toMatchObject({ family: 'Test Font', displayName: 'Мой шрифт' });
   });
 
   it('TH-04 · DELETE /fonts/:id — удаляет шрифт', async () => {

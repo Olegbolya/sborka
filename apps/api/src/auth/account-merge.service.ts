@@ -1,10 +1,11 @@
 import { HttpException, Injectable, Inject } from '@nestjs/common';
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { DB } from '../tokens.js';
 import { AuditLogService } from './audit-log.service.js';
 import { OAuthService, type OAuthProvider } from './oauth.service.js';
 import { layoutSubscriptions } from '../payments/subscription-queue.js';
+import { trialLock } from '../payments/billing.service.js';
 
 const fail = (status: number, code: string, message: string): HttpException => new HttpException({ error: { code, message } }, status);
 
@@ -67,6 +68,7 @@ export class AccountMergeService {
     const b = offer.fromUserId;
     if (a === b) throw fail(409, 'MERGE_NOT_ALLOWED', 'Это тот же аккаунт.');
     await this.db.transaction(async (tx) => {
+      for (const id of [a, b].sort()) await tx.execute(trialLock(id));
       // Both rows are locked: a second merge or a deletion at the same moment waits for this one.
       const rows = await tx.execute<{ id: string }>(sql`select id from users where id in (${a}, ${b}) order by id for update`);
       if (rows.rows.length !== 2) throw fail(404, 'MERGE_OFFER_NOT_FOUND', 'Второго аккаунта уже нет. Привяжите способ входа ещё раз.');
@@ -84,6 +86,12 @@ export class AccountMergeService {
       for (const table of ['orders', 'subscriptions', 'entitlements', 'notifications', 'appeals', 'passage_digest_queue', 'support_questions']) {
         await tx.execute(sql`update ${sql.identifier(table)} set user_id = ${a} where user_id = ${b}`);
       }
+      // One person keeps the first trial, including its history if it already ended. Paid periods stay intact.
+      const [firstTrial] = await tx.select({ id: schema.subscriptions.id }).from(schema.subscriptions)
+        .where(and(eq(schema.subscriptions.userId, a), eq(schema.subscriptions.trial, true)))
+        .orderBy(asc(schema.subscriptions.currentPeriodStart), asc(schema.subscriptions.createdAt), asc(schema.subscriptions.id)).limit(1);
+      if (firstTrial) await tx.update(schema.subscriptions).set({ status: 'EXPIRED' })
+        .where(and(eq(schema.subscriptions.userId, a), eq(schema.subscriptions.status, 'TRIAL'), ne(schema.subscriptions.id, firstTrial.id)));
       // ADR-126: the paid subscriptions of both accounts line up in one queue — the same tariff adds up, the older one runs first.
       await layoutSubscriptions(tx, a);
       // Consents stay as given: the record says who agreed and when, now under the account that remains.

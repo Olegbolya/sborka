@@ -93,7 +93,7 @@ test.describe('P6.8 · GS-01 «Письмо Деду Морозу»', () => {
     // ── Шаг 1: пустая сборка из кабинета; ничего готового (системных тем и шаблонов) не используется.
     await page.goto('/cabinet/projects');
     await page.getByRole('button', { name: '+ Создать сборку' }).click();
-    await expect(page.getByRole('button', { name: 'Редактор' })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Редактор' })).toHaveCount(1);
     const projects = (await (await page.request.get('/api/v1/projects')).json()) as Array<{ id: string }>;
     const id = projects[0]!.id;
     await openEditor(page, id);

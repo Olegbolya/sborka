@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, eq, inArray, isNull, sql, sum } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
+import { isClamAvailable, scanFile, scannersRequired } from '@blokum/observability/clamav';
 import { DB } from '../tokens.js';
 import { fail } from '../admin/errors.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
@@ -20,6 +23,7 @@ const FONT_UPLOADS_PER_HOUR = 20;
 export interface FontDto {
   id: string;
   family: string;
+  displayName: string;
   styles: Record<string, { mediaId: string }>;
   hasCyrillic: boolean;
   license: FontLicense | null;
@@ -56,6 +60,7 @@ export class FontsService {
     if (recent.length >= FONT_UPLOADS_PER_HOUR) throw fail(429, 'TOO_MANY_FONTS', 'Слишком много загрузок шрифтов за час. Попробуйте позже.');
     recent.push(now);
     this.uploads.set(ownerId, recent);
+    await this.scanUpload(buffer);
     let result: FontProcessResult;
     try {
       result = await processFontOffThread(buffer, license);
@@ -140,12 +145,40 @@ export class FontsService {
   }
 
   /** Список шрифтов пользователя (не удалённых). */
+  private async scanUpload(buffer: Buffer): Promise<void> {
+    const unavailable = () => fail(503, 'FONT_SCANNER_UNAVAILABLE', 'Не удалось проверить шрифт антивирусом. Попробуйте загрузить его позже.');
+    if (!(await isClamAvailable())) {
+      if (scannersRequired()) throw unavailable();
+      return;
+    }
+    const directory = await mkdtemp(join(tmpdir(), 'blokker-font-'));
+    const filename = join(directory, 'upload');
+    try {
+      await writeFile(filename, buffer, { mode: 0o600 });
+      const scan = await scanFile(filename, 30_000).catch(() => { throw unavailable(); });
+      if (scan.isVirus) throw fail(422, 'FONT_MALWARE', 'Антивирус отклонил файл шрифта.');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
   async list(ownerId: string): Promise<FontDto[]> {
     const rows = await this.db
       .select()
       .from(schema.fonts)
       .where(and(eq(schema.fonts.ownerId, ownerId), isNull(schema.fonts.deletedAt)));
     return rows.map(toDto);
+  }
+
+  async rename(ownerId: string, fontId: string, value: unknown): Promise<FontDto> {
+    const font = and(eq(schema.fonts.id, fontId), eq(schema.fonts.ownerId, ownerId), isNull(schema.fonts.deletedAt));
+    const [owned] = await this.db.select({ id: schema.fonts.id }).from(schema.fonts).where(font);
+    if (!owned) throw new NotFoundException({ error: { code: 'FONT_NOT_FOUND', message: 'Шрифт не найден' } });
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name || name.length > 120) throw fail(400, 'INVALID_FONT_NAME', 'Название шрифта должно содержать от 1 до 120 символов.');
+    const [updated] = await this.db.update(schema.fonts).set({ displayName: name }).where(font).returning();
+    if (!updated) throw new NotFoundException({ error: { code: 'FONT_NOT_FOUND', message: 'Шрифт не найден' } });
+    return toDto(updated);
   }
 
   /**
@@ -187,6 +220,7 @@ function toDto(row: typeof schema.fonts.$inferSelect): FontDto {
   return {
     id: row.id,
     family: row.family,
+    displayName: row.displayName ?? row.family,
     styles: row.styles,
     hasCyrillic: row.hasCyrillic,
     license: (row.license as FontLicense | null) ?? null,

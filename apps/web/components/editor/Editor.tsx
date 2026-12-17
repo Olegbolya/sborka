@@ -44,11 +44,11 @@ const isTyping = (t: EventTarget | null): boolean => {
 };
 
 /** P3.1 · the editor of one project: loads the draft, owns the store and the saver, wires keys and the window events. */
-export function Editor({ projectId }: { projectId: string }) {
+export function Editor({ projectId, initialPreview = false }: { projectId: string; initialPreview?: boolean }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [status, setStatus] = useState<Loaded['status']>('DRAFT');
-  const [dialog, setDialog] = useState<'preview' | 'history' | 'logic' | 'scenarios' | 'theme' | null>(null);
+  const [dialog, setDialog] = useState<'preview' | 'history' | 'logic' | 'scenarios' | 'theme' | null>(initialPreview ? 'preview' : null);
   const [lessons, setLessons] = useState(false);
   // «Пройти урок» в подсказке пустого экрана просит открыть панель уроков.
   useEffect(() => {

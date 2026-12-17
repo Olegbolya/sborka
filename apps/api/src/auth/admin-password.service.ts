@@ -135,7 +135,7 @@ export class AdminPasswordService implements OnModuleInit {
     }
     await this.db.update(schema.adminCredentials).set({ failedCount: 0, lockedUntil: null, lockLevel: 0 }).where(eq(schema.adminCredentials.userId, row.cred.userId));
     await this.audit.log({ actorId: row.cred.userId, action: 'ADMIN_PASSWORD_OK', targetType: 'user', targetId: row.cred.userId, ip });
-    return { pending: this.mfa.begin(row.cred.userId) };
+    return { pending: await this.mfa.begin(row.cred.userId) };
   }
 
   private async fail(cred: typeof schema.adminCredentials.$inferSelect, ip: string): Promise<void> {

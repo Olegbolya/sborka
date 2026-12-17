@@ -49,18 +49,22 @@ export class TotpService {
 
   /** Verifies a 6-digit TOTP code (allows ±TOTP_WINDOW time steps). */
   verifyTotpCode(encryptedSecret: string, code: string): boolean {
+    return this.totpStep(encryptedSecret, code) !== null;
+  }
+
+  totpStep(encryptedSecret: string, code: string): number | null {
     let secret: string;
     try {
       secret = this.decryptSecret(encryptedSecret);
     } catch {
-      return false;
+      return null;
     }
     const key = Buffer.from(secret, 'base64url');
     const now = Math.floor(Date.now() / 1000 / TOTP_STEP_SEC);
     for (let w = -TOTP_WINDOW; w <= TOTP_WINDOW; w++) {
-      if (hotp(key, now + w, TOTP_DIGITS) === code) return true;
+      if (hotp(key, now + w, TOTP_DIGITS) === code) return now + w;
     }
-    return false;
+    return null;
   }
 
   /** Generates a TOTP URI for QR code rendering. */
@@ -78,37 +82,31 @@ export class TotpService {
     });
   }
 
-  async storeBackupCodes(userId: string, hashes: string[]): Promise<void> {
-    if (typeof (this.db as unknown as Record<string, unknown>)['insert'] !== 'function') return;
-    await this.db.delete(schema.totpBackupCodes).where(eq(schema.totpBackupCodes.userId, userId));
+  async storeBackupCodes(userId: string, hashes: string[], db: Pick<Db, 'insert' | 'delete'> = this.db): Promise<void> {
+    if (typeof (db as unknown as Record<string, unknown>)['insert'] !== 'function') return;
+    await db.delete(schema.totpBackupCodes).where(eq(schema.totpBackupCodes.userId, userId));
     if (hashes.length === 0) return;
-    await this.db.insert(schema.totpBackupCodes).values(
+    await db.insert(schema.totpBackupCodes).values(
       hashes.map((codeHash) => ({ id: generateId(), userId, codeHash })),
     );
   }
 
   /** Verifies and consumes a backup code; returns true if valid and unused. */
-  async verifyAndConsumeBackupCode(userId: string, code: string): Promise<boolean> {
-    if (typeof (this.db as unknown as Record<string, unknown>)['select'] !== 'function') return false;
+  async verifyAndConsumeBackupCode(userId: string, code: string, db: Pick<Db, 'update'> = this.db): Promise<boolean> {
+    if (typeof db.update !== 'function') return false;
     const hash = sha256(code.toUpperCase());
-    const rows = await this.db
-      .select()
-      .from(schema.totpBackupCodes)
-      .where(and(eq(schema.totpBackupCodes.userId, userId), eq(schema.totpBackupCodes.codeHash, hash), isNull(schema.totpBackupCodes.usedAt)))
-      .limit(1);
-    if (!rows[0]) return false;
-    await this.db
-      .update(schema.totpBackupCodes)
+    const [used] = await db.update(schema.totpBackupCodes)
       .set({ usedAt: new Date() })
-      .where(eq(schema.totpBackupCodes.id, rows[0].id));
-    return true;
+      .where(and(eq(schema.totpBackupCodes.userId, userId), eq(schema.totpBackupCodes.codeHash, hash), isNull(schema.totpBackupCodes.usedAt)))
+      .returning({ id: schema.totpBackupCodes.id });
+    return Boolean(used);
   }
 
   /** Clears all stored backup codes and TOTP secret for the user. */
   async revokeTotp(userId: string): Promise<void> {
     if (typeof (this.db as unknown as Record<string, unknown>)['update'] !== 'function') return;
     await Promise.all([
-      this.db.update(schema.users).set({ totpSecretEnc: null }).where(eq(schema.users.id, userId)),
+      this.db.update(schema.users).set({ totpSecretEnc: null, lastAdminTotpStep: null }).where(eq(schema.users.id, userId)),
       this.db.delete(schema.totpBackupCodes).where(eq(schema.totpBackupCodes.userId, userId)),
     ]);
   }

@@ -90,7 +90,7 @@ export class BillingService implements OnApplicationBootstrap {
     if (current.code !== 'FREE') throw fail(409, 'TRIAL_NOT_NEEDED', 'У вас уже действует платный тариф.');
     await this.db.transaction(async (tx) => {
       // Блокировка по человеку: две одновременные заявки не создают два пробных периода.
-      await tx.execute(sqlLock(userId));
+      await tx.execute(trialLock(userId));
       const [used] = await tx.select({ id: schema.subscriptions.id }).from(schema.subscriptions).where(and(eq(schema.subscriptions.userId, userId), eq(schema.subscriptions.trial, true))).limit(1);
       if (used) throw fail(409, 'TRIAL_USED', 'Пробный период уже был использован. Оформите подписку.');
       await tx.insert(schema.subscriptions).values({
@@ -107,4 +107,4 @@ export class BillingService implements OnApplicationBootstrap {
   }
 }
 
-const sqlLock = (userId: string) => sql`select pg_advisory_xact_lock(hashtext(${'trial:' + userId}))`;
+export const trialLock = (userId: string) => sql`select pg_advisory_xact_lock(hashtext(${'trial:' + userId}))`;

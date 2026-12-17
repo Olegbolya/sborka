@@ -338,7 +338,7 @@ export class AccountService {
     const user = rows[0];
     if (!user) throw new NotFoundException();
     if (user.totpSecretEnc) {
-      throw new ConflictException({ error: { code: 'TOTP_ALREADY_ENABLED', message: 'TOTP уже настроен' } });
+      throw new ConflictException({ error: { code: 'TOTP_ALREADY_ENABLED', message: 'Второй шаг уже настроен' } });
     }
     const secret = this.totpSvc.generateSecret();
     const encrypted = this.totpSvc.encryptSecret(secret);
@@ -369,7 +369,7 @@ export class AccountService {
   async disableTotp(userId: string, rawCode: unknown, ip?: string): Promise<void> {
     const rows = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc, role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
     if (!rows[0]?.totpSecretEnc) {
-      throw new BadRequestException({ error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP не настроен' } });
+      throw new BadRequestException({ error: { code: 'TOTP_NOT_ENABLED', message: 'Второй шаг не настроен' } });
     }
     // Review P11.7-1, В-4: a stolen session must not switch the second step off. For the staff it is required at all: a new
     // authenticator is set up only through another administrator.

@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import type { Alerts, Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
+import { scannersRequired } from '@blokum/observability/clamav';
 import { apngToAnimatedWebp, heicToJpeg, isHeifConvertAvailable, processImage } from './images.js';
 import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
@@ -21,11 +22,6 @@ export class ScannerUnavailableError extends Error {
   constructor(public readonly tool: 'ClamAV' | 'ffmpeg' | 'heif-convert') {
     super(`${tool} недоступен`);
   }
-}
-
-/** In production the antivirus and ffmpeg are required (`MEDIA_REQUIRE_SCANNERS=0` turns it off — tests, the developer's machine). */
-export function scannersRequired(): boolean {
-  return process.env.MEDIA_REQUIRE_SCANNERS !== undefined ? process.env.MEDIA_REQUIRE_SCANNERS !== '0' : process.env.NODE_ENV === 'production';
 }
 
 export interface MediaProcessorOptions {

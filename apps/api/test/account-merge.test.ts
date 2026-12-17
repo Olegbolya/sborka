@@ -90,6 +90,22 @@ describe('A-06 · способы входа и объединение аккау
     await http().post(`/${API_PREFIX}/auth/account/identities/vk/link`).set('X-Blokum-CSRF', '1').send({}).expect(401);
   });
 
+  it('A-06 · при объединении остаётся только первый пробный период без продления', async () => {
+    const a = await loginAs('vk', '810089');
+    const b = await loginAs('yandex', '910089');
+    const now = Date.now();
+    const end = new Date(now + 2 * 86_400_000);
+    await db.db.insert(schema.subscriptions).values([
+      { userId: b.userId, planCode: 'AUTHOR', period: 'MONTH', status: 'TRIAL', trial: true, currentPeriodStart: new Date(now - 5 * 86_400_000), currentPeriodEnd: end },
+      { userId: a.userId, planCode: 'AUTHOR', period: 'MONTH', status: 'TRIAL', trial: true, currentPeriodStart: new Date(now - 86_400_000), currentPeriodEnd: new Date(now + 6 * 86_400_000) },
+    ]);
+    const token = tokenOf((await link(a.cookie, 'yandex', '910089')).location);
+    await http().post(`/${API_PREFIX}/auth/account/merge`).set('Cookie', a.cookie).set('X-Blokum-CSRF', '1').send({ token }).expect(200);
+    const trials = await db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, a.userId));
+    expect(trials.filter((trial) => trial.status === 'TRIAL').map((trial) => trial.currentPeriodEnd)).toEqual([end]);
+    expect(trials.filter((trial) => trial.status === 'EXPIRED' && trial.trial)).toHaveLength(1);
+  });
+
   it('A-06 · у Яндекс ID уже свой аккаунт: предложение показывает, что в нём, и после подтверждения всё переходит, второй аккаунт удаляется', async () => {
     const a = await loginAs('vk', '810003', 'Олег из ВК');
     const b = await loginAs('yandex', '910004', 'Олег из Яндекса');

@@ -146,7 +146,7 @@ export class OtpService {
     if ((user.role === 'ADMIN' || user.role === 'MODERATOR') && user.totpSecretEnc) {
       await this.auditLog.log({ actorId: user.id, action: 'OTP_VERIFIED_TOTP_REQUIRED', targetType: 'user', targetId: user.id, ip });
       // М-7: the second step belongs to this browser (a signed pending sign-in in a cookie), not to whoever knows the number.
-      return { requiresTotp: true, pending: this.mfa.begin(user.id) };
+      return { requiresTotp: true, pending: await this.mfa.begin(user.id) };
     }
 
     const token = await this.sessions.create(user.id, { ip, ua });

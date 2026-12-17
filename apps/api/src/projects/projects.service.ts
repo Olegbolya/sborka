@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, max } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, max, ne, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { AGE_RATINGS, dpaAcceptedCurrent, choiceLimitWarnings, createDocument, createId, createSlug, customSlugSchema, ProjectDocument, ThemeTokens, pdFieldsOf, screensWithoutConsent, validateDocument } from '@blokum/schema';
 import { AGE_RATING_REQUIRED } from './projects.tokens.js';
@@ -100,6 +101,10 @@ export interface ProjectSummary {
   status: string;
   starts: number;
   completions: number;
+  opens?: number;
+  maxStarts?: number | null;
+  maxCompletions?: number | null;
+  previewMediaId?: string | null;
   updatedAt: Date;
   createdAt: Date;
   /** Только в списке удалённых: когда сборку удалили (восстановить можно в течение 30 дней). */
@@ -297,6 +302,16 @@ export class ProjectsService {
     return { id: templateId, name: row?.name ?? doc.meta.title, screens: doc.screens, variables: doc.variables };
   }
 
+  async copyTemplateScreen(userId: string, templateId: string, screenId: string): Promise<Pick<ProjectDocument, 'screens' | 'variables'>> {
+    const doc = await this.anyTemplateDocument(userId, templateId);
+    const screen = doc.screens.find((item) => item.id === screenId);
+    if (!screen) throw new NotFoundException({ error: { code: 'SCREEN_NOT_FOUND', message: 'Экран шаблона не найден.' } });
+    const owner = await this.templateFilesOwner(templateId);
+    if (!owner || owner === userId || !this.files) return { screens: [screen], variables: doc.variables };
+    const fragment = await this.files.bring(owner, userId, { ...createDocument(), screens: [screen], variables: doc.variables });
+    return { screens: fragment.screens, variables: fragment.variables };
+  }
+
   /** TPL-02 · delete the creator's own template. */
   async deleteOwnTemplate(userId: string, templateId: string): Promise<void> {
     const rows = await this.db
@@ -462,8 +477,15 @@ export class ProjectsService {
         updatedAt: schema.projects.updatedAt,
         createdAt: schema.projects.createdAt,
         deletedAt: schema.projects.deletedAt,
+        settings: schema.projects.settings,
+        preview: sql<string | null>`coalesce(
+          case when ${schema.projectVersions.document} #>> '{meta,ogImage,source}' = 'media' then ${schema.projectVersions.document} #>> '{meta,ogImage,id}' end,
+          case when ${schema.projectVersions.document} #>> '{meta,ogSnapshot,source}' = 'media' then ${schema.projectVersions.document} #>> '{meta,ogSnapshot,id}' end
+        )`,
+        opens: sql<number>`coalesce((select sum(opens) from project_stats_daily where project_id = ${schema.projects.id} and access_point_id = ''), 0)`.mapWith(Number),
       })
       .from(schema.projects)
+      .leftJoin(schema.projectVersions, eq(schema.projects.draftVersionId, schema.projectVersions.id))
       .where(
         and(
           eq(schema.projects.ownerId, userId),
@@ -489,8 +511,10 @@ export class ProjectsService {
     return withSearch.map((r) => {
       const starts = counters.find((c) => c.projectId === r.id && c.kind === 'STARTS')?.value ?? 0;
       const completions = counters.find((c) => c.projectId === r.id && c.kind === 'COMPLETIONS')?.value ?? 0;
-      const { deletedAt, ...rest } = r;
-      return { ...rest, ...(opts.deleted && deletedAt ? { deletedAt } : {}), starts, completions };
+      const { deletedAt, settings, preview, ...rest } = r;
+      const access = (settings ?? {}) as ProjectSettings;
+      return { ...rest, ...(opts.deleted && deletedAt ? { deletedAt } : {}), starts, completions,
+        maxStarts: access.maxStarts ?? null, maxCompletions: access.maxCompletions ?? null, previewMediaId: preview };
     });
   }
 
@@ -630,21 +654,37 @@ export class ProjectsService {
     };
   }
 
-  async setProjectStatus(userId: string, projectId: string, status: 'PUBLISHED' | 'CLOSED' | 'DRAFT'): Promise<PublishResult | undefined> {
+  async setProjectStatus(userId: string, projectId: string, status: unknown): Promise<PublishResult | undefined> {
     const row = await this.assertOwner(userId, projectId);
+    if (status !== 'PUBLISHED' && status !== 'CLOSED' && status !== 'DRAFT') {
+      throw new BadRequestException({ error: { code: 'INVALID_PROJECT_STATUS', message: 'Сборку можно опубликовать, закрыть или вернуть в черновики.' } });
+    }
+    this.assertStatusChangeAllowed(row);
     if (status === 'PUBLISHED') {
       // Review P11.7-3, В-10 · «Открыть снова» of a closed project opens the version participants saw before — not the draft the creator
       // may have started changing since. Publishing the draft stays a separate action («Опубликовать» in the editor).
       const [p] = await this.db.select({ published: schema.projects.publishedVersionId, moderation: schema.projects.moderationStatus }).from(schema.projects).where(eq(schema.projects.id, projectId));
       if (row.status === 'CLOSED' && p?.published && p.moderation !== 'BLOCKED' && p.moderation !== 'FLAGGED') {
         await this.flags?.require('PUBLISHING_ENABLED', 'Публикация сборок временно отключена.');
-        await this.db.update(schema.projects).set({ status: 'PUBLISHED', updatedAt: new Date() }).where(and(eq(schema.projects.id, projectId), eq(schema.projects.status, 'CLOSED')));
+        const [reopened] = await this.db.update(schema.projects).set({ status: 'PUBLISHED', updatedAt: new Date() })
+          .where(and(eq(schema.projects.id, projectId), eq(schema.projects.status, 'CLOSED'), eq(schema.projects.moderationStatus, p.moderation), isNull(schema.projects.deletedAt)))
+          .returning({ id: schema.projects.id });
+        if (!reopened) throw new ConflictException({ error: { code: 'PROJECT_STATUS_CHANGED', message: 'Статус сборки изменился. Обновите страницу.' } });
         return { review: false, warnings: [] };
       }
       return this.publish(row);
     }
-    await this.db.update(schema.projects).set({ status }).where(eq(schema.projects.id, projectId));
+    const [updated] = await this.db.update(schema.projects).set({ status })
+      .where(and(eq(schema.projects.id, projectId), ne(schema.projects.status, 'BLOCKED'), ne(schema.projects.moderationStatus, 'BLOCKED'), isNull(schema.projects.deletedAt)))
+      .returning({ id: schema.projects.id });
+    if (!updated) throw new ConflictException({ error: { code: 'PROJECT_STATUS_CHANGED', message: 'Статус сборки изменился. Обновите страницу.' } });
     return undefined;
+  }
+
+  private assertStatusChangeAllowed(project: { status: string; moderationStatus: string }): void {
+    if (project.status === 'BLOCKED' || project.moderationStatus === 'BLOCKED') {
+      throw new ConflictException({ error: { code: 'PROJECT_BLOCKED', message: 'Сборка заблокирована модерацией. Изменить её статус нельзя.' } });
+    }
   }
 
   /**
@@ -712,7 +752,10 @@ export class ProjectsService {
       );
     }
     await this.db.transaction(async (tx) => {
-      await tx.select({ id: schema.projects.id }).from(schema.projects).where(eq(schema.projects.id, row.id)).for('update');
+      const [current] = await tx.select({ status: schema.projects.status, moderationStatus: schema.projects.moderationStatus }).from(schema.projects)
+        .where(and(eq(schema.projects.id, row.id), isNull(schema.projects.deletedAt))).for('update');
+      if (!current) throw new NotFoundException();
+      this.assertStatusChangeAllowed(current);
       const [last] = await tx.select({ n: max(schema.projectVersions.number) }).from(schema.projectVersions).where(eq(schema.projectVersions.projectId, row.id));
       const versionId = createId();
       await tx.insert(schema.projectVersions).values({
@@ -960,6 +1003,7 @@ export class ProjectsService {
         title: schema.projects.title,
         slug: schema.projects.slug,
         status: schema.projects.status,
+        moderationStatus: schema.projects.moderationStatus,
         settings: schema.projects.settings,
         operatorInfo: schema.projects.operatorInfo,
         dpaAcceptedAt: schema.projects.dpaAcceptedAt,

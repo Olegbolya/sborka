@@ -85,19 +85,22 @@ describe('AD-01 · вход администратора через VK ID / Ян
     const [before] = await db.db.select({ s: schema.users.totpSecretEnc }).from(schema.users).innerJoin(schema.authIdentities, eq(schema.authIdentities.userId, schema.users.id)).where(eq(schema.authIdentities.providerUserId, ADMIN_ID));
     expect(before!.s).toBeNull();
 
-    const ok = await post('/auth/oauth/mfa/verify', mfa, { code: codeFor(start.body.secret as string) }).expect(200);
+    const code = codeFor(start.body.secret as string);
+    const ok = await post('/auth/oauth/mfa/verify', mfa, { code }).expect(200);
     expect(ok.body.user.role).toBe('ADMIN');
     expect(ok.body.backupCodes).toHaveLength(8);
     const session = pair(cookiesOf(ok), 'session')!;
     expect(session).toBeDefined();
     const me = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', session).expect(200);
     expect(me.body.role).toBe('ADMIN');
+    await post('/auth/oauth/mfa/verify', mfa, { code }).expect(401);
 
     // Второй вход: секрет уже есть — просит код, а не показывает секрет.
     const again = await callback('vk', ADMIN_ID, 'Админ');
     const mfa2 = pair(cookiesOf(again), 'bk_mfa')!;
     const start2 = await post('/auth/oauth/mfa/start', mfa2).expect(200);
     expect(start2.body).toEqual({ mode: 'verify' });
+    await post('/auth/oauth/mfa/verify', mfa2, { code }).expect(400);
     const backup = (ok.body.backupCodes as string[])[0]!;
     const withBackup = await post('/auth/oauth/mfa/verify', mfa2, { code: backup }).expect(200);
     expect(pair(cookiesOf(withBackup), 'session')).toBeDefined();
@@ -122,6 +125,9 @@ describe('AD-01 · вход администратора через VK ID / Ян
     for (let i = 0; i < 5; i++) await post('/auth/oauth/mfa/verify', mfa, { code: '000000' }).expect(400);
     const blocked = await post('/auth/oauth/mfa/verify', mfa, { code: codeFor(start.body.secret as string) }).expect(429);
     expect(blocked.body.error.code).toBe('TOO_MANY_ATTEMPTS');
+    const independent = await callback('yandex', '888000111222', 'Админ Яндекса');
+    const anotherStart = await post('/auth/oauth/mfa/start', pair(cookiesOf(independent), 'bk_mfa')).expect(200);
+    await post('/auth/oauth/mfa/verify', pair(cookiesOf(anotherStart), 'bk_mfa'), { code: codeFor(anotherStart.body.secret as string) }).expect(200);
   });
 
   it('AD-01 · обычный пользователь входит без второго фактора; тот же номер у другого провайдера — другой человек', async () => {

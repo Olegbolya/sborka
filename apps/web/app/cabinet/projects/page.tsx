@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Notifications } from '../../../components/admin/Notifications';
 import { CabinetHeader } from '../../../components/cabinet/CabinetHeader';
+import { CreativeLibrary } from '../../../components/cabinet/CreativeLibrary';
+import { CoverThumb } from '../../../components/editor/CoverThumb';
 
 type ProjectStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'BLOCKED';
 
@@ -13,6 +15,10 @@ interface Project {
   status: ProjectStatus;
   starts: number;
   completions: number;
+  opens?: number;
+  maxStarts?: number | null;
+  maxCompletions?: number | null;
+  previewMediaId?: string | null;
   updatedAt: string;
   createdAt: string;
   deletedAt?: string;
@@ -68,11 +74,15 @@ const s = {
   error: { padding: '10px 14px', borderRadius: 8, background: '#fff5f5', color: '#dc2626', fontSize: 14, marginBottom: 14, border: '1px solid #fca5a5' },
   sectionTitle: { fontSize: 12, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: 'var(--muted)', margin: '32px 0 12px' },
   divider: { borderTop: '1px solid var(--border, #eee)', margin: '32px 0' },
-  creativityRow: { display: 'flex', gap: 4, justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--border, #eee)', fontSize: 14 },
   emptyHint: { fontSize: 13, color: 'var(--muted)', fontStyle: 'italic' },
 };
 
-const CREATIVITY_SECTIONS = ['Темы', 'Шаблоны', 'Элементы', 'Шрифты'] as const;
+const projectSorters = {
+  updated: (a: Project, b: Project) => b.updatedAt.localeCompare(a.updatedAt),
+  created: (a: Project, b: Project) => b.createdAt.localeCompare(a.createdAt),
+  title: (a: Project, b: Project) => a.title.localeCompare(b.title, 'ru'),
+  completions: (a: Project, b: Project) => b.completions - a.completions,
+};
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -80,6 +90,7 @@ export default function ProjectsPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState<keyof typeof projectSorters>('updated');
   const [creating, setCreating] = useState(false);
   const [trash, setTrash] = useState<Project[]>([]);
   const [version, setVersion] = useState(0);
@@ -184,6 +195,13 @@ export default function ProjectsPage() {
           <option value="DRAFT">Черновики</option>
           <option value="PUBLISHED">Опубликованные</option>
           <option value="CLOSED">Закрытые</option>
+          <option value="BLOCKED">Заблокированные</option>
+        </select>
+        <select style={s.select} value={sort} aria-label="Сортировка сборок" onChange={(e) => setSort(e.target.value as keyof typeof projectSorters)}>
+          <option value="updated">По обновлению</option>
+          <option value="created">По созданию</option>
+          <option value="title">По названию</option>
+          <option value="completions">По прохождениям</option>
         </select>
         <Link href="/app/new" style={{ ...s.btnSecondary, padding: '9px 18px', fontSize: 14, textDecoration: 'none' }}>
           Мастер: за три минуты
@@ -200,8 +218,9 @@ export default function ProjectsPage() {
         </p>
       )}
 
-      {projects.map((p) => (
+      {projects.toSorted(projectSorters[sort]).map((p) => (
         <div key={p.id} style={s.card}>
+          <CoverThumb id={p.previewMediaId ?? null} />
           <div style={s.cardInfo}>
             {editId === p.id ? (
               <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
@@ -221,18 +240,19 @@ export default function ProjectsPage() {
             )}
             <div style={s.meta}>
               <span style={s.badge(p.status)}>{STATUS_LABEL[p.status]}</span>
-              <span>Открытий: {p.starts}</span>
-              <span>Прохождений: {p.completions}</span>
+              <span>Открытий по ссылкам: {p.opens ?? 0}</span>
+              <span>Начато: {p.starts}{p.maxStarts == null ? '' : ` из ${p.maxStarts}`}</span>
+              <span>Завершено: {p.completions}{p.maxCompletions == null ? '' : ` из ${p.maxCompletions}`}</span>
               <span>Обновлена: {new Date(p.updatedAt).toLocaleDateString('ru-RU')}</span>
             </div>
           </div>
           <div style={s.actions}>
-            <Link href={`/app/projects/${p.id}/edit`} style={{ textDecoration: 'none' }}>
-              <button style={s.btnSm}>Редактор</button>
-            </Link>
-            <Link href={`/cabinet/projects/${p.id}`} style={{ textDecoration: 'none' }}>
-              <button style={s.btnSm}>Ответы и доступ</button>
-            </Link>
+            <Link href={`/app/projects/${p.id}/edit`} style={{ ...s.btnSm, textDecoration: 'none' }}>Редактор</Link>
+            <Link href={`/app/projects/${p.id}/edit?preview=1`} style={{ ...s.btnSecondary, textDecoration: 'none' }}>Предпросмотр</Link>
+            <Link href={`/cabinet/projects/${p.id}`} style={{ ...s.btnSm, textDecoration: 'none' }}>Ответы и доступ</Link>
+            {p.status === 'PUBLISHED' && (
+              <Link href={`/cabinet/projects/${p.id}?tab=access`} style={{ ...s.btnSecondary, textDecoration: 'none' }}>Поделиться</Link>
+            )}
             <button style={s.btnSecondary} onClick={() => { setEditId(p.id); setEditTitle(p.title); }}>
               Переименовать
             </button>
@@ -285,13 +305,7 @@ export default function ProjectsPage() {
 
       <div style={s.divider} />
 
-      <p style={s.sectionTitle}>Моё творчество</p>
-      {CREATIVITY_SECTIONS.map((section) => (
-        <div key={section} style={s.creativityRow}>
-          <span>{section}</span>
-          <span style={s.emptyHint}>Пусто</span>
-        </div>
-      ))}
+      <CreativeLibrary projects={projects} />
     </main>
     </>
   );

@@ -102,6 +102,7 @@ export const fonts = pgTable(
     id: id(),
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
     family: text('family').notNull(),
+    displayName: text('display_name'),
     styles: jsonb('styles').$type<Record<string, { mediaId: string }>>().notNull(),
     hasCyrillic: boolean('has_cyrillic').notNull(),
     license: text('license'),
