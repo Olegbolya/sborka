@@ -29,11 +29,14 @@ jobs:
     name: ${{ inputs.mode == 'setup' && 'Настройка' || 'Проверка' }} запасного сервера
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: offsite-checkout
     steps:
-      - name: Вернуть права рабочей папки
-        run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
+        with:
+          path: offsite-checkout
+          persist-credentials: false
       - name: Адреса и ключ доступа
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
