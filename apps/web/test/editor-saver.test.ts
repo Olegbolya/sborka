@@ -296,7 +296,7 @@ describe('E-17 · автосохранение', () => {
           if (ifMatch !== '*' && Number(ifMatch) !== server) return Promise.reject(new SaveError({ kind: 'conflict', currentRevision: server }));
           return Promise.resolve(++server);
         },
-        queue: { put: () => Promise.resolve(), get: () => Promise.resolve(null), remove: () => Promise.resolve() },
+        queue: { put: () => Promise.resolve(), remove: () => Promise.resolve() },
         online: () => true,
         setTimer: (fn) => timers.push({ fn, live: true }) - 1,
         clearTimer: (h) => void (timers[h as number]!.live = false),
