@@ -33,7 +33,13 @@ export interface QueuedDraft {
 export interface DraftQueue {
   put(projectId: string, draft: QueuedDraft): Promise<void>;
   get(projectId: string): Promise<QueuedDraft | null>;
-  remove(projectId: string): Promise<void>;
+  /** Remove only this snapshot, not a different tab's newer local draft. */
+  remove(projectId: string, expected: QueuedDraft): Promise<void>;
+}
+
+/** A persisted snapshot is cloned by IndexedDB; object identity does not survive a reload. */
+export function sameQueuedDraft(current: QueuedDraft | null | undefined, expected: QueuedDraft): boolean {
+  return current?.baseRevision === expected.baseRevision && JSON.stringify(current.document) === JSON.stringify(expected.document);
 }
 
 /** What a failed request tells the saver. */
@@ -72,6 +78,7 @@ export class SaveError extends Error {
 export class Saver {
   private latest: ProjectDocument | null = null;
   private dirty = false;
+  private queued: QueuedDraft | null = null;
   private inFlight: Promise<void> | null = null;
   private timer: unknown = null;
   private overwrite = false;
@@ -150,7 +157,7 @@ export class Saver {
       this.overwrite = false;
       if (this.latest === doc) {
         this.dirty = false;
-        await this.deps.queue.remove(this.projectId).catch(() => undefined);
+        await this.clearQueued();
         this.set('saved', STATUS_TEXT.saved, revision);
       } else {
         this.set('saving', STATUS_TEXT.saving, revision); // changed while the request was going: the next round sends it
@@ -165,20 +172,33 @@ export class Saver {
     if (failure.kind === 'network') {
       await this.park(doc);
     } else if (failure.kind === 'conflict') {
-      await this.deps.queue.put(this.projectId, { document: this.latest ?? doc, baseRevision: this.view.revision }).catch(() => undefined);
+      await this.queueDraft(this.latest ?? doc);
       this.set('conflict', STATUS_TEXT.conflict, failure.currentRevision);
     } else if (failure.kind === 'auth') {
       this.deps.onAuthLost();
       this.set('error', 'Войдите заново — изменения сохранены на этом устройстве');
-      await this.deps.queue.put(this.projectId, { document: this.latest ?? doc, baseRevision: this.view.revision }).catch(() => undefined);
+      await this.queueDraft(this.latest ?? doc);
     } else {
       this.set('error', `${STATUS_TEXT.error}: ${failure.message}`);
     }
   }
 
+  private queueDraft(document: ProjectDocument): Promise<void> {
+    const draft = { document, baseRevision: this.view.revision };
+    this.queued = draft;
+    return this.deps.queue.put(this.projectId, draft).catch(() => undefined);
+  }
+
+  private async clearQueued(): Promise<void> {
+    const draft = this.queued;
+    if (!draft) return;
+    this.queued = null;
+    await this.deps.queue.remove(this.projectId, draft).catch(() => undefined);
+  }
+
   /** No network: keep the document in the local queue and try again later. */
   private async park(doc: ProjectDocument): Promise<void> {
-    await this.deps.queue.put(this.projectId, { document: doc, baseRevision: this.view.revision }).catch(() => undefined);
+    await this.queueDraft(doc);
     this.set('offline');
     this.arm(RETRY_DELAY_MS);
   }
@@ -202,7 +222,7 @@ export class Saver {
   leaving(): void {
     if (!this.dirty || !this.latest || this.view.status === 'conflict') return;
     const doc = this.latest;
-    void this.deps.queue.put(this.projectId, { document: doc, baseRevision: this.view.revision }).catch(() => undefined);
+    void this.queueDraft(doc);
     // Review P11.7-2, В-1 · the request that outlives the page is a save like any other: one at a time, its answer (the new revision) is
     // taken, and the autosave timer does not send the same revision a second later (that was answered 409 — a false «changed elsewhere»).
     if (this.inFlight) return; // the save on its way carries the changes; what is newer goes after it
@@ -217,7 +237,7 @@ export class Saver {
         this.overwrite = false;
         if (this.latest === doc) {
           this.dirty = false;
-          await this.deps.queue.remove(this.projectId).catch(() => undefined);
+          await this.clearQueued();
           this.set('saved', STATUS_TEXT.saved, revision);
         } else {
           this.set('saving', STATUS_TEXT.saving, revision);
@@ -245,12 +265,13 @@ export class Saver {
     this.latest = null;
     this.dirty = false;
     this.overwrite = false;
-    await this.deps.queue.remove(this.projectId).catch(() => undefined);
+    await this.clearQueued();
     this.set('saved', STATUS_TEXT.saved, revision);
   }
 
   /** Local changes found in the queue after loading the page: they are saved again on top of their base revision. */
   restore(draft: QueuedDraft): void {
+    this.queued = draft;
     this.view = { ...this.view, revision: draft.baseRevision };
     this.changed(draft.document);
   }
