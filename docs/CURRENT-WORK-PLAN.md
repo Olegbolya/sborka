@@ -18,6 +18,20 @@
 
 Серии 3.2 и 3.3 отложены.
 
+### Сверка публикаций · 17.12.2026, 19:16 МСК
+
+Источник: история и очередь Buffer, организация My organization. Ссылки ниже возвращены площадками в Buffer; воспроизведение на самих площадках отдельно не подтверждено.
+
+| Серия | YouTube Shorts | Instagram Reels |
+| --- | --- | --- |
+| 11 · Адвент-календарь | [15.12 · Sent](https://www.youtube.com/shorts/eS6gdXaDXe8) | [15.12 · Sent](https://www.instagram.com/reel/Dg9VmqmzCTm/) |
+| 12 · Рейтинг доверия | [16.12 · Sent](https://www.youtube.com/shorts/ssk1ZrCn6Fo) | [15.12 · Sent](https://www.instagram.com/reel/Dg-QAl8gjsO/) |
+| 13 · Подмена голосов | [16.12 · Sent](https://www.youtube.com/shorts/kvVF7tT7AaY) | [16.12 · Sent](https://www.instagram.com/reel/Dg_6V9yMHf4/) |
+| 14 · Подарок с угрозой | [17.12 · Sent](https://www.youtube.com/shorts/89pK5gJeAQA) | Не найдено в истории и очереди Buffer |
+| 15 · Первая мафия | [17.12 · Sent](https://www.youtube.com/shorts/5GCGRepzJQI) | Не найдено в истории и очереди Buffer |
+
+Серии 11–13 повторно не загружать. Для 12-й обе записи связаны с одним медиафайлом Buffer. Для 14-й и 15-й перед постановкой в Reels сверить профиль на публикации вне Buffer и проверить финальные файлы. На момент сверки активных/ожидающих публикаций, неотправленных черновиков и ошибок для этих двух каналов в Buffer не найдено.
+
 ## 2. Эксперименты и рост
 
 Начать после восстановления графика публикаций.
