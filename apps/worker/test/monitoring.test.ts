@@ -69,6 +69,45 @@ describe('P0.6 · тревога о ночной копии базы (ревью
     none.watch.stop();
   });
 
+  it('N-03 · В5 · свежий дамп учитывается только с двумя непустыми sidecar-файлами', async () => {
+    const { mkdtemp, writeFile, rm, utimes } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(`${tmpdir()}/blokum-db-backups-`);
+    const fresh = Date.now();
+    const newest = `${dir}/blokum-20261205-032002.dump.age`;
+    const oldest = `${dir}/blokum-20261203-032001.dump.age`;
+    const counts = 'users=1\nprojects=0\nproject_versions=0\nparticipant_sessions=0\nanswers=0\nmedia=0\naudit_log=0\nmoderation_actions=0\n';
+    const look = async (): Promise<string[]> => {
+      const sent: Alert[] = [];
+      const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
+      const watch = startBackupWatch({ dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh,
+        listMedia: () => Promise.resolve([{ name: 'media-test', mtimeMs: fresh }]) });
+      try {
+        await watch.check();
+        return sent.map((a) => a.details);
+      } finally {
+        watch.stop();
+      }
+    };
+    try {
+      await writeFile(oldest, 'old dump');
+      await writeFile(`${oldest}.sha256`, 'old digest');
+      await writeFile(`${oldest}.counts`, counts);
+      const old = new Date(fresh - 33 * 3_600_000);
+      await utimes(oldest, old, old);
+      await writeFile(newest, 'new dump');
+      expect(await look()).toEqual([expect.stringContaining('blokum-20261203-032001.dump.age')]);
+      await writeFile(`${newest}.sha256`, 'new digest');
+      expect(await look()).toEqual([expect.stringContaining('33 ч назад')]);
+      await writeFile(`${newest}.counts`, '');
+      expect(await look()).toEqual([expect.stringContaining('33 ч назад')]);
+      await writeFile(`${newest}.counts`, counts);
+      expect(await look()).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('N-03 · P0.7 · копия медиа: свежий снимок — тихо; снимок старше 26 часов или ни одного — тревога (ревью P11.7-3, В-5)', async () => {
     const db = [{ name: 'blokum-20261124-032001.dump.age', mtimeMs: NOW - 9 * 3_600_000 }];
     const fresh = make(db, NOW);
