@@ -7,9 +7,14 @@ name: Нагрузочный тест на сервере
 on:
   workflow_dispatch:
     inputs:
+      scenario:
+        description: 'Сценарий нагрузки'
+        type: choice
+        options: [player, rooms]
+        default: player
       slugs:
         description: 'Три эталонные сборки через запятую или «;»: адрес (slug), ссылка https://blokker.ru/s/… или https://blokker.ru/q/…'
-        required: true
+        required: false
       vus:
         description: 'Сколько участников одновременно'
         default: '200'
@@ -22,6 +27,7 @@ permissions:
 
 jobs:
   load:
+    if: inputs.scenario != 'rooms'
     name: Нагрузка на API с самого сервера
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -44,6 +50,7 @@ jobs:
             printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9_-]{3,80}$' || { echo "::error::Не удалось понять адрес сборки: $item"; exit 1; }
             out="${out:+$out,}$slug"
           done
+          [ -n "$out" ] || { echo '::error::Для плеера укажите адреса сборок'; exit 1; }
           echo "Сборки: $out"
           echo "list=$out" >> "$GITHUB_OUTPUT"
       - name: Установить k6
@@ -94,3 +101,51 @@ jobs:
             summary.json
             k6.txt
             after.txt
+
+  rooms:
+    if: inputs.scenario == 'rooms'
+    name: 20 тестовых комнат на VPS
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 12
+    concurrency:
+      group: load-test-rooms-vps
+    defaults:
+      run:
+        working-directory: room-load-checkout
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: room-load-checkout
+          persist-credentials: false
+      - name: Изолированный замер k6
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY"
+          server=$(sed -n 's/^SERVER_IP=//p' infra/server.env)
+          [[ "$server" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tmp=$(mktemp -d)
+          remote=
+          cleanup() {
+            if [[ "$remote" =~ ^/tmp/blokum-rooms\.[a-zA-Z0-9]+$ ]]; then
+              ssh "${ssh_options[@]}" "deploy@$server" "find '$remote' -depth -delete" || true
+            fi
+            find "$tmp" -depth -delete
+          }
+          trap cleanup EXIT
+          install -m 600 /dev/null "$tmp/key"
+          printf '%s\n' "$KEY" > "$tmp/key"
+          ssh_options=(-i "$tmp/key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20)
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz |
+            tar -xz -C "$tmp" --strip-components=1 k6-v0.54.0-linux-amd64/k6
+          remote=$(ssh "${ssh_options[@]}" "deploy@$server" 'mktemp -d /tmp/blokum-rooms.XXXXXXXX')
+          [[ "$remote" =~ ^/tmp/blokum-rooms\.[a-zA-Z0-9]+$ ]]
+          scp "${ssh_options[@]}" "$tmp/k6" infra/load/rooms.js infra/load/rooms-vps.sh "deploy@$server:$remote/"
+          set +e
+          ssh "${ssh_options[@]}" "deploy@$server" "bash '$remote/rooms-vps.sh'" > "$tmp/results" 2>&1
+          status=$?
+          set -e
+          cat "$tmp/results"
+          { echo '### Совместная игра: замер на VPS'; echo '```'; cat "$tmp/results"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
