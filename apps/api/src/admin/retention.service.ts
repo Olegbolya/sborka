@@ -11,6 +11,7 @@ import path from 'node:path';
 
 const DAY_MS = 86_400_000;
 const CHUNK = 500;
+type RoomCounts = { photos: number; dependentRooms: number };
 
 /** One line of the report of a run: what was destroyed, how many, on what ground. */
 export interface Destroyed {
@@ -59,22 +60,20 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     return this.db.select().from(schema.destructionLog).orderBy(desc(schema.destructionLog.createdAt)).limit(Math.min(Math.max(limit, 1), 500));
   }
 
-  /** The photos of members destroyed with the rooms of the current run (written to the journal as a line of its own). */
-  private photosPurged = 0;
-
   async run(now = new Date()): Promise<Destroyed[]> {
     const done: Destroyed[] = [];
     const note = (kind: string, count: number, basis: string): void => {
       if (count > 0) done.push({ kind, count, basis });
     };
     note('ROOMS_IDLE', await this.finishIdleRooms(now), `Игры комнат без действий ${RETENTION.roomIdleDays} дней завершаются сами, дальше — ${RETENTION.roomDays} дней хранения`);
-    this.photosPurged = 0;
-    note('ROOMS', await this.purgeRooms(now), `Данные комнат совместной игры (имена, переписка, журнал): ${RETENTION.roomDays} дней после завершения игры`);
-    note('ROOM_PHOTOS', this.photosPurged, 'Фото участников игр: удаляются вместе с игрой');
+    const counts: RoomCounts = { photos: 0, dependentRooms: 0 };
+    note('ROOMS', await this.purgeRooms(now, counts), `Данные комнат совместной игры (имена, переписка, журнал): ${RETENTION.roomDays} дней после завершения игры`);
     note('ANSWERS', await this.purgeAnswers(now), 'Срок хранения ответов по тарифу или по выбору создателя');
-    note('PROJECTS', await this.purgeProjects(now), `Удалённые сборки: ${RETENTION.deletedDays} дней на восстановление`);
+    note('PROJECTS', await this.purgeProjects(now, counts), `Удалённые сборки: ${RETENTION.deletedDays} дней на восстановление`);
     note('MEDIA', await this.purgeMedia(now), `Удалённые файлы: ${RETENTION.deletedDays} дней`);
-    note('ACCOUNTS', await this.purgeAccounts(now), `Удалённые аккаунты: ${RETENTION.deletedDays} дней на восстановление`);
+    note('ACCOUNTS', await this.purgeAccounts(now, counts), `Удалённые аккаунты: ${RETENTION.deletedDays} дней на восстановление`);
+    note('ROOMS_PARENT', counts.dependentRooms, 'Данные комнат при окончательном удалении сборки или аккаунта');
+    note('ROOM_PHOTOS', counts.photos, 'Фото участников игр удаляются вместе с игрой');
     note('CONSENTS', await this.purgeConsents(now), `Журнал согласий: срок согласия + ${RETENTION.consentYearsAfter} года`);
     note('ORDERS', await this.purgeOrders(now), `Заказы и платежи: ${RETENTION.ordersYears} лет`);
     note('AUDIT', await this.purgeAudit(now), `Журнал аудита: ${RETENTION.auditYears} года`);
@@ -119,7 +118,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    * cascade), then destroyed. The consents of its members end with it; the evidence of the consent stays (152-ФЗ ч. 3 ст. 9). A game
    * of a project or an owner under a hold is not touched.
    */
-  private async purgeRooms(now: Date): Promise<number> {
+  private async purgeRooms(now: Date, counts: RoomCounts): Promise<number> {
     const cutoff = new Date(now.getTime() - RETENTION.roomDays * DAY_MS);
     const rows = await this.db
       .select({ id: schema.rooms.id })
@@ -127,8 +126,13 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       .innerJoin(schema.projects, eq(schema.projects.id, schema.rooms.projectId))
       .innerJoin(schema.users, eq(schema.users.id, schema.projects.ownerId))
       .where(and(eq(schema.rooms.status, 'FINISHED'), isNotNull(schema.rooms.finishedAt), lt(schema.rooms.finishedAt, cutoff), eq(schema.projects.legalHold, false), eq(schema.users.legalHold, false)));
-    for (const part of chunks(rows.map((r) => r.id))) {
-      this.photosPurged += await this.purgeMemberPhotos(part);
+    await this.destroyRooms(rows.map((r) => r.id), now, counts);
+    return rows.length;
+  }
+
+  private async destroyRooms(ids: string[], now: Date, counts: RoomCounts): Promise<void> {
+    for (const part of chunks(ids)) {
+      counts.photos += await this.purgeMemberPhotos(part);
       const members = await this.db.select({ id: schema.roomMembers.id }).from(schema.roomMembers).where(inArray(schema.roomMembers.roomId, part));
       for (const m of chunks(members.map((x) => x.id))) {
         await this.db
@@ -138,7 +142,6 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       }
       await this.db.delete(schema.rooms).where(inArray(schema.rooms.id, part));
     }
-    return rows.length;
   }
 
   /**
@@ -214,14 +217,19 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Deleted projects: after 30 days gone for good (the passages go with them). */
-  private async purgeProjects(now: Date): Promise<number> {
+  private async purgeProjects(now: Date, counts: RoomCounts): Promise<number> {
     const cutoff = new Date(now.getTime() - RETENTION.deletedDays * DAY_MS);
     const rows = await this.db
       .select({ id: schema.projects.id })
       .from(schema.projects)
       .innerJoin(schema.users, eq(schema.users.id, schema.projects.ownerId))
       .where(and(isNotNull(schema.projects.deletedAt), lt(schema.projects.deletedAt, cutoff), eq(schema.projects.legalHold, false), eq(schema.users.legalHold, false)));
-    for (const part of chunks(rows.map((r) => r.id))) await this.db.delete(schema.projects).where(inArray(schema.projects.id, part));
+    for (const part of chunks(rows.map((r) => r.id))) {
+      const rooms = await this.db.select({ id: schema.rooms.id }).from(schema.rooms).where(inArray(schema.rooms.projectId, part));
+      await this.destroyRooms(rooms.map((r) => r.id), now, counts);
+      counts.dependentRooms += rooms.length;
+      await this.db.delete(schema.projects).where(inArray(schema.projects.id, part));
+    }
     return rows.length;
   }
 
@@ -246,7 +254,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Deleted accounts: after 30 days the account, its projects, files and sign-ins are removed for good. The consent of the user ends with it. */
-  private async purgeAccounts(now: Date): Promise<number> {
+  private async purgeAccounts(now: Date, counts: RoomCounts): Promise<number> {
     const cutoff = new Date(now.getTime() - RETENTION.deletedDays * DAY_MS);
     const users = await this.db
       .select({ id: schema.users.id })
@@ -265,6 +273,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         .where(and(eq(schema.media.ownerId, u.id), eq(schema.media.legalHold, true)))
         .limit(1);
       if (held || heldMedia) continue;
+      const rooms = await this.db.select({ id: schema.rooms.id }).from(schema.rooms)
+        .innerJoin(schema.projects, eq(schema.projects.id, schema.rooms.projectId))
+        .where(eq(schema.projects.ownerId, u.id));
+      await this.destroyRooms(rooms.map((r) => r.id), now, counts);
+      counts.dependentRooms += rooms.length;
       const files = await this.db.select({ id: schema.media.id, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.ownerId, u.id));
       await this.db
         .update(schema.consentRecords)

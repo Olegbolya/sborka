@@ -188,6 +188,30 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     expect(await db.db.select().from(schema.media).where(eq(schema.media.id, kept!.id))).toHaveLength(1);
   });
 
+  it.each(['project', 'account'])('D-25 · удаление %s раньше срока игры учитывает удержание, фото и согласия', async (parent) => {
+    const { owner, id, code } = await startGame();
+    const a = await join(code, 'Аня');
+    const [photo] = await db.db.insert(schema.media).values({ ownerId: owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `cascade-${a.id}`, status: 'READY', variants: {} }).returning();
+    await db.db.update(schema.roomMembers).set({ avatarMediaId: photo!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, a.id));
+    const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
+    const now = new Date();
+    const deletedAt = new Date(now.getTime() - 31 * 86_400_000);
+    if (parent === 'project') await db.db.update(schema.projects).set({ deletedAt }).where(eq(schema.projects.id, id));
+    else await db.db.update(schema.users).set({ deletedAt }).where(eq(schema.users.id, owner.id));
+    const consent = async () => (await db.db.select().from(schema.consentRecords).where(eq(schema.consentRecords.subjectId, a.id)))[0]?.withdrawnAt;
+    await db.db.update(schema.projects).set({ legalHold: true }).where(eq(schema.projects.id, id));
+    await retention.run(now);
+    expect(await consent()).toBeNull();
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, photo!.id))).toHaveLength(1);
+    await db.db.update(schema.projects).set({ legalHold: false }).where(eq(schema.projects.id, id));
+    const done = await retention.run(now);
+    expect(done.find((d) => d.kind === 'ROOMS_PARENT')?.count).toBe(1);
+    expect(done.find((d) => d.kind === 'ROOM_PHOTOS')?.count).toBe(1);
+    expect(await consent()).toEqual(now);
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, photo!.id))).toHaveLength(0);
+    expect(await db.db.select().from(schema.projects).where(eq(schema.projects.id, id))).toHaveLength(0);
+  });
+
   it('D-25 · выгрузка итогов: CSV с BOM — по строке на игрока с числами «у каждого своя», служебных нет; XLSX открывается; чужой организатор — отказ', async () => {
     const { owner, id, code } = await startGame();
     await db.db.insert(schema.subscriptions).values({ userId: owner.id, planCode: 'PRO', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });
