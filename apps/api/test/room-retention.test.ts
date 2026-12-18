@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -223,12 +226,27 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     const [asset] = await db.db.insert(schema.media).values({ kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `asset-${a.id}`, status: 'READY', variants: {} }).returning();
     const [collection] = await db.db.insert(schema.libraryCollections).values({ kind: 'STICKERS', title: 'Проверка прав' }).returning();
     await db.db.insert(schema.libraryItems).values({ collectionId: collection!.id, mediaId: asset!.id, title: 'Стикер', license: 'OWN', author: 'Тест', source: 'Тест', rightsConfirmedById: owner.id });
+    const [photo] = await db.db.insert(schema.media).values({
+      ownerId: owner.id, kind: 'IMAGE', mime: 'image/webp', bytes: 4, sha256: `refusal-photo-${a.id}`, status: 'READY', variants: {},
+    }).returning();
+    await db.db.update(schema.roomMembers).set({ avatarMediaId: photo!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, a.id));
     await db.db.update(schema.users).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(schema.users.id, owner.id));
-    const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
-    const done = await retention.run();
-    expect(done.some((line) => line.kind === 'ROOMS_PARENT')).toBe(false);
-    expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, code))).toHaveLength(1);
-    expect((await db.db.select().from(schema.consentRecords).where(eq(schema.consentRecords.subjectId, a.id)))[0]?.withdrawnAt).toBeNull();
+    const mediaDir = await mkdtemp(path.join(os.tmpdir(), 'blokum-retention-refusal-'));
+    try {
+      const file = path.join(mediaDir, owner.id, photo!.id);
+      const bytes = Buffer.from([1, 2, 3, 4]); // File deletion treats fixture content as opaque bytes.
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, bytes);
+      const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir } as never);
+      const done = await retention.run();
+      expect(done.some((line) => line.kind === 'ROOMS_PARENT')).toBe(false);
+      expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, code))).toHaveLength(1);
+      expect((await db.db.select().from(schema.consentRecords).where(eq(schema.consentRecords.subjectId, a.id)))[0]?.withdrawnAt).toBeNull();
+      expect(await db.db.select().from(schema.media).where(eq(schema.media.id, photo!.id))).toHaveLength(1);
+      expect(await readFile(file)).toEqual(bytes);
+    } finally {
+      await rm(mediaDir, { recursive: true, force: true });
+    }
   });
 
   it('D-25 · выгрузка итогов: CSV с BOM — по строке на игрока с числами «у каждого своя», служебных нет; XLSX открывается; чужой организатор — отказ', async () => {
