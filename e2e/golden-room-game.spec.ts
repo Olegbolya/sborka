@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { createDb, runRoomEvent } from '../packages/db/dist/index.js';
@@ -67,12 +69,14 @@ async function buildGame(page: Page, id: string): Promise<Built> {
   await page.getByRole('button', { name: 'Сценарии', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Сценарии сборки' });
   await dialog.getByRole('tab', { name: 'Переменные' }).click();
-  for (const [name, type] of [['баллы', 'Число'], ['бюджет', 'Число'], ['пара', 'Текст']] as const) {
+  for (const [name, type] of [['баллы', 'Число'], ['бюджет', 'Число'], ['пара', 'Текст'], ['резерв', 'Число']] as const) {
     await dialog.getByLabel('Имя новой переменной').fill(name);
     await dialog.getByLabel('Тип новой переменной').selectOption({ label: type });
     await dialog.getByRole('button', { name: 'Добавить переменную' }).click();
   }
   await dialog.getByLabel('«баллы» в совместной игре').selectOption({ label: 'у каждого участника своя' });
+  await dialog.getByLabel('«резерв» в совместной игре').selectOption({ label: 'у каждого участника своя' });
+  await dialog.getByLabel('Значение «резерв» видно всем участникам').uncheck();
   await dialog.getByLabel('Значение «баллы» видно всем участникам').check();
   await dialog.getByLabel('«бюджет» в совместной игре').selectOption({ label: 'общая на всю игру' });
   await dialog.getByLabel('Начальное значение «бюджет»', { exact: true }).fill('100');
@@ -239,6 +243,17 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
       expect(await p.page.locator('body').innerText()).not.toContain('Заговорщик');
     }
 
+    const privateId = built.variables.find((variable) => variable.name === 'резерв')!.id;
+    const recipient = (await state(people[0]!.page)).me.id;
+    const reserve = await ownerPost('/vars', { variableId: privateId, memberId: recipient, value: 732491 });
+    expect(reserve.ok(), await reserve.text()).toBe(true);
+    await expect.poll(async () => (await state(people[0]!.page)).values.mine[privateId]).toBe(732491);
+    const updatedSeq = (await state(people[0]!.page)).seq;
+    await Promise.all(people.slice(1).map(async (other) => {
+      await expect.poll(async () => (await state(other.page)).seq).toBeGreaterThanOrEqual(updatedSeq);
+      expect(JSON.stringify(await state(other.page))).not.toMatch(/:732491(?=[,}])/);
+    }));
+
     // Прогоняем тот же обработчик, который вызывает воркер, с исходным ключом расписания.
     await runTimedRule(roomCode, rules[1]!.id, 1);
     type Pair = { memberId: string; name: string; pair: string };
@@ -252,8 +267,8 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     expect(swapped.ok(), await swapped.text()).toBe(true);
     const swappedPairs = (await swapped.json() as typeof draws).draws[0]!.pairs;
     expect(swappedPairs.find((entry) => entry.memberId === first.memberId)?.pair).toBe(second.pair);
-    const journal = await (await page.request.get(`${creatorPath}/archive?type=values`)).json() as { items: Array<{ at: string; text: string }> };
-    expect(journal.items.some((entry) => Boolean(entry.at) && entry.text.includes(first.pair) && entry.text.includes(second.pair))).toBe(true);
+    const journal = await (await page.request.get(`${creatorPath}/archive?type=values`)).json() as { items: Array<{ at: string; who: string; text: string }> };
+    expect(journal.items.some((entry) => entry.who === 'Организатор' && Number.isFinite(Date.parse(entry.at)) && entry.text.includes(first.pair) && entry.text.includes(second.pair))).toBe(true);
 
     // Ключ служебного участника «Ноль»: у Ани его нет — сервер отказывает; после выдачи она пишет от «Ноль», остальные видят только «Ноль»; после отзыва — снова отказ.
     const raw = (pg: Page, method: string, path: string, body?: unknown) =>
@@ -278,6 +293,8 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await expect(panel.locator('[data-testid^="room-key-row-"]')).toContainText('ключ у «Аня»');
     await expect(anna.page.getByTestId('feed-as')).toBeVisible({ timeout: 15_000 });
     await anna.page.getByTestId('feed-as').selectOption({ label: 'Ноль' });
+    const asService = await anna.page.getByTestId('feed-as').inputValue();
+    expect(asService).toBeTruthy();
     await anna.page.locator('.bk-feed-input').fill('Слово от Нуля');
     await anna.page.locator('.bk-feed-form').getByRole('button', { name: 'Отправить' }).dispatchEvent('click');
     const seen = boris.page.locator('.bk-feed-message').filter({ hasText: 'Слово от Нуля' });
@@ -290,6 +307,8 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await panel.locator('[data-testid^="room-key-revoke-"]').click();
     await expect(panel.locator('[data-revoked="true"]')).toHaveCount(1);
     await expect(anna.page.getByTestId('feed-as')).toHaveCount(0, { timeout: 15_000 });
+
+    expect(await raw(anna.page, 'POST', '/messages', { asService, text: 'После отзыва' })).toBe(403);
 
     const voteBlock = built.screens[0]!.blocks.find((block) => block.type === 'vote')!;
     const opened = await ownerPost('/votes', { blockId: voteBlock.id });
@@ -343,7 +362,20 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     await boardPage.close();
     const xlsx = await page.request.get(`${creatorPath}/export.xlsx`);
     expect(xlsx.ok(), await xlsx.text()).toBe(true);
-    expect((await xlsx.body()).subarray(0, 2).toString()).toBe('PK');
+    const { Workbook } = createRequire(resolve('apps/api/package.json'))('exceljs') as {
+      Workbook: new () => { xlsx: { load(data: Buffer): Promise<void> }; getWorksheet(name: string): { getSheetValues(): unknown[][] } };
+    };
+    const workbook = new Workbook();
+    await workbook.xlsx.load(await xlsx.body());
+    const [, header, ...rows] = workbook.getWorksheet('Игра').getSheetValues();
+    expect(rows.map((row) => row[1]).sort()).toEqual([...NAMES].sort());
+    const column = header!.indexOf('баллы');
+    expect(column).toBeGreaterThan(0);
+    for (const person of players) {
+      const row = rows.find((entry) => entry[1] === person.name)!;
+      expect(row[5]).toBe(own.get(person.name));
+      expect(row[column]).toBe(person === leader ? 20 : own.get(person.name) === 'Мирный' ? 10 : 0);
+    }
 
     // Организатор завершает игру: страница игры остаётся только для чтения — писать и входить нельзя, состояние читается.
     await page.getByTestId('room-finish').click();
