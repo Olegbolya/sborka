@@ -346,7 +346,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw fail(400, 'ORDER_MISMATCH', 'Платёж не совпадает с заказом.', why);
     }
 
-    if (refundId !== undefined) return this.markRefunded(order.id);
+    if (refundId !== undefined) return this.markRefunded(order.id, true);
     if (payment.status === 'succeeded') return this.markPaid(order.id);
     // Review P11.7-1, В-1 · Robokassa sends no notice about a refund: the state of the payment says it, and the order closes here.
     if (payment.status === 'refunded' && order.status === 'PAID') return this.markRefunded(order.id);
@@ -470,9 +470,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** PAID → REFUNDED: права, выданные этим заказом, закрываются сразу. */
-  private async markRefunded(orderId: string): Promise<{ ok: true; duplicate?: boolean }> {
+  private async markRefunded(orderId: string, confirmedByProvider = false): Promise<{ ok: true; duplicate?: boolean }> {
     return this.db.transaction(async (tx) => {
       const now = new Date();
+      if (confirmedByProvider) {
+        // A confirmed full refund can arrive before payment.succeeded. No rights were granted yet.
+        const [early] = await tx.update(schema.orders).set({ status: 'REFUNDED', refundedAt: now, paidAt: now })
+          .where(and(eq(schema.orders.id, orderId), inArray(schema.orders.status, ['PENDING', 'CANCELED'])))
+          .returning({ id: schema.orders.id });
+        if (early) return { ok: true as const };
+      }
       const [order] = await tx
         .update(schema.orders)
         .set({ status: 'REFUNDED', refundedAt: now })

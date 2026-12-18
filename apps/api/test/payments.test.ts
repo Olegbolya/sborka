@@ -180,6 +180,20 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect((await ent.limitsOfProject(userId, theirs!.id)).plan.code).toBe('FREE');
   });
 
+  it('P7.3 · подтверждённый возврат раньше уведомления об оплате не выдаёт права', async () => {
+    const { cookie, userId } = await login(t, db);
+    const res = await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH' }).expect(201);
+    const [o] = await db.db.select().from(schema.orders).where(eq(schema.orders.id, res.body.orderId as string));
+    const payment = yoo.payments.get(o!.providerPaymentId!)!;
+    payment.status = 'succeeded';
+    const id = 'refund-early';
+    yoo.refunds.set(id, { id, payment_id: payment.id, status: 'succeeded', amount: payment.amount });
+    await notify(t, { event: 'refund.succeeded', object: { id, payment_id: payment.id } }).expect(200);
+    await notify(t, succeeded(payment.id)).expect(200);
+    expect((await db.db.select().from(schema.orders).where(eq(schema.orders.id, o!.id)))[0]?.status).toBe('REFUNDED');
+    expect((await ent.planOf(userId)).code).toBe('FREE');
+  });
+
   it('P7.3 · возврат: уведомление refund.succeeded закрывает права заказа, повтор ничего не меняет', async () => {
     const { cookie, userId } = await login(t, db);
     const res = await order(t, cookie, { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH' }).expect(201);

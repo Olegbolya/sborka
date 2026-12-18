@@ -212,6 +212,20 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     expect(await db.db.select().from(schema.projects).where(eq(schema.projects.id, id))).toHaveLength(0);
   });
 
+  it('D-25 · отказ удаления аккаунта сохраняет игру и согласие', async () => {
+    const { owner, code } = await startGame();
+    const a = await join(code, 'Аня');
+    const [asset] = await db.db.insert(schema.media).values({ kind: 'IMAGE', mime: 'image/webp', bytes: 100, sha256: `asset-${a.id}`, status: 'READY', variants: {} }).returning();
+    const [collection] = await db.db.insert(schema.libraryCollections).values({ kind: 'STICKERS', title: 'Проверка прав' }).returning();
+    await db.db.insert(schema.libraryItems).values({ collectionId: collection!.id, mediaId: asset!.id, title: 'Стикер', license: 'OWN', author: 'Тест', source: 'Тест', rightsConfirmedById: owner.id });
+    await db.db.update(schema.users).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(schema.users.id, owner.id));
+    const retention = new RetentionService(db.db, t.app.get(EntitlementsService), t.app.get(FeatureFlagsService), { mediaDir: '' } as never);
+    const done = await retention.run();
+    expect(done.some((line) => line.kind === 'ROOMS_PARENT')).toBe(false);
+    expect(await db.db.select().from(schema.rooms).where(eq(schema.rooms.code, code))).toHaveLength(1);
+    expect((await db.db.select().from(schema.consentRecords).where(eq(schema.consentRecords.subjectId, a.id)))[0]?.withdrawnAt).toBeNull();
+  });
+
   it('D-25 · выгрузка итогов: CSV с BOM — по строке на игрока с числами «у каждого своя», служебных нет; XLSX открывается; чужой организатор — отказ', async () => {
     const { owner, id, code } = await startGame();
     await db.db.insert(schema.subscriptions).values({ userId: owner.id, planCode: 'PRO', period: 'MONTH', status: 'ACTIVE', currentPeriodStart: new Date(Date.now() - 86_400_000), currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000) });

@@ -273,21 +273,37 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         .where(and(eq(schema.media.ownerId, u.id), eq(schema.media.legalHold, true)))
         .limit(1);
       if (held || heldMedia) continue;
-      const rooms = await this.db.select({ id: schema.rooms.id }).from(schema.rooms)
-        .innerJoin(schema.projects, eq(schema.projects.id, schema.rooms.projectId))
-        .where(eq(schema.projects.ownerId, u.id));
-      await this.destroyRooms(rooms.map((r) => r.id), now, counts);
-      counts.dependentRooms += rooms.length;
-      const files = await this.db.select({ id: schema.media.id, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.ownerId, u.id));
-      await this.db
-        .update(schema.consentRecords)
-        .set({ withdrawnAt: now })
-        .where(and(eq(schema.consentRecords.subjectType, 'USER'), eq(schema.consentRecords.subjectId, u.id), isNull(schema.consentRecords.withdrawnAt)));
-      try {
-        await this.db.delete(schema.users).where(eq(schema.users.id, u.id));
-      } catch {
-        continue;
-      }
+      // Capture the relations before cascade. A restricted account deletion must leave the rooms and consents intact.
+      const removed = await this.db.transaction(async (tx) => {
+        const [owner] = await tx.select({ id: schema.users.id }).from(schema.users)
+          .where(and(eq(schema.users.id, u.id), lt(schema.users.deletedAt, cutoff), eq(schema.users.legalHold, false))).for('update');
+        if (!owner) return null;
+        const rooms = await tx.select({ id: schema.rooms.id }).from(schema.rooms)
+          .innerJoin(schema.projects, eq(schema.projects.id, schema.rooms.projectId))
+          .where(eq(schema.projects.ownerId, u.id));
+        const photos = new Set<string>();
+        for (const part of chunks(rooms.map((r) => r.id))) {
+          const members = await tx.select().from(schema.roomMembers).where(inArray(schema.roomMembers.roomId, part));
+          for (const m of members) if (!m.serviceRef && m.avatarSource === 'media' && m.avatarMediaId) photos.add(m.avatarMediaId);
+          for (const ids of chunks(members.map((m) => m.id))) {
+            await tx.update(schema.consentRecords).set({ withdrawnAt: now })
+              .where(and(eq(schema.consentRecords.subjectType, 'PARTICIPANT'), inArray(schema.consentRecords.subjectId, ids), isNull(schema.consentRecords.withdrawnAt)));
+          }
+        }
+        const files = await tx.select({ id: schema.media.id, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.ownerId, u.id));
+        await tx.update(schema.consentRecords).set({ withdrawnAt: now })
+          .where(and(eq(schema.consentRecords.subjectType, 'USER'), eq(schema.consentRecords.subjectId, u.id), isNull(schema.consentRecords.withdrawnAt)));
+        await tx.delete(schema.users).where(eq(schema.users.id, u.id));
+        return { files, rooms: rooms.length, photos: files.filter((f) => photos.has(f.id)).length };
+      }).catch((error: unknown) => {
+        const cause = error as { code?: string; cause?: { code?: string } };
+        if ((cause.cause?.code ?? cause.code) === '23503') return null;
+        throw error;
+      });
+      if (!removed) continue;
+      const { files } = removed;
+      counts.dependentRooms += removed.rooms;
+      counts.photos += removed.photos;
       for (const f of files) await this.removeFiles(u.id, f.id, f.variants, f.storagePrefix);
       count += 1;
     }
