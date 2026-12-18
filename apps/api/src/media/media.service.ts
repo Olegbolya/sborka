@@ -288,7 +288,12 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return { deleted: false, usages };
     }
 
-    await this.db.update(schema.media).set({ deletedAt: new Date() }).where(eq(schema.media.id, mediaId));
+    const [removed] = await this.db.update(schema.media).set({ deletedAt: new Date() })
+      .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)))
+      .returning({ held: schema.media.legalHold });
+    if (!removed) throw makeError('NOT_FOUND', 'Медиафайл не найден');
+    // Remove the listing, but retain the bytes until the hold is lifted and retention runs.
+    if (removed.held) return { deleted: true, usages: [] };
     // Вместе с исходником уходят перекодированный файл и его варианты по ширине (лежат рядом, имя начинается с id).
     const prefix = mediaStoragePrefix(ownerId, row.storagePrefix);
     const keys = new Set<string>([`${prefix}/${mediaId}`, servedKey(ownerId, mediaId, row.variants, row.storagePrefix)]);

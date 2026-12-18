@@ -473,6 +473,19 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     await request(t.http()).get(`/${API_PREFIX}/media/${id}/file`).set('Cookie', cookie).expect(404);
   });
 
+  it('D-08 · удержание защищает файл от физического удаления', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991250188');
+    const up = await request(t.http()).post(`/${API_PREFIX}/media`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
+      .attach('file', JPEG_1PX, { filename: 'hold.jpg', contentType: 'image/jpeg' }).expect(201);
+    const id = up.body.id as string;
+    const [row] = await db.db.update(schema.media).set({ legalHold: true }).where(eq(schema.media.id, id)).returning();
+    await request(t.http()).delete(`/${API_PREFIX}/media/${id}?confirm=true`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
+    expect(existsSync(path.join(mediaDir, row!.ownerId!, id))).toBe(true);
+    const [kept] = await db.db.select().from(schema.media).where(eq(schema.media.id, id));
+    expect(kept?.deletedAt).toBeInstanceOf(Date);
+  });
+
   it('D-08 · DELETE /media/:id — удаляет файл без использования', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp('+79991250012');

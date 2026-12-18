@@ -132,7 +132,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
 
   private async destroyRooms(ids: string[], now: Date, counts: RoomCounts): Promise<void> {
     for (const part of chunks(ids)) {
-      counts.photos += await this.purgeMemberPhotos(part);
+      counts.photos += await this.purgeMemberPhotos(part, now);
       const members = await this.db.select({ id: schema.roomMembers.id }).from(schema.roomMembers).where(inArray(schema.roomMembers.roomId, part));
       for (const m of chunks(members.map((x) => x.id))) {
         await this.db
@@ -148,16 +148,21 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    * D-25 · the photo of a member lies among the media of the organizer; it goes together with the game (the file and its variants), not
    * with the account of the organizer. Photos of service members (the library) and files under a hold stay.
    */
-  private async purgeMemberPhotos(roomIds: string[]): Promise<number> {
+  private async purgeMemberPhotos(roomIds: string[], now: Date): Promise<number> {
     const photos = await this.db
       .select({ id: schema.media.id, ownerId: schema.media.ownerId, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.roomMembers)
       .innerJoin(schema.media, eq(schema.media.id, schema.roomMembers.avatarMediaId))
-      .where(and(inArray(schema.roomMembers.roomId, roomIds), eq(schema.roomMembers.avatarSource, 'media'), isNull(schema.roomMembers.serviceRef), eq(schema.media.legalHold, false)));
+      .where(and(inArray(schema.roomMembers.roomId, roomIds), eq(schema.roomMembers.avatarSource, 'media'), isNull(schema.roomMembers.serviceRef)));
     let count = 0;
     for (const m of photos) {
       try {
-        await this.db.delete(schema.media).where(eq(schema.media.id, m.id));
+        const removed = await this.db.delete(schema.media).where(and(eq(schema.media.id, m.id), eq(schema.media.legalHold, false))).returning({ id: schema.media.id });
+        if (!removed.length) {
+          // Keep the file during a hold, but retain a cleanup date after the room link disappears.
+          await this.db.update(schema.media).set({ deletedAt: now }).where(and(eq(schema.media.id, m.id), isNull(schema.media.deletedAt)));
+          continue;
+        }
       } catch {
         continue; // still referenced: stays until the reference goes
       }
@@ -243,7 +248,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     let count = 0;
     for (const m of rows) {
       try {
-        await this.db.delete(schema.media).where(eq(schema.media.id, m.id));
+        const removed = await this.db.delete(schema.media).where(and(eq(schema.media.id, m.id), lt(schema.media.deletedAt, cutoff), eq(schema.media.legalHold, false))).returning({ id: schema.media.id });
+        if (!removed.length) continue;
       } catch {
         continue; // still referenced (a library item): stays until the reference goes
       }

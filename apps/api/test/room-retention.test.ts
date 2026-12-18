@@ -185,7 +185,12 @@ describe('D-25 · хранение комнаты, тарифы и выгруз�
     await db.db.update(schema.roomMembers).set({ avatarMediaId: kept!.id, avatarSource: 'media' }).where(eq(schema.roomMembers.id, b.id));
     await call(held.owner.cookie, 'post', `/projects/${held.id}/rooms/${held.code}/finish`).expect(200);
     await retention.run(new Date(Date.now() + 40 * 86_400_000));
+    const later = new Date(Date.now() + 80 * 86_400_000);
+    await retention.run(later);
     expect(await db.db.select().from(schema.media).where(eq(schema.media.id, kept!.id))).toHaveLength(1);
+    await db.db.update(schema.media).set({ legalHold: false }).where(eq(schema.media.id, kept!.id));
+    await retention.run(later);
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.id, kept!.id))).toHaveLength(0);
   });
 
   it.each(['project', 'account'])('D-25 · удаление %s раньше срока игры учитывает удержание, фото и согласия', async (parent) => {
