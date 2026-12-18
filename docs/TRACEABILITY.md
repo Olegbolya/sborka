@@ -230,7 +230,9 @@
 | S-01 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
 | S-02 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
 | S-03 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
-| S-04 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
+| S-04 | P1.5 | `packages/renderer/src/style/style-to-css.ts`, `packages/renderer/src/components/TiledVideo.tsx` | `packages/renderer/test/style-matrix.test.tsx`, `packages/renderer/test/tiled-video.test.tsx` |
+| D-25 | P8.8 | `apps/api/src/admin/retention.service.ts#destroyRooms` | `apps/api/test/room-retention.test.ts` |
+| AD-05 | P7.7 | `apps/api/src/payments/yookassa.provider.ts#confirmsRefund` | `apps/api/test/payments.test.ts` |
 | S-05 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
 | S-06 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
 | S-07 | P1.5 | `packages/renderer/src/style/style-to-css.ts` | `packages/renderer/test/style-matrix.test.tsx` |
