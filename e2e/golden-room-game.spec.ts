@@ -25,6 +25,7 @@ interface Built {
 interface GameState {
   seq: number;
   me: { id: string; status: string };
+  roles: { mine: { name: string } | null; others: Array<{ role: { name: string } }> };
   values: { mine: Record<string, number | string> };
   events: Array<{ text?: string }>;
   votes: Array<{ id: string; status: string; winners: string[]; candidates: Array<{ id: string; votes: number | null }> }>;
@@ -213,7 +214,7 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
       })), { timeout: 6_000 }).toEqual(NAMES.map(() => 10)),
       ...people.flatMap(({ page: member }) => [
         expect(member.locator('.bk-participants-count:visible')).toHaveText(/^10 участников · в сети \d+$/, { timeout: 6_000 }),
-        expect(member.getByTestId('room-members-count').filter({ visible: true })).toHaveText('11 участников', { timeout: 6_000 }),
+        expect(member.getByTestId('room-members-count').filter({ visible: true })).toHaveText('11 участников · 10 игроков и 1 служебный участник', { timeout: 6_000 }),
       ]),
     ]);
 
@@ -234,7 +235,11 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     }
     expect(people.filter((p) => own.get(p.name) === 'Заговорщик')).toHaveLength(2);
     expect(people.filter((p) => own.get(p.name) === 'Мирный')).toHaveLength(8);
-    for (const p of people.filter((x) => own.get(x.name) === 'Мирный')) {
+    for (const p of people) {
+      const { roles } = await state(p.page);
+      expect(roles.mine?.name).toBe(own.get(p.name));
+      expect(roles.others.some((other) => other.role.name === 'Заговорщик')).toBe(false);
+      if (own.get(p.name) !== 'Мирный') continue;
       const answer = await p.page.evaluate(async () => {
         const code = location.pathname.split('/').filter(Boolean).pop()!;
         return (await fetch(`/api/v1/rooms/${code}/state?since=0`, { credentials: 'include' })).text();

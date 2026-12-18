@@ -58,6 +58,14 @@ const initials = (name: string): string =>
     .map((w) => w[0]!.toUpperCase())
     .join('');
 
+function memberCount(view: RoomView): string {
+  const services = view.list.filter((member) => member.status === 'IN_GAME' && member.isService).length;
+  const total = `${view.members} ${plural(view.members, 'участник', 'участника', 'участников')}`;
+  if (!services) return total;
+  const players = view.members - services;
+  return `${total} · ${players} ${plural(players, 'игрок', 'игрока', 'игроков')} и ${services} ${plural(services, 'служебный участник', 'служебных участника', 'служебных участников')}`;
+}
+
 function Counter({ n }: { n: number }) {
   return (
     <p className="rm-counter" data-testid="room-members-count" aria-live="polite">
@@ -734,7 +742,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
           <div className="rm-bar-text">
             <strong>{view.title}</strong>
             <span>
-              <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{view.members} {plural(view.members, 'участник', 'участника', 'участников')}</span>
+              <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{memberCount(view)}</span>
             </span>
             {(stage === undefined ? view.stage : stage) && (
               <span className="rm-stage" data-testid="room-stage">
