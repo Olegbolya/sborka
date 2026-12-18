@@ -62,6 +62,15 @@ test.describe('P10.1 · лендинг', () => {
     await page.screenshot({ path: `${SHOTS}/landing-tariffs-${info.project.name}.png`, fullPage: true });
     await page.goto('/help');
     await expect(page.getByRole('heading', { level: 1, name: 'Помощь' })).toBeVisible();
+    const search = page.getByRole('search');
+    const query = search.getByRole('searchbox', { name: 'Поиск по справке' });
+    await query.fill('QR');
+    await search.getByRole('link', { name: 'Как поделиться' }).click();
+    await expect(page).toHaveURL(/#share$/);
+    await query.fill('астрономия');
+    await expect(search.getByRole('link', { name: 'задать вопрос поддержке' })).toHaveAttribute('href', '#ask');
+    await query.clear();
+    await expect(search.getByRole('link')).toHaveCount(0);
     for (const path of ['/examples', '/tariffs', '/help']) {
       expect(await page.evaluate((w) => document.documentElement.scrollWidth - w, page.viewportSize()!.width), path).toBeLessThanOrEqual(0);
     }
