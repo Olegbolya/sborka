@@ -42,7 +42,13 @@ chmod 700 "$COPIES_DIR"
 case "$CMD" in
   list)
     [ "${#ARGS[@]}" -eq 1 ] || fail "list без аргументов" 2
-    find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age' -printf '%f %s\n' | sort
+    exec 9>"$COPIES_DIR/.receive.lock"
+    flock -s 9
+    for dump in "$COPIES_DIR"/blokum-*.dump.age; do
+      if [ -s "$dump" ] && [ -s "$dump.counts" ] && [ -s "$dump.sha256" ]; then
+        printf '%s %s\n' "${dump##*/}" "$(stat -c %s "$dump")"
+      fi
+    done | sort
     ;;
   put)
     NAME="${ARGS[1]:-}"
@@ -50,9 +56,13 @@ case "$CMD" in
     exec 9>"$COPIES_DIR/.receive.lock"
     flock 9
     COPY="${NAME%.sha256}"; COPY="${COPY%.counts}"
-    [ ! -e "$COPIES_DIR/$COPY.sha256" ] || fail "копия $COPY уже проверена — заменять её нельзя"
+    if [ -e "$COPIES_DIR/$COPY.sha256" ]; then
+      # Повтор после разрыва связи безопасен лишь при точном совпадении всех байтов.
+      [ -s "$COPIES_DIR/$NAME" ] && cmp -s - "$COPIES_DIR/$NAME" || fail "копия $COPY уже проверена — заменять её нельзя"
+      exit 0
+    fi
     if [ "$NAME" = "$COPY.sha256" ]; then
-      [ -f "$COPIES_DIR/$COPY" ] || fail "сначала нужна сама копия $COPY"
+      [ -s "$COPIES_DIR/$COPY" ] && [ -s "$COPIES_DIR/$COPY.counts" ] || fail "сначала нужны копия $COPY и сверка строк"
     fi
     STAMP_DAY="${COPY:7:8}"
     [ "$STAMP_DAY" -le "$(date -d tomorrow +%Y%m%d)" ] || fail "дата в имени $COPY позже завтрашней" 2
@@ -67,6 +77,10 @@ case "$CMD" in
     TMP="$COPIES_DIR/.$NAME.partial"
     trap 'rm -f "$TMP"' EXIT
     rm -f "$TMP"
+    # Учитываем временный файл до чтения stdin, включая байт для обнаружения превышения.
+    REMAINING="$((MAX_TOTAL - $(du -sb "$COPIES_DIR" | cut -f1) - 1))"
+    [ "$REMAINING" -gt 0 ] || fail "папка копий заполнена"
+    if [ "$REMAINING" -lt "$LIMIT" ]; then LIMIT="$REMAINING"; fi
     # Файл больше предела обрывается: head читает на байт больше, по размеру видно, что предел превышен.
     head -c "$((LIMIT + 1))" >"$TMP"
     SIZE="$(stat -c %s "$TMP")"
@@ -94,7 +108,7 @@ case "$CMD" in
         find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age.sha256' -printf '%f\n' |
           while IFS= read -r marker; do
             old="${marker%.sha256}"
-            if [ -f "$COPIES_DIR/$old" ]; then printf '%s\n' "$old"; fi
+            if [ -s "$COPIES_DIR/$old" ] && [ -s "$COPIES_DIR/$old.counts" ]; then printf '%s\n' "$old"; fi
           done | sort -r | tail -n +"$((KEEP + 1))" |
           while IFS= read -r old; do
             rm -f -- "$COPIES_DIR/$old" "$COPIES_DIR/$old.sha256" "$COPIES_DIR/$old.counts"

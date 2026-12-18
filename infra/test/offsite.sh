@@ -21,7 +21,7 @@ receive() { SSH_ORIGINAL_COMMAND="$1" bash "$ROOT/infra/offsite-receive.sh"; }
 make_copy() { # make_copy <метка времени>
   local n="blokum-$1.dump.age"
   head -c 50000 /dev/urandom >"$BACKUP_DIR/$n"
-  printf 'users=3\nprojects=2\n' >"$BACKUP_DIR/$n.counts"
+  printf 'users=3\nprojects=2\nproject_versions=3\nparticipant_sessions=0\nanswers=0\nmedia=1\naudit_log=1\nmoderation_actions=0\n' >"$BACKUP_DIR/$n.counts"
   (cd "$BACKUP_DIR" && sha256sum "$n" >"$n.sha256")
   touch -d "@$(( $(date +%s) - 100 + ${2:-0} ))" "$BACKUP_DIR/$n"
 }
@@ -36,6 +36,9 @@ test ! -e "$COPIES_DIR/blokum-20261101-032001.dump.age" || die "ушла не с
 test "$(cat "$BACKUP_DIR/offsite/last-ok")" = blokum-20261102-032001.dump.age || die "нет отметки last-ok"
 test "$(receive list)" = "blokum-20261102-032001.dump.age 50000" || die "list: $(receive list)"
 pass "свежая копия принята, контрольная сумма совпала, list её показывает"
+
+bash "$ROOT/infra/backup-offsite.sh" >/dev/null || die "не принят точный повтор"
+pass "повторная отправка того же комплекта безопасна"
 
 # 2. Испорченная по дороге копия удаляется, ошибка доходит до отправителя, отметка не обновляется.
 make_copy 20261103-032001 20
@@ -59,6 +62,7 @@ pass "чужие команды и имена файлов отклонены"
 
 # 4. .sha256 от другой копии или без самой копии не принимается.
 head -c 1000 /dev/urandom | receive "put blokum-20261108-032001.dump.age" >/dev/null
+echo 'users=1' | receive "put blokum-20261108-032001.dump.age.counts" >/dev/null
 (cd "$BACKUP_DIR" && sha256sum blokum-20261101-032001.dump.age) | sed 's/20261101/20261108/' | receive "put blokum-20261108-032001.dump.age.sha256" 2>/dev/null && die "чужая сумма принята"
 test ! -e "$COPIES_DIR/blokum-20261108-032001.dump.age" || die "копия с чужой суммой осталась"
 echo "0000000000000000000000000000000000000000000000000000000000000000  blokum-20261109-032001.dump.age" | receive "put blokum-20261109-032001.dump.age.sha256" 2>/dev/null && die "сумма без копии принята"
@@ -98,6 +102,23 @@ test -f "$COPIES_DIR/blokum-20261107-032001.dump.age" || die "удалена с�
 test "$(find "$COPIES_DIR" -name '*.dump.age.sha256' | wc -l)" = 2 || die "лишние проверенные копии"
 test "$(find "$COPIES_DIR" -name '*.counts' | wc -l)" = 2 || die "остались лишние .counts"
 pass "хранятся только последние копии"
+
+test "$(receive list | wc -l)" = 2 || die "list показывает незавершённую передачу"
+make_copy 20261109-032001 80
+MISSING="blokum-20261109-032001.dump.age"
+printf 'users=3\n' >"$BACKUP_DIR/$MISSING.counts"
+if bash "$ROOT/infra/backup-offsite.sh" >/dev/null 2>&1; then die "неполный список таблиц принят"; fi
+rm "$BACKUP_DIR/$MISSING.counts"
+if bash "$ROOT/infra/backup-offsite.sh" >/dev/null 2>&1; then die "отправлена копия без .counts"; fi
+test ! -e "$COPIES_DIR/$MISSING" || die "отправлен неполный комплект"
+receive "put $MISSING" <"$BACKUP_DIR/$MISSING" >/dev/null
+if receive "put $MISSING.sha256" <"$BACKUP_DIR/$MISSING.sha256" 2>/dev/null; then die "принят комплект без .counts"; fi
+test "$(receive list | wc -l)" = 2 || die "неполный комплект попал в list"
+pass "без .counts комплект не отправляется и не засчитывается"
+
+if BACKUP_DIR="$WORK/no-key" OFFSITE_KEY="$WORK/absent" OFFSITE_SSH= bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "отправка без ключа"; fi
+test -d "$WORK/no-key/offsite" || die "мониторинг не увидит, что отправка настроена"
+pass "при отсутствии ключа видна настройка резервного сервера"
 
 # 7. Без копий отправлять нечего.
 if BACKUP_DIR="$WORK/empty" bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "пустая папка — успех"; fi
