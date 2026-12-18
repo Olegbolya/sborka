@@ -106,6 +106,7 @@ const PAINT_FIELDS = (media: boolean): Record<string, { title: string; make: () 
             fit: 'cover',
             focal: { x: 0.5, y: 0.5 },
             scale: 1,
+            opacity: 1,
           }),
           fields: [
             { t: 'media', key: 'media', label: 'Файл' },
@@ -120,6 +121,7 @@ const PAINT_FIELDS = (media: boolean): Record<string, { title: string; make: () 
                 ['tile', 'Замостить'],
               ],
             },
+            { t: 'num', key: 'opacity', label: 'Непрозрачность медиа', min: 0, max: 1, step: 1, scale: 100, suffix: '%', slider: true },
             { t: 'point', key: 'focal', label: 'Фокус-точка' },
             { t: 'num', key: 'scale', label: 'Масштаб', min: 0.1, max: 10, step: 0.1 },
           ],

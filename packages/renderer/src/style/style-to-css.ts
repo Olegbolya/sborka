@@ -1,3 +1,4 @@
+import type { Tile } from '../components/TiledVideo.js';
 import { type BlockStyle, type Fill, type MediaRef, type ThemeTokens } from '@blokum/schema';
 import { type CSSProperties } from 'react';
 import { type ShapeClipDef, blockMask, innerShadowLayer, outerShadowLayer, shapeClip, strokeLayer } from '../shape/decor.js';
@@ -26,7 +27,7 @@ export interface StyleContext {
 }
 
 /** One fill layer of a block, bottom to top (S-04). */
-export type FillLayer = { kind: 'paint'; style: CSSProperties } | { kind: 'video'; src: string; style: CSSProperties };
+export type FillLayer = { kind: 'paint'; style: CSSProperties } | { kind: 'video'; src: string; tile?: Tile; style: CSSProperties };
 
 /** Everything the DOM of one block needs (see BlockView): the only output of style conversion. */
 export interface BlockCss {
@@ -101,14 +102,17 @@ export function fillLayers(fills: readonly Fill[], ctx: StyleContext): FillLayer
     if (!src || src.kind === 'audio' || src.kind === 'lottie') continue;
     const position = `${pct(fill.focal.x)} ${pct(fill.focal.y)}`;
     const zoom: CSSProperties = fill.scale === 1 ? {} : { transform: `scale(${fill.scale})`, transformOrigin: position };
+    const alpha = fill.opacity === undefined ? {} : { opacity: fill.opacity };
     if (src.kind === 'video') {
-      layers.push({ kind: 'video', src: src.url, style: { objectFit: fill.fit === 'tile' ? 'cover' : fill.fit, objectPosition: position, ...zoom } });
+      if (fill.fit === 'tile') layers.push({ kind: 'video', src: src.url, tile: { scale: fill.scale, ...fill.focal }, style: alpha });
+      else layers.push({ kind: 'video', src: src.url, style: { objectFit: fill.fit, objectPosition: position, ...zoom, ...alpha } });
       continue;
     }
     const size = fill.fit === 'tile' ? `${u(100 * fill.scale)} auto` : fill.fit === 'fill' ? '100% 100%' : fill.fit;
     layers.push({
       kind: 'paint',
       style: {
+        ...alpha,
         backgroundImage: cssUrl(src.url),
         backgroundSize: size,
         backgroundPosition: position,
