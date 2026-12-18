@@ -41,7 +41,8 @@ export async function extractFrames(filePath: string, outDir: string): Promise<s
   await exec('ffmpeg', [
     '-v', 'error',
     '-i', filePath,
-    '-vf', `fps=1/${FRAME_EVERY_SECONDS},scale=320:-2`,
+    // Round up so sub-second GIFs produce a frame. MJPEG requires full-range YUV on recent FFmpeg.
+    '-vf', `fps=1/${FRAME_EVERY_SECONDS}:round=up,scale=320:-2:out_range=full,format=yuvj420p`,
     '-frames:v', String(MAX_FRAMES),
     '-q:v', '4',
     '-y', path.join(outDir, 'kadr_%02d.jpg'),
