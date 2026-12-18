@@ -187,7 +187,16 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     yoo.payments.get(o!.providerPaymentId!)!.status = 'succeeded';
     await notify(t, succeeded(o!.providerPaymentId!)).expect(200);
     expect((await ent.planOf(userId)).code).toBe('AUTHOR');
-    const refund = { event: 'refund.succeeded', object: { id: 'rf-1', payment_id: o!.providerPaymentId, status: 'succeeded' } };
+    const refund = { event: 'refund.succeeded', object: { id: 'refund-test-one', payment_id: o!.providerPaymentId, status: 'succeeded' } };
+    await notify(t, refund).expect(400);
+    const id = refund.object.id;
+    const confirmed = { id, payment_id: o!.providerPaymentId!, status: 'succeeded', amount: yoo.payments.get(o!.providerPaymentId!)!.amount };
+    for (const change of [{ id: 'another-id' }, { payment_id: 'another-payment' }, { status: 'pending' }, { amount: { ...confirmed.amount, value: '0.01' } }, { amount: { ...confirmed.amount, currency: 'USD' } }]) {
+      yoo.refunds.set(id, { ...confirmed, ...change });
+      await notify(t, refund).expect(400);
+      expect((await ent.planOf(userId)).code).toBe('AUTHOR');
+    }
+    yoo.refunds.set(id, confirmed);
     await notify(t, refund).expect(200);
     const again = await notify(t, refund).expect(200);
     expect((again.body as { duplicate?: boolean }).duplicate).toBe(true);
@@ -242,7 +251,8 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(after.ownThemes).toBe((before.ownThemes ?? 0) + 5);
     expect(after.rulesPerProject).toBe(before.rulesPerProject + 100);
     expect(after.watermark).toBe(true);
-    await notify(t, { event: 'refund.succeeded', object: { id: 'rf-x', payment_id: o!.providerPaymentId, status: 'succeeded' } }).expect(200);
+    yoo.refunds.set('refund-test-rf-x', { id: 'refund-test-rf-x', payment_id: o!.providerPaymentId!, status: 'succeeded', amount: yoo.payments.get(o!.providerPaymentId!)!.amount });
+    await notify(t, { event: 'refund.succeeded', object: { id: 'refund-test-rf-x', payment_id: o!.providerPaymentId, status: 'succeeded' } }).expect(200);
     expect((await ent.limitsOf(userId)).rulesPerProject).toBe(before.rulesPerProject);
     // На подписке эта покупка не нужна.
     await subscribe(userId);
@@ -351,7 +361,8 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(t.alerts.slice(alertsBefore).map((a) => a.title)).toContain('Оплачен отменённый заказ — верните деньги');
     const subscriptions = () => db.db.select().from(schema.subscriptions).where(eq(schema.subscriptions.userId, userId));
     const beforeRefund = await subscriptions();
-    await notify(t, { event: 'refund.succeeded', object: { id: 'rf-late', payment_id: late.providerPaymentId, status: 'succeeded' } }).expect(200);
+    yoo.refunds.set('refund-test-rf-late', { id: 'refund-test-rf-late', payment_id: late.providerPaymentId!, status: 'succeeded', amount: yoo.payments.get(late.providerPaymentId!)!.amount });
+    await notify(t, { event: 'refund.succeeded', object: { id: 'refund-test-rf-late', payment_id: late.providerPaymentId, status: 'succeeded' } }).expect(200);
     expect((await statusOf(first)).status).toBe('REFUNDED');
     expect(await subscriptions()).toEqual(beforeRefund);
     // Третий раз тот же код не принимается.
@@ -673,7 +684,7 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
       expect(returned.status).toBe('REFUNDED');
       expect(returned.refundRequestedAt).not.toBeNull();
       expect(returned.refundedAt).not.toBeNull();
-      await notify(t, { event: 'refund.succeeded', object: { id: 'rf-x', payment_id: o.providerPaymentId, status: 'succeeded' } }).expect(200);
+      await notify(t, { event: 'refund.succeeded', object: { id: (refund.body as { refundId: string }).refundId, payment_id: o.providerPaymentId, status: 'succeeded' } }).expect(200);
       expect((await income(admin.cookie)).totalKop).toBe(before.totalKop);
       await adm('post', `/orders/${o.id}/refund`, admin.cookie, { reason: 'Ещё раз' }).expect(409);
       const log = await db.db.select({ action: schema.auditLog.action }).from(schema.auditLog).where(eq(schema.auditLog.targetId, o.id));

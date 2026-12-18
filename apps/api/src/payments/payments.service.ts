@@ -117,7 +117,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       const provider = this.providerNamed(o.provider);
       if (!provider || !o.providerPaymentId) continue;
       try {
-        await this.settle(provider, o.providerPaymentId, false);
+        await this.settle(provider, o.providerPaymentId);
         const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, o.id));
         if (after?.status === 'REFUNDED') closed++;
       } catch {
@@ -302,7 +302,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const isRefund = event === 'refund.succeeded';
     const paymentId = isRefund ? object?.payment_id : object?.id;
     if (typeof event !== 'string' || typeof paymentId !== 'string') throw fail(400, 'BAD_NOTIFICATION', 'Непонятное уведомление.');
-    return this.settle(provider, paymentId, isRefund);
+    if (!isRefund) return this.settle(provider, paymentId);
+    if (typeof object?.id !== 'string') throw fail(400, 'BAD_NOTIFICATION', 'Не указан номер возврата.');
+    return this.settle(provider, paymentId, object.id);
   }
 
   /** Robokassa · ResultURL: подпись проверяет провайдер, дальше — та же перепроверка платежа, что и у ЮKassa. Ответ — `OK{InvId}`. */
@@ -311,14 +313,17 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!provider) throw fail(404, 'NOT_FOUND', 'Такого адреса нет.');
     const parsed = provider.parseResultNotification?.(params);
     if (!parsed) throw fail(400, 'BAD_NOTIFICATION', 'Непонятное уведомление.');
-    await this.settle(provider, parsed.paymentId, false);
+    await this.settle(provider, parsed.paymentId);
     return parsed.reply;
   }
 
-  private async settle(provider: PaymentProvider, paymentId: string, isRefund: boolean): Promise<{ ok: true; duplicate?: boolean }> {
+  private async settle(provider: PaymentProvider, paymentId: string, refundId?: string): Promise<{ ok: true; duplicate?: boolean }> {
     let payment;
     try {
       payment = await provider.getPayment(paymentId);
+      if (refundId !== undefined && (!payment || payment.id !== paymentId || payment.status !== 'succeeded' || !(await provider.confirmsRefund?.(refundId, payment)))) {
+        throw fail(400, 'REFUND_UNCONFIRMED', 'Полный возврат по платежу не подтверждён.');
+      }
     } catch (e) {
       if (e instanceof PaymentProviderError) {
         // Review P11.7-3, В-4 · §9: an error of the payment notices is told to the administrator (the provider will repeat it later).
@@ -341,7 +346,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw fail(400, 'ORDER_MISMATCH', 'Платёж не совпадает с заказом.', why);
     }
 
-    if (isRefund) return this.markRefunded(order.id);
+    if (refundId !== undefined) return this.markRefunded(order.id);
     if (payment.status === 'succeeded') return this.markPaid(order.id);
     // Review P11.7-1, В-1 · Robokassa sends no notice about a refund: the state of the payment says it, and the order closes here.
     if (payment.status === 'refunded' && order.status === 'PAID') return this.markRefunded(order.id);
@@ -494,7 +499,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (order?.status === 'PAID' && order.providerPaymentId && (await this.refundRequested(order.id))) {
       const provider = this.providerNamed(order.provider);
       if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);
-      await this.settle(provider, order.providerPaymentId, false);
+      await this.settle(provider, order.providerPaymentId);
       const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
       if (after!.status !== 'REFUNDED') throw fail(409, 'REFUND_PENDING', 'Платёжный сервис ещё не подтвердил возврат — проверьте позже.');
       return { status: after!.status };
@@ -502,7 +507,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!order || order.status !== 'PENDING' || !order.providerPaymentId) throw fail(409, 'RECHECK_IMPOSSIBLE', 'Проверить у платёжного сервиса можно только заказ, который ждёт оплаты.');
     const provider = this.providerNamed(order.provider);
     if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);
-    await this.settle(provider, order.providerPaymentId, false);
+    await this.settle(provider, order.providerPaymentId);
     const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
     if (after!.status === 'CANCELED') throw fail(409, 'PAYMENT_CANCELED', 'Платёжный сервис сообщил, что платёж не прошёл: заказ отменён.');
     if (after!.status !== 'PAID') throw fail(409, 'PAYMENT_PENDING', 'Платёжный сервис ещё не подтвердил оплату — проверьте позже.');
