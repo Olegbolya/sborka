@@ -28,6 +28,7 @@ export interface MediaProcessorOptions {
   /** Review P11.7-3, В-4 · a job that failed after all its tries is told to the administrator. */
   alerts?: Alerts;
   connection: RedisOptions;
+  queuePrefix?: string;
   mediaDir: string;
   quarantineDir: string;
   db: Db;
@@ -42,7 +43,7 @@ export function startMediaProcessor(opts: MediaProcessorOptions): Worker {
       if (job.name !== MEDIA_PROCESS_JOB) return;
       await processJob(job.data, opts);
     },
-    { connection: opts.connection, prefix: 'bk', concurrency: 4 },
+    { connection: opts.connection, prefix: opts.queuePrefix ?? 'bk', concurrency: 4 },
   );
 
   worker.on('failed', (job, err) => {

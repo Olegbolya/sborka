@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
+import { Queue, QueueEvents } from 'bullmq';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { createDb, runMigrations, schema, type Db } from '@blokum/db';
 import type { Logger } from '@blokum/observability';
+import { MEDIA_PROCESS_JOB, MEDIA_QUEUE_NAME, type MediaJobData } from '../src/media/jobs.js';
 
 /*
  * TS-20, TS-21 · ADR-133 · the pipeline of one uploaded file: UPLOADED → PROCESSING → READY; a virus → quarantine, BLOCKED and a case
@@ -17,7 +20,7 @@ vi.mock('../src/media/clamav.js', () => ({
   scanFile: () => Promise.resolve(clam.virus ? { isVirus: true, virusName: clam.virus } : { isVirus: false }),
 }));
 
-const { processJob, ScannerUnavailableError } = await import('../src/media/processor.js');
+const { processJob, ScannerUnavailableError, startMediaProcessor } = await import('../src/media/processor.js');
 
 const BASE = process.env.DATABASE_URL ?? 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test';
 const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined } as unknown as Logger;
@@ -94,6 +97,45 @@ describe('TS-20, TS-21 · конвейер обработки загруженн
     expect(path.dirname(item!.variants.original as string)).toBe(path.dirname(filePath));
     expect(existsSync(item!.variants.original as string)).toBe(true);
   });
+
+  it('P2.3 · BullMQ обрабатывает задачу старого владельца в сохранённом каталоге', async (ctx) => {
+    const testRedis = process.env.REDIS_URL;
+    if (!process.env.CI && (!testRedis || skip)) return ctx.skip();
+    if (skip || testRedis !== 'redis://127.0.0.1:6379/3') {
+      throw new Error('Для теста нужна изолированная локальная PostgreSQL и Redis из CI');
+    }
+    const mediaId = 'queued_before_merge';
+    const { filePath } = await upload(mediaId);
+    const [recipient] = await db.insert(schema.users).values({ displayName: 'Новый владелец' }).returning({ id: schema.users.id });
+    const connection = { host: '127.0.0.1', port: 6379, db: 3, connectTimeout: 2000, maxRetriesPerRequest: null, retryStrategy: () => null };
+    const prefix = `bk-test-${randomUUID()}`;
+    const queue = new Queue<MediaJobData>(MEDIA_QUEUE_NAME, { connection, prefix });
+    const events = new QueueEvents(MEDIA_QUEUE_NAME, { connection, prefix });
+    let worker: ReturnType<typeof startMediaProcessor> | undefined;
+    let finished = false;
+    try {
+      await events.waitUntilReady();
+      const job = await queue.add(MEDIA_PROCESS_JOB, { mediaId, ownerId, filePath, mime: 'image/png', kind: 'IMAGE' });
+      await db.update(schema.media).set({ ownerId: recipient!.id, storagePrefix: ownerId }).where(eq(schema.media.id, mediaId));
+      worker = startMediaProcessor({ ...opts(), connection, queuePrefix: prefix });
+      await job.waitUntilFinished(events, 5000);
+      finished = true;
+
+      const [item] = await db.select().from(schema.media).where(eq(schema.media.id, mediaId));
+      expect(item).toMatchObject({ ownerId: recipient!.id, storagePrefix: ownerId, status: 'READY' });
+      const processed = item!.variants.original as string;
+      expect(path.dirname(processed)).toBe(path.dirname(filePath));
+      expect((await sharp(processed).metadata()).format).toBe('webp');
+      expect(existsSync(path.join(dir, 'media', recipient!.id))).toBe(false);
+    } finally {
+      try {
+        await worker?.close(!finished);
+        await queue.obliterate();
+      } finally {
+        await Promise.all([events.close(), queue.close()]);
+      }
+    }
+  }, 15_000);
 
   it('TS-21 · вирус: файл в карантине, статус BLOCKED, в очереди модерации — случай с аккаунтом загрузившего', async (ctx) => {
     if (skip) return ctx.skip();
