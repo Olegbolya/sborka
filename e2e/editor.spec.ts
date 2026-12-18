@@ -328,6 +328,37 @@ test.describe('E-18 · конфликт двух вкладок', () => {
     await expect(page.getByRole('button', { name: 'Старый локальный' })).toHaveCount(0);
   });
 
+  test('E-17/E-18 · две вкладки сохраняют независимые несохранённые правки', async ({ page, context }) => {
+    const { id } = await seedProject(page);
+    const original = await serverDraft(page, id);
+    const second = await context.newPage();
+    const blockSaves = (route: Route) => (route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.fallback());
+    for (const tab of [page, second]) {
+      await tab.route('**/api/v1/projects/*/draft', blockSaves);
+      await openEditor(tab, id);
+    }
+    await page.getByLabel('Название сборки').fill('Локальная правка первой вкладки');
+    await second.getByLabel('Название сборки').fill('Локальная правка второй вкладки');
+    for (const tab of [page, second]) await expect(saveStatus(tab)).toHaveAttribute('data-status', 'offline');
+    expect(await serverDraft(page, id)).toEqual(original);
+
+    const recovery = await context.newPage();
+    const choose = recovery.getByRole('heading', { name: 'Выберите несохранённый черновик' });
+    const firstDraft = recovery.getByRole('button', { name: 'Локальная правка первой вкладки' });
+    const secondDraft = recovery.getByRole('button', { name: 'Локальная правка второй вкладки' });
+    await recovery.goto(`/app/projects/${id}/edit`);
+    await expect(choose).toBeVisible();
+    await expect(secondDraft).toBeVisible();
+    await firstDraft.click();
+    await expect(recovery.getByLabel('Название сборки')).toHaveValue('Локальная правка первой вкладки');
+    await expect(saveStatus(recovery)).toHaveText('Сохранено');
+    expect((await serverDraft(recovery, id)).doc.meta.title).toBe('Локальная правка первой вкладки');
+    await recovery.reload();
+    await expect(choose).toBeVisible();
+    await expect(secondDraft).toBeVisible();
+    await expect(firstDraft).toHaveCount(0);
+  });
+
   test('E-18 · «Загрузить свежую»: вторая вкладка показывает версию первой, сервер не тронут', async ({ page }) => {
     const { id, second } = await twoTabs(page);
     await second.getByRole('button', { name: 'Загрузить свежую' }).click();
