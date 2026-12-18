@@ -30,8 +30,7 @@ export function LottieFill({ layer, autoplay = true, loop = true, speed = 1 }: {
         canvas: source, src, autoplay: mode === 'player' && autoplay, loop, speed,
         layout: { fit: fit === 'tile' ? 'fill' : fit, align: [x, y] },
       });
-      let observer: ResizeObserver | undefined;
-      stop = () => { observer?.disconnect(); player.destroy(); };
+      stop = () => player.destroy();
       if (!target || !ruler) return;
       const context = target.getContext('2d');
       if (!context) return;
@@ -43,7 +42,8 @@ export function LottieFill({ layer, autoplay = true, loop = true, speed = 1 }: {
         paint();
       });
       player.addEventListener('render', paint);
-      observer = new ResizeObserver(paint);
+      const observer = new ResizeObserver(paint);
+      stop = () => { observer.disconnect(); player.destroy(); };
       observer.observe(target);
       observer.observe(ruler);
     }).catch(() => undefined);

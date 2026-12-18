@@ -60,7 +60,7 @@ test.describe('P6.8 · GS-01 «Письмо Деду Морозу»', () => {
     await page.getByLabel('Акцент: HEX').fill('#F2B705');
     await (await section(page, 'theme-fonts')).getByLabel('Шрифт заголовков').selectOption({ label: 'Скруглённый' });
     const background = await section(page, 'theme-background');
-    await background.getByLabel('Слой', { exact: true }).selectOption({ label: 'Фото, GIF или видео' });
+    await background.getByLabel('Слой', { exact: true }).selectOption({ label: 'Фото, GIF, видео или анимация' });
     await uploadInto(page, background.getByRole('button', { name: 'Выбрать файл' }), { name: 'fon.png', mimeType: 'image/png', buffer: PHOTO_PNG });
     const particles = await section(page, 'theme-particles');
     await particles.getByRole('checkbox', { name: 'Частицы на экране' }).check();
@@ -125,7 +125,7 @@ test.describe('P6.8 · GS-01 «Письмо Деду Морозу»', () => {
     await (await inspectorSection(page, 'shape')).getByLabel('Форма', { exact: true }).selectOption({ label: 'Звезда' });
     const fills = await inspectorSection(page, 'fills');
     await fills.getByRole('button', { name: 'Добавить' }).click();
-    await fills.getByLabel('Слой', { exact: true }).selectOption({ label: 'Фото, GIF или видео' });
+    await fills.getByLabel('Слой', { exact: true }).selectOption({ label: 'Фото, GIF, видео или анимация' });
     await uploadInto(page, fills.getByRole('button', { name: 'Выбрать файл' }), { name: 'konstruktor.gif', mimeType: 'image/gif', buffer: TINY_GIF });
     await (await inspectorSection(page, 'transform3d')).getByLabel('Наклон по X', { exact: true }).fill('20');
     await expect(saveStatus(page)).toHaveText('Сохранено');
