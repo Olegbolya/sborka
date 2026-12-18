@@ -3,12 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { HttpException } from '@nestjs/common';
-import { AccountMergeService } from '../src/auth/account-merge.service.js';
 import { createBlock, createId, type ProjectDocument } from '@blokum/schema';
 import { FileCopierService } from '../src/projects/file-copier.service.js';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '@blokum/db';
 import { API_PREFIX } from '../src/app.js';
@@ -57,14 +55,15 @@ describe('A-06 · способы входа и объединение аккау
   });
 
   it('P2.3 · PNG и WebP после двух объединений и повторного запуска с закрытой мутацией', async () => {
+    const restart = async (accountMergePaused: boolean) => {
+      await t.app.close();
+      t = await startTestApp({ db: db.db }, { mediaDir, accountMergePaused });
+    };
+    await restart(true);
     const a = await loginAs('vk', '812345');
     const b = await loginAs('yandex', '987654');
     const c = await loginAs('vk', '812346');
     const copyOwner = await loginAs('vk', '812347');
-    // Simulate only the release-A mutation gate; all HTTP readers and DB operations are real.
-    const blockMerge = () => vi.spyOn(t.app.get(AccountMergeService), 'merge').mockImplementation(() => {
-      throw new HttpException({ error: { code: 'ACCOUNT_MERGE_TEMPORARILY_UNAVAILABLE', message: 'Объединение аккаунтов временно недоступно. Попробуйте позже.' } }, 503);
-    });
     const mergeUrl = '/' + API_PREFIX + '/auth/account/merge';
     const postMerge = (cookie: string, token: string) => http().post(mergeUrl)
       .set('Cookie', cookie).set('X-Blokum-CSRF', '1').send({ token });
@@ -100,7 +99,6 @@ describe('A-06 · способы входа и объединение аккау
 
     const firstToken = tokenOf((await link(a.cookie, 'yandex', '987654')).location);
     const beforeGate = (await preview(a.cookie, firstToken)).body as unknown;
-    const gate = blockMerge();
     try {
       expect((await postMerge(a.cookie, firstToken).expect(503)).body).toMatchObject({
         error: { code: 'ACCOUNT_MERGE_TEMPORARILY_UNAVAILABLE' },
@@ -112,11 +110,12 @@ describe('A-06 · способы входа и объединение аккау
         expect((await http().get(endpoint(f.id)).set('Cookie', b.cookie).expect(200)).body).toEqual(f.bytes);
       }
     } finally {
-      gate.mockRestore();
+      await restart(false);
     }
 
     for (const target of [a, c]) {
-      const token = target === a ? firstToken : tokenOf((await link(target.cookie, 'yandex', '987654')).location);
+      // OAuth offers are process-local, so B issues a new offer after restart.
+      const token = tokenOf((await link(target.cookie, 'yandex', '987654')).location);
       await postMerge(target.cookie, token).expect(200);
       for (const f of files) {
         const [row] = await db.db.select().from(schema.media).where(eq(schema.media.id, f.id));
@@ -127,9 +126,7 @@ describe('A-06 · способы входа и объединение аккау
       }
     }
 
-    await t.app.close();
-    t = await startTestApp({ db: db.db }, { mediaDir });
-    const rollbackGate = blockMerge();
+    await restart(true);
     try {
       const next = await loginAs('vk', '812348');
       const token = tokenOf((await link(next.cookie, 'yandex', '987654')).location);
@@ -145,7 +142,7 @@ describe('A-06 · способы входа и объединение аккау
         expect((await http().get('/' + API_PREFIX + '/play/' + created.slug + '/media/' + f.id).expect(200)).body).toEqual(f.bytes);
       }
     } finally {
-      rollbackGate.mockRestore();
+      await restart(false);
     }
 
     await t.app.get(FileCopierService).bring(c.userId, copyOwner.userId, doc);

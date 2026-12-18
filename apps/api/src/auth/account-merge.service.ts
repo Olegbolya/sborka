@@ -1,7 +1,8 @@
 import { HttpException, Injectable, Inject } from '@nestjs/common';
 import { and, asc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
-import { DB } from '../tokens.js';
+import { API_CONFIG, DB } from '../tokens.js';
+import type { ApiConfig } from '../config.js';
 import { AuditLogService } from './audit-log.service.js';
 import { OAuthService, type OAuthProvider } from './oauth.service.js';
 import { layoutSubscriptions } from '../payments/subscription-queue.js';
@@ -27,6 +28,7 @@ export class AccountMergeService {
     @Inject(DB) private readonly db: Db,
     private readonly oauth: OAuthService,
     private readonly audit: AuditLogService,
+    @Inject(API_CONFIG) private readonly config: ApiConfig,
   ) {}
 
   private async offer(token: unknown, userId: string): Promise<{ token: string; fromUserId: string; provider: OAuthProvider }> {
@@ -63,6 +65,7 @@ export class AccountMergeService {
   }
 
   async merge(token: unknown, userId: string, ip?: string): Promise<{ ok: true; provider: OAuthProvider }> {
+    if (this.config.accountMergePaused) throw fail(503, 'ACCOUNT_MERGE_TEMPORARILY_UNAVAILABLE', 'Объединение аккаунтов временно недоступно. Попробуйте позже.');
     const offer = await this.offer(token, userId);
     const a = userId;
     const b = offer.fromUserId;
