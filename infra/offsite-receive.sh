@@ -58,11 +58,11 @@ case "$CMD" in
     COPY="${NAME%.sha256}"; COPY="${COPY%.counts}"
     if [ -e "$COPIES_DIR/$COPY.sha256" ]; then
       # Повтор после разрыва связи безопасен лишь при точном совпадении всех байтов.
-      [ -s "$COPIES_DIR/$NAME" ] && cmp -s - "$COPIES_DIR/$NAME" || fail "копия $COPY уже проверена — заменять её нельзя"
+      if [ ! -s "$COPIES_DIR/$NAME" ] || ! cmp -s - "$COPIES_DIR/$NAME"; then fail "копия $COPY уже проверена — заменять её нельзя"; fi
       exit 0
     fi
     if [ "$NAME" = "$COPY.sha256" ]; then
-      [ -s "$COPIES_DIR/$COPY" ] && [ -s "$COPIES_DIR/$COPY.counts" ] || fail "сначала нужны копия $COPY и сверка строк"
+      if [ ! -s "$COPIES_DIR/$COPY" ] || [ ! -s "$COPIES_DIR/$COPY.counts" ]; then fail "сначала нужны копия $COPY и сверка строк"; fi
     fi
     STAMP_DAY="${COPY:7:8}"
     [ "$STAMP_DAY" -le "$(date -d tomorrow +%Y%m%d)" ] || fail "дата в имени $COPY позже завтрашней" 2

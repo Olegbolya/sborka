@@ -116,7 +116,7 @@ if receive "put $MISSING.sha256" <"$BACKUP_DIR/$MISSING.sha256" 2>/dev/null; the
 test "$(receive list | wc -l)" = 2 || die "неполный комплект попал в list"
 pass "без .counts комплект не отправляется и не засчитывается"
 
-if BACKUP_DIR="$WORK/no-key" OFFSITE_KEY="$WORK/absent" OFFSITE_SSH= bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "отправка без ключа"; fi
+if BACKUP_DIR="$WORK/no-key" OFFSITE_KEY="$WORK/absent" OFFSITE_SSH="" bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "отправка без ключа"; fi
 test -d "$WORK/no-key/offsite" || die "мониторинг не увидит, что отправка настроена"
 pass "при отсутствии ключа видна настройка резервного сервера"
 

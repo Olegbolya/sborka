@@ -31,7 +31,7 @@ fi
 NEWEST="$(ls -1t "$BACKUP_DIR"/blokum-*.dump.age 2>/dev/null | head -n 1)"
 [ -n "$NEWEST" ] || { echo "В $BACKUP_DIR нет ни одной копии — отправлять нечего" >&2; exit 1; }
 NAME="$(basename "$NEWEST")"
-[ -s "$NEWEST.sha256" ] && [ -s "$NEWEST.counts" ] || { echo "Нет $NAME.sha256 или $NAME.counts — копия не закончена, не отправляю" >&2; exit 1; }
+if [ ! -s "$NEWEST.sha256" ] || [ ! -s "$NEWEST.counts" ]; then echo "Нет $NAME.sha256 или $NAME.counts — копия не закончена, не отправляю" >&2; exit 1; fi
 
 # shellcheck source=infra/backup-db-counts.sh
 source "$(dirname "$0")/backup-db-counts.sh"
