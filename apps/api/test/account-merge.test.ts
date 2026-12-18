@@ -1,3 +1,10 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import sharp from 'sharp';
+import { createBlock, createId, type ProjectDocument } from '@blokum/schema';
+import { FileCopierService } from '../src/projects/file-copier.service.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -12,6 +19,7 @@ type Provider = 'vk' | 'yandex';
 describe('A-06 · способы входа и объединение аккаунтов', () => {
   let db: TestDb;
   let t: TestApp;
+  let mediaDir: string;
   const http = () => request(t.http());
   const payload = (id: string, name: string) => Buffer.from(JSON.stringify({ userId: id, displayName: name })).toString('base64url');
   const stateOf = (url: string) => new URL(url, 'http://127.0.0.1').searchParams.get('state')!;
@@ -37,11 +45,73 @@ describe('A-06 · способы входа и объединение аккау
 
   beforeAll(async () => {
     db = await createTestDb();
-    t = await startTestApp({ db: db.db });
+    mediaDir = await mkdtemp(join(tmpdir(), 'blokum-merge-media-'));
+    t = await startTestApp({ db: db.db }, { mediaDir });
   });
   afterAll(async () => {
     await t?.app.close();
+    if (mediaDir) await rm(mediaDir, { recursive: true, force: true });
     await db?.drop();
+  });
+
+  it('P2.3 · оригинал и WebP сохраняются после двух штатных объединений', async () => {
+    const a = await loginAs('vk', '812345');
+    const b = await loginAs('yandex', '987654');
+    const c = await loginAs('vk', '812346');
+    const copyOwner = await loginAs('vk', '812347');
+    const picture = sharp({ create: { width: 5, height: 3, channels: 3, background: 'red' } });
+    const original = await picture.clone().png().toBuffer();
+    const webp = await picture.webp().toBuffer();
+    const files = [
+      { id: createId(), ext: '', mime: 'image/png', bytes: original },
+      { id: createId(), ext: '.webp', mime: 'image/webp', bytes: webp },
+    ];
+    await mkdir(join(mediaDir, b.userId), { recursive: true });
+    const endpoint = (id: string) => '/' + API_PREFIX + '/media/' + id + '/file';
+    for (const f of files) {
+      const file = join(b.userId, f.id + f.ext);
+      await writeFile(join(mediaDir, file), f.bytes);
+      await db.db.insert(schema.media).values({
+        id: f.id, ownerId: b.userId, kind: 'IMAGE', status: 'READY', mime: f.mime,
+        bytes: f.bytes.length, sha256: createHash('sha256').update(f.bytes).digest('hex'),
+        variants: f.ext ? { original: file } : {},
+      });
+      expect((await http().get(endpoint(f.id)).set('Cookie', b.cookie).expect(200)).body).toEqual(f.bytes);
+    }
+
+    const { body: created } = await http().post('/' + API_PREFIX + '/projects')
+      .set('Cookie', b.cookie).set('X-Blokum-CSRF', '1').send({ title: 'Перенос медиа' }).expect(200);
+    const doc = created.document as ProjectDocument;
+    for (const f of files) doc.screens[0]!.blocks.push(createBlock('image', { props: { media: { source: 'media', id: f.id } } }));
+    const projectUrl = '/' + API_PREFIX + '/projects/' + created.id;
+    await http().put(projectUrl + '/draft').set('Cookie', b.cookie).set('X-Blokum-CSRF', '1')
+      .set('If-Match', String(created.draftVersionNumber)).send({ document: doc }).expect(200);
+    await http().post(projectUrl + '/publish').set('Cookie', b.cookie).set('X-Blokum-CSRF', '1').expect(200);
+
+    for (const target of [a, c]) {
+      const token = tokenOf((await link(target.cookie, 'yandex', '987654')).location);
+      await http().post('/' + API_PREFIX + '/auth/account/merge').set('Cookie', target.cookie)
+        .set('X-Blokum-CSRF', '1').send({ token }).expect(200);
+      for (const f of files) {
+        const [row] = await db.db.select().from(schema.media).where(eq(schema.media.id, f.id));
+        expect(row).toMatchObject({ ownerId: target.userId, storagePrefix: b.userId });
+        expect(await readFile(join(mediaDir, b.userId, f.id + f.ext))).toEqual(f.bytes);
+        expect((await http().get(endpoint(f.id)).set('Cookie', target.cookie).expect(200)).body).toEqual(f.bytes);
+        expect((await http().get('/' + API_PREFIX + '/play/' + created.slug + '/media/' + f.id).expect(200)).body).toEqual(f.bytes);
+      }
+    }
+
+    await t.app.get(FileCopierService).bring(c.userId, copyOwner.userId, doc);
+    const copies = await db.db.select().from(schema.media).where(eq(schema.media.ownerId, copyOwner.userId));
+    expect(copies).toHaveLength(2);
+    for (const f of files) {
+      const copy = copies.find((m) => m.mime === f.mime)!;
+      expect(copy.storagePrefix).toBeNull();
+      expect((await http().get(endpoint(copy.id)).set('Cookie', copyOwner.cookie).expect(200)).body).toEqual(f.bytes);
+      await http().delete('/' + API_PREFIX + '/media/' + f.id + '?confirm=true').set('Cookie', c.cookie).set('X-Blokum-CSRF', '1').expect(200);
+      await expect(readFile(join(mediaDir, b.userId, f.id + f.ext))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await http().get(endpoint(copy.id)).set('Cookie', copyOwner.cookie).expect(200)).body).toEqual(f.bytes);
+    }
   });
 
   it('A-06 · свободный Яндекс ID привязывается к аккаунту ВК: вход через любой из них — в тот же аккаунт; сеанс не меняется', async () => {

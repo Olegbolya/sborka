@@ -140,11 +140,11 @@ export class AccessPointsService {
     const [owner] = await this.db.select({ ownerId: schema.projects.ownerId }).from(schema.projects).where(eq(schema.projects.id, ap.projectId));
     if (!owner) return null;
     const [row] = await this.db
-      .select({ mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, style.logoMediaId), eq(schema.media.ownerId, owner.ownerId), isNull(schema.media.deletedAt)));
     if (!row || row.status === 'BLOCKED' || row.status === 'REJECTED' || !/^image\/(png|jpeg|webp|gif)$/.test(row.mime)) throw fail(400, 'INVALID_INPUT', 'Логотип: нужна картинка (PNG, JPG, WebP или GIF) из вашей медиатеки.');
-    return logoFromFile(this.storage.getPath(servedKey(owner.ownerId, style.logoMediaId, row.variants)));
+    return logoFromFile(this.storage.getPath(servedKey(owner.ownerId, style.logoMediaId, row.variants, row.storagePrefix)));
   }
 
   private async getAndAuthorize(userId: string, pointId: string): Promise<typeof schema.accessPoints.$inferSelect> {

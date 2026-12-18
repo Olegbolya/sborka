@@ -4,7 +4,7 @@ import { type Db, schema } from '@blokum/db';
 import { RETENTION, yearsAgo } from '@blokum/schema';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { FeatureFlagsService } from './feature-flags.service.js';
-import { LocalStorageService, servedKey } from '../media/storage.js';
+import { LocalStorageService, mediaStoragePrefix, servedKey } from '../media/storage.js';
 import { API_CONFIG, DB } from '../tokens.js';
 import { type ApiConfig } from '../config.js';
 import path from 'node:path';
@@ -147,7 +147,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeMemberPhotos(roomIds: string[]): Promise<number> {
     const photos = await this.db
-      .select({ id: schema.media.id, ownerId: schema.media.ownerId, variants: schema.media.variants })
+      .select({ id: schema.media.id, ownerId: schema.media.ownerId, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.roomMembers)
       .innerJoin(schema.media, eq(schema.media.id, schema.roomMembers.avatarMediaId))
       .where(and(inArray(schema.roomMembers.roomId, roomIds), eq(schema.roomMembers.avatarSource, 'media'), isNull(schema.roomMembers.serviceRef), eq(schema.media.legalHold, false)));
@@ -158,7 +158,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       } catch {
         continue; // still referenced: stays until the reference goes
       }
-      await this.removeFiles(m.ownerId, m.id, m.variants);
+      await this.removeFiles(m.ownerId, m.id, m.variants, m.storagePrefix);
       count += 1;
     }
     return count;
@@ -229,7 +229,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private async purgeMedia(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - RETENTION.deletedDays * DAY_MS);
     const rows = await this.db
-      .select({ id: schema.media.id, ownerId: schema.media.ownerId, variants: schema.media.variants })
+      .select({ id: schema.media.id, ownerId: schema.media.ownerId, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(isNotNull(schema.media.deletedAt), lt(schema.media.deletedAt, cutoff), eq(schema.media.legalHold, false)));
     let count = 0;
@@ -239,7 +239,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       } catch {
         continue; // still referenced (a library item): stays until the reference goes
       }
-      await this.removeFiles(m.ownerId, m.id, m.variants);
+      await this.removeFiles(m.ownerId, m.id, m.variants, m.storagePrefix);
       count += 1;
     }
     return count;
@@ -265,7 +265,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         .where(and(eq(schema.media.ownerId, u.id), eq(schema.media.legalHold, true)))
         .limit(1);
       if (held || heldMedia) continue;
-      const files = await this.db.select({ id: schema.media.id, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.ownerId, u.id));
+      const files = await this.db.select({ id: schema.media.id, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.ownerId, u.id));
       await this.db
         .update(schema.consentRecords)
         .set({ withdrawnAt: now })
@@ -275,7 +275,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       } catch {
         continue;
       }
-      for (const f of files) await this.removeFiles(u.id, f.id, f.variants);
+      for (const f of files) await this.removeFiles(u.id, f.id, f.variants, f.storagePrefix);
       count += 1;
     }
     return count;
@@ -339,13 +339,14 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     return gone.length;
   }
 
-  private async removeFiles(ownerId: string | null, mediaId: string, variants: unknown): Promise<void> {
+  private async removeFiles(ownerId: string | null, mediaId: string, variants: unknown, storagePrefix: string | null): Promise<void> {
     if (!this.storage || !ownerId) return;
-    const keys = new Set<string>([`${ownerId}/${mediaId}`, servedKey(ownerId, mediaId, variants)]);
+    const prefix = mediaStoragePrefix(ownerId, storagePrefix);
+    const keys = new Set<string>([`${prefix}/${mediaId}`, servedKey(ownerId, mediaId, variants, storagePrefix)]);
     for (const v of Object.values((variants ?? {}) as Record<string, unknown>)) {
       if (typeof v !== 'string') continue;
       const name = path.basename(v);
-      if (name === mediaId || name.startsWith(`${mediaId}.`) || name.startsWith(`${mediaId}_`)) keys.add(`${ownerId}/${name}`);
+      if (name === mediaId || name.startsWith(`${mediaId}.`) || name.startsWith(`${mediaId}_`)) keys.add(`${prefix}/${name}`);
     }
     for (const key of keys) await this.storage.delete(key);
   }

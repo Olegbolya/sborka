@@ -9,6 +9,7 @@ export const media = pgTable(
   {
     id: id(),
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    storagePrefix: text('storage_prefix'),
     kind: mediaKind('kind').notNull(),
     status: mediaStatus('status').notNull().default('UPLOADED'),
     mime: text('mime').notNull(),

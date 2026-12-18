@@ -6,7 +6,7 @@ import { schema, type Db } from '@blokum/db';
 import { ProjectDocument, createId } from '@blokum/schema';
 import { DB } from '../tokens.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
-import { LocalStorageService } from '../media/storage.js';
+import { LocalStorageService, mediaStoragePrefix } from '../media/storage.js';
 
 /** ids of the creator's own media and fonts the document refers to (`{source:'media', id}` and `{kind:'font', id}`). */
 function referenced(doc: unknown): { media: Set<string>; fonts: Set<string> } {
@@ -88,13 +88,14 @@ export class FileCopierService {
           if (Number(used?.bytes ?? 0) + adding > limit) {
             throw new HttpException({ error: { code: 'PLAN_LIMIT', message: 'В вашем хранилище не хватает места для файлов этой сборки. Освободите место или перейдите на тариф выше.' } }, 402);
           }
-          for (const m of mediaRows) await this.copyFiles(fromOwner, m.id, userId, mediaIds.get(m.id)!, m.variants, written);
+          for (const m of mediaRows) await this.copyFiles(mediaStoragePrefix(fromOwner, m.storagePrefix), m.id, userId, mediaIds.get(m.id)!, m.variants, written);
           await tx.insert(schema.media).values(
             mediaRows.map((m) => ({
               ...m,
               id: mediaIds.get(m.id)!,
               ownerId: userId,
-              variants: this.repointVariants(m.variants, fromOwner, m.id, userId, mediaIds.get(m.id)!),
+              storagePrefix: null,
+              variants: this.repointVariants(m.variants, mediaStoragePrefix(fromOwner, m.storagePrefix), m.id, userId, mediaIds.get(m.id)!),
               legalHold: false,
               createdAt: new Date(),
             })),

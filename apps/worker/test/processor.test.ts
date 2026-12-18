@@ -81,6 +81,20 @@ describe('TS-20, TS-21 · конвейер обработки загруженн
     expect(await statusOf('chistaya_kartinka')).toBe('READY');
   });
 
+  it('P2.3 · перекодирование отложенной задачи оставляет файл в физическом каталоге после объединения', async (ctx) => {
+    if (skip) return ctx.skip();
+    const mediaId = 'peredannaya_kartinka';
+    const { filePath } = await upload(mediaId);
+    const [recipient] = await db.insert(schema.users).values({ displayName: 'Получатель' }).returning({ id: schema.users.id });
+    await db.update(schema.media).set({ ownerId: recipient!.id, storagePrefix: ownerId }).where(eq(schema.media.id, mediaId));
+    // Queue owner metadata and the physical file are independently supplied by ingestion.
+    await processJob({ mediaId, ownerId: recipient!.id, filePath, mime: 'image/png', kind: 'IMAGE' }, opts());
+    const [item] = await db.select().from(schema.media).where(eq(schema.media.id, mediaId));
+    expect(item).toMatchObject({ ownerId: recipient!.id, storagePrefix: ownerId, status: 'READY' });
+    expect(path.dirname(item!.variants.original as string)).toBe(path.dirname(filePath));
+    expect(existsSync(item!.variants.original as string)).toBe(true);
+  });
+
   it('TS-21 · вирус: файл в карантине, статус BLOCKED, в очереди модерации — случай с аккаунтом загрузившего', async (ctx) => {
     if (skip) return ctx.skip();
     const { filePath } = await upload('zarazhennyj_fajl');

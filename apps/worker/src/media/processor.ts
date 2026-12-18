@@ -61,7 +61,8 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
   const { db, logger, mediaDir, quarantineDir } = opts;
 
   // Mark as PROCESSING.
-  await db.update(schema.media).set({ status: 'PROCESSING' }).where(eq(schema.media.id, mediaId));
+  const [stored] = await db.update(schema.media).set({ status: 'PROCESSING' }).where(eq(schema.media.id, mediaId))
+    .returning({ ownerId: schema.media.ownerId, prefix: schema.media.storagePrefix });
 
   try {
     // TS-21: ClamAV scan.
@@ -105,7 +106,8 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
 
     if (kind === 'IMAGE') {
       // TS-20: re-encode (strips payload) + EXIF removal + variants.
-      const destDir = path.join(mediaDir, ownerId);
+      // Keep processed variants beside the original physical file, even after account merge.
+      const destDir = path.join(mediaDir, stored?.prefix ?? stored?.ownerId ?? ownerId);
       // B-07 · an animated PNG becomes an animated WebP first (sharp alone would keep only its first frame).
       let source = filePath;
       if (data.mime === 'image/apng') {

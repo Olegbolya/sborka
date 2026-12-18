@@ -443,13 +443,13 @@ export class PlayService {
     // LB-02 · an item of the platform library the project refers to: the file is the library's, not the owner's; a withdrawn item is not served (LB-04).
     if (inDoc) {
       const [lib] = await this.db
-        .select({ active: schema.libraryItems.active, ownerId: schema.media.ownerId, id: schema.media.id, mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+        .select({ active: schema.libraryItems.active, ownerId: schema.media.ownerId, id: schema.media.id, mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
         .from(schema.libraryItems)
         .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
         .where(and(eq(schema.libraryItems.id, mediaId), isNull(schema.media.deletedAt)));
       if (lib) {
         if (!lib.active || !lib.ownerId || lib.status !== 'READY') throw unavailable();
-        return { path: this.storage.getPath(servedKey(lib.ownerId, lib.id, lib.variants)), mime: lib.mime };
+        return { path: this.storage.getPath(servedKey(lib.ownerId, lib.id, lib.variants, lib.storagePrefix)), mime: lib.mime };
       }
     }
     if (!inDoc) {
@@ -469,13 +469,13 @@ export class PlayService {
       }
     }
     const [m] = await this.db
-      .select({ mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, p.ownerId), isNull(schema.media.deletedAt)));
     // TS-20, TS-21, TS-24 · ADR-133: only a processed file is served — before READY it is the original as uploaded (no antivirus yet,
     // EXIF with places still inside); the player shows its placeholder until then.
     if (!m || m.status !== 'READY') throw unavailable();
-    return { path: this.storage.getPath(servedKey(p.ownerId, mediaId, m.variants)), mime: m.mime };
+    return { path: this.storage.getPath(servedKey(p.ownerId, mediaId, m.variants, m.storagePrefix)), mime: m.mime };
   }
 
   /** LB-02 · the WOFF2 file `mediaId` if it belongs to an active library font that the document uses. */
@@ -489,11 +489,11 @@ export class PlayService {
     const hit = rows.find((r) => text.includes(`"${r.id}"`) && Object.values(r.styles as Record<string, { mediaId: string }>).some((s) => s.mediaId === mediaId));
     if (!hit) return null;
     const [m] = await this.db
-      .select({ ownerId: schema.media.ownerId, mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ ownerId: schema.media.ownerId, mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), isNull(schema.media.deletedAt)));
     if (!m || !m.ownerId || m.status !== 'READY') return null;
-    return { path: this.storage.getPath(servedKey(m.ownerId, mediaId, m.variants)), mime: m.mime };
+    return { path: this.storage.getPath(servedKey(m.ownerId, mediaId, m.variants, m.storagePrefix)), mime: m.mime };
   }
 
   /**

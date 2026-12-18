@@ -147,19 +147,19 @@ export class RoomMembersService {
     if (!m?.avatarMediaId || !(await this.rooms.readyAvatars(room, [m])).has(m.id)) throw fail(404, 'NOT_FOUND', 'Фото нет.');
     if (m.avatarSource === 'library') {
       const [lib] = await this.db
-        .select({ ownerId: schema.media.ownerId, id: schema.media.id, mime: schema.media.mime, variants: schema.media.variants })
+        .select({ ownerId: schema.media.ownerId, id: schema.media.id, mime: schema.media.mime, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
         .from(schema.libraryItems)
         .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
         .where(eq(schema.libraryItems.id, m.avatarMediaId));
       if (!lib?.ownerId) throw fail(404, 'NOT_FOUND', 'Фото нет.');
-      return { path: this.storage.getPath(servedKey(lib.ownerId, lib.id, lib.variants)), mime: lib.mime };
+      return { path: this.storage.getPath(servedKey(lib.ownerId, lib.id, lib.variants, lib.storagePrefix)), mime: lib.mime };
     }
     const [row] = await this.db
-      .select({ mime: schema.media.mime, variants: schema.media.variants })
+      .select({ mime: schema.media.mime, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, m.avatarMediaId), eq(schema.media.ownerId, room.organizerId), isNull(schema.media.deletedAt)));
     if (!row) throw fail(404, 'NOT_FOUND', 'Фото нет.');
-    return { path: this.storage.getPath(servedKey(room.organizerId, m.avatarMediaId, row.variants)), mime: row.mime };
+    return { path: this.storage.getPath(servedKey(room.organizerId, m.avatarMediaId, row.variants, row.storagePrefix)), mime: row.mime };
   }
 
   /** A member in the game: a service member has no key, so nobody acts as it here (PL-31). */

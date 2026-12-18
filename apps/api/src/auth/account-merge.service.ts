@@ -79,9 +79,10 @@ export class AccountMergeService {
       if (self!.status !== 'ACTIVE') throw fail(409, 'MERGE_NOT_ALLOWED', 'Объединять можно только из действующего аккаунта.');
 
       await tx.execute(sql`update auth_identities set user_id = ${a} where user_id = ${b}`);
-      for (const table of ['projects', 'themes', 'templates', 'saved_elements', 'fonts', 'media']) {
+      for (const table of ['projects', 'themes', 'templates', 'saved_elements', 'fonts']) {
         await tx.execute(sql`update ${sql.identifier(table)} set owner_id = ${a} where owner_id = ${b}`);
       }
+      await tx.execute(sql`update media set owner_id = ${a}, storage_prefix = coalesce(storage_prefix, owner_id) where owner_id = ${b}`);
       await tx.update(schema.rooms).set({ organizerId: a }).where(eq(schema.rooms.organizerId, b));
       await tx.execute(sql`update project_versions set created_by_id = ${a} where created_by_id = ${b}`);
       for (const table of ['orders', 'subscriptions', 'entitlements', 'notifications', 'appeals', 'passage_digest_queue', 'support_questions']) {

@@ -13,7 +13,7 @@ import { fail } from '../admin/errors.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { checkStorageQuota, QuotaError } from '../media/entitlements.js';
-import { LocalStorageService } from '../media/storage.js';
+import { LocalStorageService, mediaStoragePrefix } from '../media/storage.js';
 import { type FontLicense, type FontProcessResult, storedFontHasCyrillic } from './font-processor.js';
 import { processFontOffThread } from './font-thread.js';
 
@@ -124,7 +124,10 @@ export class FontsService {
       if (style.hasCyrillic !== undefined) continue;
       let buffer: Buffer;
       try {
-        buffer = await readFile(this.storage.getPath(`${ownerId}/${style.mediaId}`));
+        const [media] = await this.db.select({ storagePrefix: schema.media.storagePrefix }).from(schema.media)
+          .where(and(eq(schema.media.id, style.mediaId), eq(schema.media.ownerId, ownerId), eq(schema.media.kind, 'FONT_SOURCE'), isNull(schema.media.deletedAt)));
+        if (!media) continue;
+        buffer = await readFile(this.storage.getPath(`${mediaStoragePrefix(ownerId, media.storagePrefix)}/${style.mediaId}`));
       } catch (e) {
         // A missing file supplies no glyphs; keep coverage unknown if the file is later restored.
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
@@ -192,8 +195,8 @@ export class FontsService {
       .update(schema.media)
       .set({ deletedAt: new Date() })
       .where(and(inArray(schema.media.id, mediaIds), eq(schema.media.ownerId, ownerId), eq(schema.media.kind, 'FONT_SOURCE'), isNull(schema.media.deletedAt)))
-      .returning({ id: schema.media.id });
-    for (const m of gone) await this.storage.delete(`${ownerId}/${m.id}`);
+      .returning({ id: schema.media.id, storagePrefix: schema.media.storagePrefix });
+    for (const m of gone) await this.storage.delete(`${mediaStoragePrefix(ownerId, m.storagePrefix)}/${m.id}`);
   }
 
   /** Получить шрифты по списку ID (для плеера). */
