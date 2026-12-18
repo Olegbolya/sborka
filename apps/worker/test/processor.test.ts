@@ -100,7 +100,7 @@ describe('TS-20, TS-21 · конвейер обработки загруженн
 
   it('P2.3 · BullMQ обрабатывает задачу старого владельца в сохранённом каталоге', async (ctx) => {
     const testRedis = process.env.REDIS_URL;
-    if (!process.env.CI && (!testRedis || skip)) return ctx.skip();
+    if (!process.env.CI && !testRedis) return ctx.skip();
     if (skip || testRedis !== 'redis://127.0.0.1:6379/3') {
       throw new Error('Для теста нужна изолированная локальная PostgreSQL и Redis из CI');
     }
