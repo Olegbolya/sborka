@@ -15,6 +15,7 @@ import type { OtpSender } from '../src/auth/otp-sender.js';
 import { type ApiConfig } from '../src/config.js';
 import { type HealthProbes } from '../src/health/health.controller.js';
 import type { IMediaQueue } from '../src/media/media-jobs.js';
+import { dropTestDatabase } from './drop-test-database.js';
 
 export const TEST_BASE_URL = process.env.DATABASE_URL ?? 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test';
 
@@ -81,17 +82,7 @@ export async function createTestDb(): Promise<TestDb> {
       const c = new pg.Client({ connectionString: TEST_BASE_URL });
       await c.connect();
       try {
-        // An autovacuum worker of PostgreSQL runs as the superuser: FORCE may not stop it ("permission denied to terminate process").
-        // It finishes in a moment, so the drop is tried again a few times; any other error is thrown at once.
-        for (let attempt = 0; ; attempt++) {
-          try {
-            await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-            break;
-          } catch (e) {
-            if (attempt >= 20 || !/permission denied to terminate process/.test((e as Error).message)) throw e;
-            await new Promise((r) => setTimeout(r, 250));
-          }
-        }
+        await dropTestDatabase(name, (sql) => c.query(sql));
       } finally {
         await c.end();
       }
