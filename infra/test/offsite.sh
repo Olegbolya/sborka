@@ -29,7 +29,21 @@ make_copy() { # make_copy <метка времени>
 # 1. Свежая копия уходит целиком и совпадает побайтно; отметка last-ok записана.
 make_copy 20261101-032001 0
 make_copy 20261102-032001 10
-bash "$ROOT/infra/backup-offsite.sh" >/dev/null
+mkdir -p "$WORK/bin"
+REAL_SHA256SUM="$(command -v sha256sum)"
+export REAL_SHA256SUM CHECK_ORDER_SEEN="$WORK/check-order-seen"
+cat >"$WORK/bin/sha256sum" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --quiet ] && [ "${2:-}" = -c ]; then
+  test ! -e blokum-20261102-032001.dump.age.sha256 || exit 1
+  test -s .blokum-20261102-032001.dump.age.sha256.partial || exit 1
+  : >"$CHECK_ORDER_SEEN"
+fi
+exec "$REAL_SHA256SUM" "$@"
+SH
+chmod +x "$WORK/bin/sha256sum"
+PATH="$WORK/bin:$PATH" bash "$ROOT/infra/backup-offsite.sh" >/dev/null
+test -e "$CHECK_ORDER_SEEN" || die "порядок проверки перед публикацией не подтверждён"
 cmp "$BACKUP_DIR/blokum-20261102-032001.dump.age" "$COPIES_DIR/blokum-20261102-032001.dump.age" || die "копия отличается"
 test -f "$COPIES_DIR/blokum-20261102-032001.dump.age.counts" || die "нет .counts"
 test ! -e "$COPIES_DIR/blokum-20261101-032001.dump.age" || die "ушла не самая свежая копия"
@@ -50,6 +64,10 @@ SH
 chmod +x "$WORK/bad-ssh"
 if OFFSITE_SSH="$WORK/bad-ssh" bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "испорченная копия принята"; fi
 test ! -e "$COPIES_DIR/blokum-20261103-032001.dump.age" || die "испорченная копия осталась"
+for suffix in .sha256 .counts; do
+  test ! -e "$COPIES_DIR/blokum-20261103-032001.dump.age$suffix" || die "остался файл испорченной копии"
+done
+test ! -e "$COPIES_DIR/.blokum-20261103-032001.dump.age.sha256.partial" || die "остался временный маркер"
 test "$(cat "$BACKUP_DIR/offsite/last-ok")" = blokum-20261102-032001.dump.age || die "отметка обновилась после ошибки"
 pass "испорченная копия удалена, отправка завершилась ошибкой"
 

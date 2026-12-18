@@ -91,18 +91,22 @@ case "$CMD" in
     FREE="$(df -PB1 "$COPIES_DIR" | awk 'NR==2 {print $4}')"
     [ "$FREE" -ge "$MIN_FREE" ] || fail "после приёма на диске осталось бы меньше $MIN_FREE байт — копия не принята"
     chmod 600 "$TMP"
-    mv "$TMP" "$COPIES_DIR/$NAME"
-    trap - EXIT
     case "$NAME" in
       *.sha256)
-        COPY="${NAME%.sha256}"
-        # В .sha256 должна быть ровно одна строка «сумма  имя» именно этой копии — иначе sha256sum -c проверил бы чужой файл.
-        LINE="$(cat "$COPIES_DIR/$NAME")"
-        printf '%s\n' "$LINE" | grep -Eq "^[0-9a-f]{64}  ${COPY//./\\.}\$" || { rm -f "$COPIES_DIR/$COPY" "$COPIES_DIR/$NAME"; fail "неверный файл контрольной суммы для $COPY"; }
-        if ! (cd "$COPIES_DIR" && sha256sum --quiet -c "$NAME" >/dev/null 2>&1); then
-          rm -f "$COPIES_DIR/$COPY" "$COPIES_DIR/$NAME" "$COPIES_DIR/$COPY.counts"
+        # Публикуем маркер готовности только после проверки под той же блокировкой.
+        mapfile -t SUM_LINES <"$TMP"
+        LINE="${SUM_LINES[0]:-}"
+        HASH="${LINE:0:64}"
+        if [ "${#SUM_LINES[@]}" -ne 1 ] || ! [[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || [ "$LINE" != "$HASH  $COPY" ]; then
+          rm -f -- "$COPIES_DIR/$COPY" "$COPIES_DIR/$COPY.counts"
+          fail "неверный файл контрольной суммы для $COPY"
+        fi
+        if ! (cd "$COPIES_DIR" && sha256sum --quiet -c -- ".$NAME.partial" >/dev/null 2>&1); then
+          rm -f -- "$COPIES_DIR/$COPY" "$COPIES_DIR/$COPY.counts"
           fail "контрольная сумма $COPY не совпала — копия удалена"
         fi
+        mv -- "$TMP" "$COPIES_DIR/$NAME"
+        trap - EXIT
         echo "принято: $COPY ($(stat -c %s "$COPIES_DIR/$COPY") байт), контрольная сумма совпала"
         # Хранение: последние KEEP проверенных копий со своими файлами сверки.
         find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age.sha256' -printf '%f\n' |
@@ -115,7 +119,12 @@ case "$CMD" in
             echo "удалена старая копия: $old"
           done
         ;;
-      *) echo "принято: $NAME" ;;
+      *)
+        mv -- "$TMP" "$COPIES_DIR/$NAME"
+        trap - EXIT
+        echo "принято: $NAME"
+        ;;
+
     esac
     ;;
   *) fail "неизвестная команда — можно только put <имя> и list" 2 ;;
