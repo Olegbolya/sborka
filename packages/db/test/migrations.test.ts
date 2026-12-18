@@ -1,7 +1,10 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { checkDatabase } from '../src/client.js';
-import { runMigrations } from '../src/migrate.js';
+import { MIGRATIONS_FOLDER, runMigrations } from '../src/migrate.js';
 import * as schema from '../src/schema/index.js';
 import { getTableName, isTable } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './helpers.js';
@@ -36,10 +39,21 @@ describe('миграции', () => {
   }, 15_000);
 
   it('повторный запуск ничего не ломает', async () => {
+    const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    const sqlFiles = readdirSync(MIGRATIONS_FOLDER).filter((name) => name.endsWith('.sql')).sort();
+    expect(sqlFiles).toEqual(journal.entries.map(({ tag }) => `${tag}.sql`).sort());
+
+    const expected = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER })
+      .map(({ hash, folderMillis }) => ({ hash, created_at: String(folderMillis) }));
+    const applied = async () => (await t.db.execute<{ hash: string; created_at: string }>(
+      sql`select hash, created_at::text from drizzle.__drizzle_migrations order by id`,
+    )).rows;
     await runMigrations(t.db);
+    expect(await applied()).toEqual(expected);
     await runMigrations(t.db);
-    const applied = await t.db.execute<{ n: string }>(sql`select count(*)::text as n from drizzle.__drizzle_migrations`);
-    expect(Number(applied.rows[0]?.n)).toBe(56);
+    expect(await applied()).toEqual(expected);
   });
 
   it('P7.4 · ADR-114: после миграций пробный период без карты есть только у «Автора» (3 дня), у «Плюса» его нет', async () => {
