@@ -1,3 +1,4 @@
+import cases from '../../../docs/AI-EVAL.json';
 import { expect, it } from 'vitest';
 import { searchHelp } from '../lib/landing/help-search';
 
@@ -13,4 +14,9 @@ it('справка · ответ из FAQ и отсутствие совпаде
   expect(searchHelp('что бесплатно')[0]?.answer).toContain('Старт');
   expect(searchHelp('как сделать')).toEqual([]);
   expect(searchHelp('астрономия')).toEqual([]);
+});
+
+
+it.each([...cases.support, ...cases.navigation])('справка · в первых трёх есть результат для «%s»', (query, expected) => {
+  expect(searchHelp(query).map((item) => item.id || item.title)).toContain(expected);
 });
