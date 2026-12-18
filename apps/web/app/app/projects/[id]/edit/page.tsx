@@ -2,7 +2,8 @@ import { Editor } from '../../../../../components/editor/Editor';
 
 export const metadata = { title: 'Редактор — Блоккер' };
 
-export default async function EditPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ preview?: string }> }) {
   const { id } = await params;
-  return <Editor projectId={id} />;
+  const { preview } = await searchParams;
+  return <Editor projectId={id} initialPreview={preview === '1'} />;
 }

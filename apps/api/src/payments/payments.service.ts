@@ -117,7 +117,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       const provider = this.providerNamed(o.provider);
       if (!provider || !o.providerPaymentId) continue;
       try {
-        await this.settle(provider, o.providerPaymentId, false);
+        await this.settle(provider, o.providerPaymentId);
         const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, o.id));
         if (after?.status === 'REFUNDED') closed++;
       } catch {
@@ -202,40 +202,33 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const provider = withPromo ? this.provider : this.requireProvider();
     const priced = await this.priceOrder(userId, body);
     const { kind, description } = priced;
-    let { amountKop, item } = priced;
-    let redemptionId: string | null = null;
-    if (withPromo) {
-      const r = await this.promos.reserve(userId, body.promo, kind, amountKop);
-      redemptionId = r.redemptionId;
-      item = { ...item, promo: r.code, listPriceKop: r.listKop, discountKop: r.discountKop };
-      amountKop = r.finalKop;
+    const { order, amountKop, item } = await this.db.transaction(async (tx) => {
+      const promo = withPromo ? await this.promos.reserve(tx, userId, body.promo, kind, priced.amountKop) : null;
+      const amountKop = promo?.finalKop ?? priced.amountKop;
+      const item = promo ? { ...priced.item, promo: promo.code, listPriceKop: promo.listKop, discountKop: promo.discountKop } : priced.item;
       if (amountKop > 0 && !provider) {
-        await this.promos.release({ redemptionId });
         throw fail(503, 'PAYMENTS_UNAVAILABLE', 'Оплата пока не подключена. Попробуйте позже.');
       }
-    }
-    const [order] = await this.db
-      .insert(schema.orders)
-      .values({ userId, kind, item, amountKop, provider: amountKop === 0 ? 'promo' : provider!.name })
-      .returning({ id: schema.orders.id })
-      .catch(async (e: unknown) => {
-        if (redemptionId) await this.promos.release({ redemptionId });
-        throw e;
-      });
-    if (redemptionId) await this.promos.attach(redemptionId, order!.id);
-    const returnUrl = kind === 'PASS' ? `${this.config.webUrl}/app/projects/${String(item.projectId)}/edit?paid=${order!.id}` : `${this.config.webUrl}/cabinet/billing?order=${order!.id}`;
+      const [made] = await tx.insert(schema.orders)
+        .values({ userId, kind, item, amountKop, provider: amountKop === 0 ? 'promo' : provider!.name })
+        .returning({ id: schema.orders.id });
+      if (promo) await this.promos.attach(tx, promo.redemptionId, made!.id);
+      return { order: made!, amountKop, item };
+    });
+    const returnUrl = kind === 'PASS' ? `${this.config.webUrl}/app/projects/${String(item.projectId)}/edit?paid=${order.id}` : `${this.config.webUrl}/cabinet/billing?order=${order.id}`;
     // A free pass by a promo code: nothing to pay, the rights are given at once, the same way as after a payment.
     if (amountKop === 0) {
-      await this.markPaid(order!.id);
-      return { orderId: order!.id, confirmationUrl: returnUrl };
+      await this.markPaid(order.id);
+      return { orderId: order.id, confirmationUrl: returnUrl };
     }
     try {
-      const created = await provider!.createPayment({ orderId: order!.id, amountKop, description, returnUrl });
-      await this.db.update(schema.orders).set({ providerPaymentId: created.providerPaymentId }).where(eq(schema.orders.id, order!.id));
-      return { orderId: order!.id, confirmationUrl: created.confirmationUrl };
+      const created = await provider!.createPayment({ orderId: order.id, amountKop, description, returnUrl });
+      await this.db.update(schema.orders).set({ providerPaymentId: created.providerPaymentId }).where(eq(schema.orders.id, order.id));
+      return { orderId: order.id, confirmationUrl: created.confirmationUrl };
     } catch (e) {
-      await this.db.update(schema.orders).set({ status: 'CANCELED' }).where(eq(schema.orders.id, order!.id));
-      await this.promos.release({ orderId: order!.id });
+      const canceled = await this.db.update(schema.orders).set({ status: 'CANCELED' })
+        .where(and(eq(schema.orders.id, order.id), eq(schema.orders.status, 'PENDING'))).returning({ id: schema.orders.id });
+      if (canceled.length > 0) await this.promos.release({ orderId: order.id });
       if (e instanceof PaymentProviderError) throw fail(502, 'PAYMENTS_FAILED', 'Платёжный сервис сейчас не отвечает. Попробуйте позже.', e);
       throw e;
     }
@@ -309,7 +302,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const isRefund = event === 'refund.succeeded';
     const paymentId = isRefund ? object?.payment_id : object?.id;
     if (typeof event !== 'string' || typeof paymentId !== 'string') throw fail(400, 'BAD_NOTIFICATION', 'Непонятное уведомление.');
-    return this.settle(provider, paymentId, isRefund);
+    if (!isRefund) return this.settle(provider, paymentId);
+    if (typeof object?.id !== 'string') throw fail(400, 'BAD_NOTIFICATION', 'Не указан номер возврата.');
+    return this.settle(provider, paymentId, object.id);
   }
 
   /** Robokassa · ResultURL: подпись проверяет провайдер, дальше — та же перепроверка платежа, что и у ЮKassa. Ответ — `OK{InvId}`. */
@@ -318,14 +313,17 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!provider) throw fail(404, 'NOT_FOUND', 'Такого адреса нет.');
     const parsed = provider.parseResultNotification?.(params);
     if (!parsed) throw fail(400, 'BAD_NOTIFICATION', 'Непонятное уведомление.');
-    await this.settle(provider, parsed.paymentId, false);
+    await this.settle(provider, parsed.paymentId);
     return parsed.reply;
   }
 
-  private async settle(provider: PaymentProvider, paymentId: string, isRefund: boolean): Promise<{ ok: true; duplicate?: boolean }> {
+  private async settle(provider: PaymentProvider, paymentId: string, refundId?: string): Promise<{ ok: true; duplicate?: boolean }> {
     let payment;
     try {
       payment = await provider.getPayment(paymentId);
+      if (refundId !== undefined && (!payment || payment.id !== paymentId || payment.status !== 'succeeded' || !(await provider.confirmsRefund?.(refundId, payment)))) {
+        throw fail(400, 'REFUND_UNCONFIRMED', 'Полный возврат по платежу не подтверждён.');
+      }
     } catch (e) {
       if (e instanceof PaymentProviderError) {
         // Review P11.7-3, В-4 · §9: an error of the payment notices is told to the administrator (the provider will repeat it later).
@@ -348,7 +346,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       throw fail(400, 'ORDER_MISMATCH', 'Платёж не совпадает с заказом.', why);
     }
 
-    if (isRefund) return this.markRefunded(order.id);
+    if (refundId !== undefined) return this.markRefunded(order.id, true);
     if (payment.status === 'succeeded') return this.markPaid(order.id);
     // Review P11.7-1, В-1 · Robokassa sends no notice about a refund: the state of the payment says it, and the order closes here.
     if (payment.status === 'refunded' && order.status === 'PAID') return this.markRefunded(order.id);
@@ -472,9 +470,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** PAID → REFUNDED: права, выданные этим заказом, закрываются сразу. */
-  private async markRefunded(orderId: string): Promise<{ ok: true; duplicate?: boolean }> {
+  private async markRefunded(orderId: string, confirmedByProvider = false): Promise<{ ok: true; duplicate?: boolean }> {
     return this.db.transaction(async (tx) => {
       const now = new Date();
+      if (confirmedByProvider) {
+        // A confirmed full refund can arrive before payment.succeeded. No rights were granted yet.
+        const [early] = await tx.update(schema.orders).set({ status: 'REFUNDED', refundedAt: now, paidAt: now })
+          .where(and(eq(schema.orders.id, orderId), inArray(schema.orders.status, ['PENDING', 'CANCELED'])))
+          .returning({ id: schema.orders.id });
+        if (early) return { ok: true as const };
+      }
       const [order] = await tx
         .update(schema.orders)
         .set({ status: 'REFUNDED', refundedAt: now })
@@ -482,8 +487,8 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         .returning();
       if (!order) return { ok: true as const, duplicate: true };
       await tx.update(schema.entitlements).set({ validTo: now }).where(eq(schema.entitlements.sourceOrderId, order.id));
-      const item = order.item as { planCode?: string; period?: 'MONTH' | 'YEAR' };
-      if (order.kind === 'SUBSCRIPTION' && order.userId && item.planCode) {
+      const item = order.item as { planCode?: string; period?: 'MONTH' | 'YEAR'; paidAfterCancel?: boolean };
+      if (order.kind === 'SUBSCRIPTION' && order.userId && item.planCode && item.paidAfterCancel !== true) {
         // ADR-126: the refunded period is taken back from the tariff (other paid periods of it stay); the queue moves up.
         await takeBackSubscription(tx, order.userId, item.planCode, item.period === 'YEAR' ? 12 : 1, now);
       }
@@ -501,7 +506,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (order?.status === 'PAID' && order.providerPaymentId && (await this.refundRequested(order.id))) {
       const provider = this.providerNamed(order.provider);
       if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);
-      await this.settle(provider, order.providerPaymentId, false);
+      await this.settle(provider, order.providerPaymentId);
       const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
       if (after!.status !== 'REFUNDED') throw fail(409, 'REFUND_PENDING', 'Платёжный сервис ещё не подтвердил возврат — проверьте позже.');
       return { status: after!.status };
@@ -509,7 +514,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     if (!order || order.status !== 'PENDING' || !order.providerPaymentId) throw fail(409, 'RECHECK_IMPOSSIBLE', 'Проверить у платёжного сервиса можно только заказ, который ждёт оплаты.');
     const provider = this.providerNamed(order.provider);
     if (!provider) throw fail(503, 'PAYMENTS_UNAVAILABLE', `Заказ оформлен через ${PROVIDER_TITLES[order.provider] ?? 'другой платёжный сервис'}, а ключи этого сервиса на сервере не подключены.`);
-    await this.settle(provider, order.providerPaymentId, false);
+    await this.settle(provider, order.providerPaymentId);
     const [after] = await this.db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, orderId));
     if (after!.status === 'CANCELED') throw fail(409, 'PAYMENT_CANCELED', 'Платёжный сервис сообщил, что платёж не прошёл: заказ отменён.');
     if (after!.status !== 'PAID') throw fail(409, 'PAYMENT_PENDING', 'Платёжный сервис ещё не подтвердил оплату — проверьте позже.');

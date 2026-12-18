@@ -59,8 +59,7 @@ test.describe('B-01…B-23, B-26, B-27 · S-15 · PL-21: галерея блок
     await page.goto('/dev/render-gallery');
     const live = (type: string) => page.locator(`[data-block-id="zhivoi-${type}"]`);
     const field = live('textinput').getByRole('textbox', { name: 'Как зовут оленя' });
-    // A page made on the server takes input before React has hold of the field; what is typed then is lost: wait for the hold.
-    await expect.poll(() => field.evaluate((el) => Object.keys(el).some((k) => k.startsWith('__reactProps')))).toBe(true);
+    await expect(page.locator('[data-gallery-ready]')).toHaveAttribute('data-gallery-ready', 'true');
     await field.fill('Рудольф');
     await expect(field).toHaveValue('Рудольф');
     await live('scale').getByRole('radio', { name: '4 из 5' }).click();

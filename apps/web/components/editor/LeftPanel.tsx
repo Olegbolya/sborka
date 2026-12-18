@@ -470,7 +470,7 @@ function TemplatesPanel() {
       <ul className="ed-list" aria-label={`Экраны шаблона «${t.name}»`} data-testid="template-screens">
         {opened.screens.map((sc) => (
           <li key={sc.id}>
-            <button type="button" className="ed-item" data-testid={`template-screen-${sc.id}`} onClick={() => insertScreen(opened, sc.id)} title="Вставить экран после текущего">
+            <button type="button" className="ed-item" data-testid={`template-screen-${sc.id}`} onClick={() => void insertScreen(opened, sc.id)} title="Вставить экран после текущего">
               <span className="name">Вставить экран «{sc.name}»</span>
             </button>
           </li>

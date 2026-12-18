@@ -37,7 +37,7 @@ test.describe('P3.6 · экраны', () => {
     await expect(page.getByRole('list', { name: 'Экраны' }).getByText('1. Итог')).toBeVisible();
   });
 
-  test('E-13 · фото на фон одной кнопкой: слой «Фото, GIF или видео» поверх остальных, картинка видна на холсте', async ({ page }, info) => {
+  test('E-13 · фото на фон одной кнопкой: слой «Фото, GIF, видео или анимация» поверх остальных, картинка видна на холсте', async ({ page }, info) => {
     const { id } = await seedProject(page);
     await openEditor(page, id);
     const bg = await section(page, 'screen-background');

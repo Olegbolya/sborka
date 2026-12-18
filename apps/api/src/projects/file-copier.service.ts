@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -6,7 +6,7 @@ import { schema, type Db } from '@blokum/db';
 import { ProjectDocument, createId } from '@blokum/schema';
 import { DB } from '../tokens.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
-import { LocalStorageService } from '../media/storage.js';
+import { LocalStorageService, mediaStoragePrefix } from '../media/storage.js';
 
 /** ids of the creator's own media and fonts the document refers to (`{source:'media', id}` and `{kind:'font', id}`). */
 function referenced(doc: unknown): { media: Set<string>; fonts: Set<string> } {
@@ -68,56 +68,60 @@ export class FileCopierService {
           .where(and(eq(schema.media.ownerId, fromOwner), inArray(schema.media.id, [...refs.media]), isNull(schema.media.deletedAt)))
       : [];
 
-    // 04-TARIFFS: the copied files count towards the storage of the new owner.
-    if (userId !== fromOwner && mediaRows.length > 0) {
-      const adding = mediaRows.reduce((n, m) => n + m.bytes, 0);
-      const [used] = await this.db
-        .select({ bytes: sql<string>`coalesce(sum(${schema.media.bytes}), 0)` })
-        .from(schema.media)
-        .where(and(eq(schema.media.ownerId, userId), isNull(schema.media.deletedAt)));
-      const limit = (await this.entitlements.planOf(userId)).limits.storageBytes;
-      if (Number(used?.bytes ?? 0) + adding > limit) {
-        throw new HttpException({ error: { code: 'PLAN_LIMIT', message: 'В вашем хранилище не хватает места для файлов этой сборки. Освободите место или перейдите на тариф выше.' } }, 402);
-      }
-    }
+    const mediaIds = new Map(mediaRows.map((m) => [m.id, createId()]));
+    const fontIds = new Map(fontRows.map((f) => [f.id, createId()]));
+    const result = ProjectDocument.parse(repoint(source, mediaIds, fontIds));
+    if (mediaRows.length === 0 && fontRows.length === 0) return result;
 
-    const mediaIds = new Map<string, string>();
-    const fontIds = new Map<string, string>();
-    if (userId !== fromOwner) {
-      for (const m of mediaRows) mediaIds.set(m.id, createId());
-      for (const f of fontRows) fontIds.set(f.id, createId());
-      // Files first: a row is written only for a file that is on disk.
-      for (const m of mediaRows) await this.copyFiles(fromOwner, m.id, userId, mediaIds.get(m.id)!, m.variants);
-      if (mediaRows.length > 0) {
-        await this.db.insert(schema.media).values(
-          mediaRows.map((m) => ({
-            ...m,
-            id: mediaIds.get(m.id)!,
-            ownerId: userId,
-            variants: this.repointVariants(m.variants, fromOwner, m.id, userId, mediaIds.get(m.id)!),
-            legalHold: false,
-            createdAt: new Date(),
-          })),
-        );
-      }
-      if (fontRows.length > 0) {
-        await this.db.insert(schema.fonts).values(
-          fontRows.map((f) => ({
-            ...f,
-            id: fontIds.get(f.id)!,
-            ownerId: userId,
-            styles: Object.fromEntries(Object.entries(f.styles).map(([k, v]) => [k, { mediaId: mediaIds.get(v.mediaId) ?? v.mediaId }])),
-            createdAt: new Date(),
-          })),
-        );
-      }
+    const limit = mediaRows.length > 0 ? (await this.entitlements.planOf(userId)).limits.storageBytes : 0;
+    const written: string[] = [];
+    try {
+      await this.db.transaction(async (tx) => {
+        // The copy and ordinary uploads share one quota lock for the destination account.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + userId}))`);
+        if (mediaRows.length > 0) {
+          const adding = mediaRows.reduce((n, m) => n + m.bytes, 0);
+          const [used] = await tx
+            .select({ bytes: sql<string>`coalesce(sum(${schema.media.bytes}), 0)` })
+            .from(schema.media)
+            .where(and(eq(schema.media.ownerId, userId), isNull(schema.media.deletedAt)));
+          if (Number(used?.bytes ?? 0) + adding > limit) {
+            throw new HttpException({ error: { code: 'PLAN_LIMIT', message: 'В вашем хранилище не хватает места для файлов этой сборки. Освободите место или перейдите на тариф выше.' } }, 402);
+          }
+          for (const m of mediaRows) await this.copyFiles(mediaStoragePrefix(fromOwner, m.storagePrefix), m.id, userId, mediaIds.get(m.id)!, m.variants, written);
+          await tx.insert(schema.media).values(
+            mediaRows.map((m) => ({
+              ...m,
+              id: mediaIds.get(m.id)!,
+              ownerId: userId,
+              storagePrefix: null,
+              variants: this.repointVariants(m.variants, mediaStoragePrefix(fromOwner, m.storagePrefix), m.id, userId, mediaIds.get(m.id)!),
+              legalHold: false,
+              createdAt: new Date(),
+            })),
+          );
+        }
+        if (fontRows.length > 0) {
+          await tx.insert(schema.fonts).values(
+            fontRows.map((f) => ({
+              ...f,
+              id: fontIds.get(f.id)!,
+              ownerId: userId,
+              styles: Object.fromEntries(Object.entries(f.styles).map(([k, v]) => [k, { ...v, mediaId: mediaIds.get(v.mediaId) ?? v.mediaId }])),
+              createdAt: new Date(),
+            })),
+          );
+        }
+      });
+    } catch (e) {
+      await Promise.allSettled(written.map((file) => rm(file, { force: true })));
+      throw e;
     }
-
-    return ProjectDocument.parse(repoint(source, mediaIds, fontIds));
+    return result;
   }
 
   /** The stored files of one media item (the source, the re-encoded file and its width variants) under the new owner and id. */
-  private async copyFiles(fromOwner: string, fromId: string, toOwner: string, toId: string, variants: unknown): Promise<void> {
+  private async copyFiles(fromOwner: string, fromId: string, toOwner: string, toId: string, variants: unknown, written: string[]): Promise<void> {
     const names = new Set<string>([fromId]);
     for (const v of Object.values((variants ?? {}) as Record<string, unknown>)) {
       if (typeof v !== 'string') continue;
@@ -128,7 +132,9 @@ export class FileCopierService {
     for (const name of names) {
       const target = `${toOwner}/${toId}${name.slice(fromId.length)}`;
       try {
-        await copyFile(this.storage.getPath(`${fromOwner}/${name}`), this.storage.getPath(target));
+        const file = this.storage.getPath(target);
+        await copyFile(this.storage.getPath(`${fromOwner}/${name}`), file);
+        written.push(file);
       } catch (e) {
         // The source of an image is deleted after re-encoding: only the files that exist are copied.
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;

@@ -34,6 +34,7 @@ export interface PaymentProvider {
   createPayment(input: CreatePaymentInput): Promise<CreatedPayment>;
   /** `null` — такого платежа у провайдера нет (подделка или чужой магазин). Сетевой сбой — исключение. */
   getPayment(providerPaymentId: string): Promise<ProviderPayment | null>;
+  confirmsRefund?(refundId: string, payment: ProviderPayment): Promise<boolean>;
   refund(input: RefundInput): Promise<{ refundId: string; status: string }>;
   /** Провайдеры, которые сообщают о платеже подписанным запросом (Robokassa): подпись проверена — номер платежа и ответ провайдеру; подделка — `null`. */
   parseResultNotification?(params: Record<string, unknown>): { paymentId: string; reply: string } | null;

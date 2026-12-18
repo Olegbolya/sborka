@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertVideoLength, isFfmpegAvailable, probeAlpha, processAudio, processGif, processVideo, VideoTooLongError } from '../src/media/video.js';
+import { assertVideoLength, extractFrames, isFfmpegAvailable, probeAlpha, processAudio, processGif, processVideo, VideoTooLongError } from '../src/media/video.js';
 
 const exec = promisify(execFile);
 
@@ -45,6 +45,14 @@ async function makeTestMp4(): Promise<string> {
 describe('TS-20 · GIF и VIDEO перекодирование', () => {
   it('isFfmpegAvailable возвращает boolean', () => {
     expect(typeof ffmpegReady).toBe('boolean');
+  });
+
+  it.skipIf(!ffmpegReady)('TS-22 · однокадровый GIF без расширения даёт кадр для проверки', async () => {
+    const file = path.join(tmpDir, 'single-frame');
+    await writeFile(file, Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64'));
+    const frames = await extractFrames(file, path.join(tmpDir, 'single-frame-check'));
+    expect(frames).toHaveLength(1);
+    expect(existsSync(frames[0]!)).toBe(true);
   });
 
   it.skipIf(!ffmpegReady)('TS-20 · B-03 · processGif конвертирует GIF → MP4 и постер', async () => {

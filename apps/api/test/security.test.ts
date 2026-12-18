@@ -73,8 +73,8 @@ const BY_ID = new Set([
   'GET /projects/:projectId/access-points', 'POST /projects/:projectId/access-points', 'POST /projects/:projectId/access-points/:id/active',
   'DELETE /projects/:projectId/access-points/:id', 'GET /projects/:projectId/access-points/:id/qr.png', 'GET /projects/:projectId/access-points/:id/qr.svg',
   'POST /themes/from-project/:projectId', 'GET /themes/:id', 'PUT /themes/:id', 'DELETE /themes/:id', 'POST /themes/:id/duplicate', 'POST /themes/:id/default',
-  'DELETE /fonts/:id',
-  'GET /templates/:id', 'PATCH /templates/:id', 'DELETE /templates/:id', 'GET /elements/:id', 'PATCH /elements/:id', 'DELETE /elements/:id',
+  'PATCH /fonts/:id', 'DELETE /fonts/:id',
+  'GET /templates/:id', 'POST /templates/:id/screens/:screenId/copy', 'PATCH /templates/:id', 'DELETE /templates/:id', 'GET /elements/:id', 'PATCH /elements/:id', 'DELETE /elements/:id',
 ]);
 
 interface Route {

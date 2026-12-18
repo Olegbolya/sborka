@@ -240,7 +240,7 @@ export class ThemesService {
   async fromImage(userId: string, mediaId: unknown, name: unknown): Promise<ThemeDto> {
     if (typeof mediaId !== 'string') throw fail('INVALID_INPUT', 'Не выбрана картинка');
     const [m] = await this.db
-      .select({ kind: schema.media.kind, status: schema.media.status, variants: schema.media.variants })
+      .select({ kind: schema.media.kind, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, userId), isNull(schema.media.deletedAt)));
     if (!m || m.status === 'BLOCKED' || m.status === 'REJECTED') throw fail('NOT_FOUND', 'Картинка не найдена', 404);
@@ -252,10 +252,10 @@ export class ThemesService {
     let variants = m.variants;
     for (let attempt = 0; attempt < 6 && !pixels; attempt++) {
       try {
-        pixels = await sharp(this.storage.getPath(servedKey(userId, mediaId, variants))).resize(64, 64, { fit: 'inside' }).removeAlpha().raw().toBuffer();
+        pixels = await sharp(this.storage.getPath(servedKey(userId, mediaId, variants, m.storagePrefix))).resize(64, 64, { fit: 'inside' }).removeAlpha().raw().toBuffer();
       } catch {
         await new Promise((r) => setTimeout(r, 500));
-        const [again] = await this.db.select({ variants: schema.media.variants }).from(schema.media).where(eq(schema.media.id, mediaId));
+        const [again] = await this.db.select({ storagePrefix: schema.media.storagePrefix, variants: schema.media.variants }).from(schema.media).where(eq(schema.media.id, mediaId));
         variants = again?.variants ?? variants;
       }
     }

@@ -176,6 +176,38 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     await call(t, other.cookie, 'put', `/projects/${g.id}/board`, { enabled: true }).expect(403);
   });
 
+  it('D-17 · D-21 · после окончания пропуска плеер скрывает ссылку и место, после продления показывает снова', async () => {
+    const g = await game(null);
+    const now = Date.now();
+    const passData = { userId: g.ownerId, projectId: g.id, feature: 'PASS', validFrom: new Date(now - 60_000) };
+    const [grant] = await db.db.insert(schema.entitlements).values({ ...passData, validTo: new Date(now + 60_000) }).returning({ id: schema.entitlements.id });
+    await settings(g, {}).expect(200);
+    const code = await codeOf(g);
+    const view = () => open(t, 'get', `/play/${g.slug}`).expect(200);
+    const resume = (sid: string) => open(t, 'get', `/play/sessions/${sid}`).expect(200);
+    const complete = (sid: string) => open(t, 'post', `/play/sessions/${sid}/complete`, {}).expect(200);
+    expect((await view()).body.board).toEqual({ code });
+    const started = await pass(g, { quiz: 0, finish: false });
+
+    // The pass ends while the previous play view is still open.
+    await db.db.update(schema.entitlements).set({ validTo: new Date(now - 1000) }).where(eq(schema.entitlements.id, grant!.id));
+    await open(t, 'get', `/board/${code}`).expect(404);
+    expect((await view()).body.board).toBeNull();
+    expect((await resume(started.sid)).body.view.board).toBeNull();
+    expect((await complete(started.sid)).body).toMatchObject({ score: 10, board: null, boardLink: null });
+    expect((await pass(g, { quiz: 1 })).board).toBeNull();
+
+    // A new pass restores the existing board and standings, without re-enabling it.
+    await db.db.insert(schema.entitlements).values({ ...passData, validTo: new Date(now + 120_000) });
+    expect((await fresh(g)).total).toBe(2);
+    expect((await view()).body.board).toEqual({ code });
+    expect((await resume(started.sid)).body.view.board).toEqual({ code });
+    expect((await complete(started.sid)).body).toMatchObject({ score: 10, board: { place: 1, total: 2 }, boardLink: { code } });
+    // Hiding the button is independent of displaying the place in result text.
+    await settings(g, { showOnFinish: false }).expect(200);
+    expect((await complete(started.sid)).body).toMatchObject({ board: { place: 1, total: 2 }, boardLink: null });
+  });
+
   it('D-15 · ст. 10.1 152-ФЗ · для показа имени нужна отдельная галочка «Показ имени на табло», согласие на обработку ПД не подходит (ревью P11.7-1, В-6)', async () => {
     const g = await game();
     const created = (await call(t, g.cookie, 'post', '/projects', { title: 'Анкета с табло' }).expect(200)).body as { id: string; document: ProjectDocument };

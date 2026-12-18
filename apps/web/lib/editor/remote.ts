@@ -1,6 +1,6 @@
 import { type ProjectDocument } from '@blokum/schema';
 import { ApiError, api, isApiError } from '../api-browser';
-import { type DraftQueue, type QueuedDraft, SaveError, type SaveFailure, type SaverDeps } from './saver';
+import { type DraftQueue, type QueuedDraft, sameQueuedDraft, SaveError, type SaveFailure, type SaverDeps } from './saver';
 
 /** Everything the editor page needs from the server about one project. */
 export interface LoadedProject {
@@ -61,14 +61,20 @@ export class IdbQueue implements DraftQueue {
     return this.db;
   }
 
-  private async run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+  private key(projectId: string, draft: QueuedDraft): IDBValidKey {
+    // Keep legacy project keys readable: no upgrade, copy, or overwrite of the old entry.
+    return draft.snapshotId ? [projectId, draft.snapshotId] : projectId;
+  }
+
+  private async transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => () => T): Promise<T | undefined> {
     const db = await this.open();
     if (!db) return undefined;
     return new Promise((resolve) => {
       try {
-        const req = fn(db.transaction(STORE, mode).objectStore(STORE));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(undefined);
+        const tx = db.transaction(STORE, mode);
+        tx.onabort = () => resolve(undefined);
+        const result = run(tx.objectStore(STORE));
+        tx.oncomplete = () => resolve(result());
       } catch {
         resolve(undefined);
       }
@@ -76,18 +82,44 @@ export class IdbQueue implements DraftQueue {
   }
 
   async put(projectId: string, draft: QueuedDraft): Promise<void> {
-    this.memory.set(projectId, draft);
-    await this.run('readwrite', (s) => s.put(draft, projectId));
+    const key = this.key(projectId, draft);
+    const memoryKey = JSON.stringify(key);
+    this.memory.set(memoryKey, draft);
+    const committed = await this.transaction('readwrite', (store) => {
+      store.put(draft, key);
+      return () => true;
+    });
+    if (committed && this.memory.get(memoryKey) === draft) this.memory.delete(memoryKey);
   }
 
-  async get(projectId: string): Promise<QueuedDraft | null> {
-    const stored = (await this.run('readonly', (s) => s.get(projectId))) as QueuedDraft | undefined;
-    return stored ?? this.memory.get(projectId) ?? null;
+  async list(projectId: string): Promise<QueuedDraft[]> {
+    const drafts = await this.transaction('readonly', (store) => {
+      const legacy = store.get(projectId);
+      // Array keys with this project prefix and a string snapshot ID only.
+      const current = store.getAll(IDBKeyRange.bound([projectId], [projectId, []], true, true));
+      return () => [...(legacy.result ? [legacy.result as QueuedDraft] : []), ...current.result as QueuedDraft[]];
+    });
+    // Memory is only for uncommitted/fallback writes; a committed read wins for the same slot.
+    const out = new Map<string, QueuedDraft>();
+    for (const [key, draft] of this.memory) {
+      if (key === JSON.stringify(this.key(projectId, draft))) out.set(key, draft);
+    }
+    for (const draft of drafts ?? []) out.set(JSON.stringify(this.key(projectId, draft)), draft);
+    return [...out.values()];
   }
 
-  async remove(projectId: string): Promise<void> {
-    this.memory.delete(projectId);
-    await this.run('readwrite', (s) => s.delete(projectId));
+  async remove(projectId: string, expected: QueuedDraft): Promise<void> {
+    const key = this.key(projectId, expected);
+    const memoryKey = JSON.stringify(key);
+    if (sameQueuedDraft(this.memory.get(memoryKey), expected)) this.memory.delete(memoryKey);
+    await this.transaction('readwrite', (store) => {
+      // Read and delete in one transaction: another tab cannot replace the entry between them.
+      const get = store.get(key);
+      get.onsuccess = () => {
+        if (sameQueuedDraft(get.result as QueuedDraft | undefined, expected)) store.delete(key);
+      };
+      return () => undefined;
+    });
   }
 }
 

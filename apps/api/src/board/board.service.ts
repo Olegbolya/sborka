@@ -495,31 +495,42 @@ export class BoardService {
 
   // ── The participant's side ───────────────────────────────────────────────
 
-  /** D-17 · the code of the board when the creator switched it on and wants the button on the last screen. */
-  async finishLink(projectId: string): Promise<{ code: string } | null> {
-    const [b] = await this.db.select({ code: schema.boards.code, enabled: schema.boards.enabled, show: schema.boards.showOnFinish }).from(schema.boards).where(eq(schema.boards.projectId, projectId));
-    return b?.enabled && b.show ? { code: b.code } : null;
+  private async participantBoard(projectId: string) {
+    const [entry] = await this.db
+      .select({ board: schema.boards, ownerId: schema.projects.ownerId, published: schema.projects.publishedVersionId })
+      .from(schema.boards)
+      .innerJoin(schema.projects, eq(schema.projects.id, schema.boards.projectId))
+      .where(and(eq(schema.boards.projectId, projectId), eq(schema.boards.enabled, true)));
+    if (!entry || (this.entitlements && !(await this.entitlements.scoreboardAllowed(entry.ownerId, projectId)))) return null;
+    return entry;
   }
 
-  /** D-17 · the place of a finished passage and the number of passages counted — for `{{место}}` and `{{всего_участников}}`. null — no board, or the passage is not in it. */
-  async placeOf(projectId: string, sessionId: string): Promise<{ place: number | null; total: number } | null> {
-    const [board] = await this.db.select().from(schema.boards).where(eq(schema.boards.projectId, projectId));
-    if (!board || !board.enabled) return null;
+  /** D-17 · the code of the board when its tariff is active and the creator wants the button on the last screen. */
+  async finishLink(projectId: string): Promise<{ code: string } | null> {
+    const entry = await this.participantBoard(projectId);
+    return entry?.board.showOnFinish ? { code: entry.board.code } : null;
+  }
+
+  /** D-17 · refresh the link and the place together: the owner's tariff may have changed since the player was opened. */
+  async finishDetails(projectId: string, sessionId: string) {
+    const entry = await this.participantBoard(projectId);
+    if (!entry) return null;
+    const { board, published } = entry;
+    const boardLink = board.showOnFinish ? { code: board.code } : null;
     const standing = await this.standing(board);
     if (board.groupBy === 'participants') {
       const row = standing.rows.find((r) => r.key === sessionId);
-      return { place: row?.rank ?? null, total: standing.total };
+      return { board: { place: row?.rank ?? null, total: standing.total }, boardLink };
     }
     // Teams: the place of the team the passage belongs to.
     const team = board.teamBlockId
       ? (await this.db.select({ value: schema.answers.value }).from(schema.answers).where(and(eq(schema.answers.sessionId, sessionId), eq(schema.answers.blockId, board.teamBlockId))))[0]
       : undefined;
-    const [project] = await this.db.select({ published: schema.projects.publishedVersionId }).from(schema.projects).where(eq(schema.projects.id, projectId));
-    const doc = await this.docById(project?.published ?? null);
+    const doc = await this.docById(published);
     const a = team?.value as { kind?: string; optionIds?: string[] } | undefined;
     const block = doc && board.teamBlockId ? [...doc.screens.flatMap((s) => [...walkBlocks(s.blocks)])].find((b) => b.id === board.teamBlockId) : undefined;
     const name = a?.kind === 'choice' && a.optionIds?.[0] && block && (block.type === 'singleChoice' || block.type === 'multiChoice') ? optionLabel(block, a.optionIds[0]).trim() : '';
     const row = standing.rows.find((r) => r.key === name);
-    return { place: row?.rank ?? null, total: standing.total };
+    return { board: { place: row?.rank ?? null, total: standing.total }, boardLink };
   }
 }

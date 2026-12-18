@@ -9,6 +9,7 @@ import sharp from 'sharp';
 import type { Alerts, Logger } from '@blokum/observability';
 import { dominantColors, PALETTE_MAX, REPORT_SLA_HOURS } from '@blokum/schema';
 import { scanFile, isClamAvailable } from './clamav.js';
+import { scannersRequired } from '@blokum/observability/clamav';
 import { apngToAnimatedWebp, heicToJpeg, isHeifConvertAvailable, processImage } from './images.js';
 import { cleanDotLottie, cleanLottie, LottieError, reencodeEmbedded } from './lottie.js';
 import { MEDIA_QUEUE_NAME, MEDIA_PROCESS_JOB, type MediaJobData } from './jobs.js';
@@ -23,15 +24,11 @@ export class ScannerUnavailableError extends Error {
   }
 }
 
-/** In production the antivirus and ffmpeg are required (`MEDIA_REQUIRE_SCANNERS=0` turns it off — tests, the developer's machine). */
-export function scannersRequired(): boolean {
-  return process.env.MEDIA_REQUIRE_SCANNERS !== undefined ? process.env.MEDIA_REQUIRE_SCANNERS !== '0' : process.env.NODE_ENV === 'production';
-}
-
 export interface MediaProcessorOptions {
   /** Review P11.7-3, В-4 · a job that failed after all its tries is told to the administrator. */
   alerts?: Alerts;
   connection: RedisOptions;
+  queuePrefix?: string;
   mediaDir: string;
   quarantineDir: string;
   db: Db;
@@ -46,7 +43,7 @@ export function startMediaProcessor(opts: MediaProcessorOptions): Worker {
       if (job.name !== MEDIA_PROCESS_JOB) return;
       await processJob(job.data, opts);
     },
-    { connection: opts.connection, prefix: 'bk', concurrency: 4 },
+    { connection: opts.connection, prefix: opts.queuePrefix ?? 'bk', concurrency: 4 },
   );
 
   worker.on('failed', (job, err) => {
@@ -65,7 +62,8 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
   const { db, logger, mediaDir, quarantineDir } = opts;
 
   // Mark as PROCESSING.
-  await db.update(schema.media).set({ status: 'PROCESSING' }).where(eq(schema.media.id, mediaId));
+  const [stored] = await db.update(schema.media).set({ status: 'PROCESSING' }).where(eq(schema.media.id, mediaId))
+    .returning({ ownerId: schema.media.ownerId, prefix: schema.media.storagePrefix });
 
   try {
     // TS-21: ClamAV scan.
@@ -109,7 +107,8 @@ export async function processJob(data: MediaJobData, opts: MediaProcessorOptions
 
     if (kind === 'IMAGE') {
       // TS-20: re-encode (strips payload) + EXIF removal + variants.
-      const destDir = path.join(mediaDir, ownerId);
+      // Keep processed variants beside the original physical file, even after account merge.
+      const destDir = path.join(mediaDir, stored?.prefix ?? stored?.ownerId ?? ownerId);
       // B-07 · an animated PNG becomes an animated WebP first (sharp alone would keep only its first frame).
       let source = filePath;
       if (data.mime === 'image/apng') {

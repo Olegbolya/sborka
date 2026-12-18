@@ -68,8 +68,8 @@ describe('styleToCss — единственное место перевода с
         { kind: 'media', media: { source: 'media', id: 'video00001' }, fit: 'contain' },
       ],
     });
-    expect(css({ fills: [{ kind: 'none' }, { kind: 'media', media: { source: 'media', id: 'video00002' }, fit: 'tile', scale: 2 }] }).layers).toEqual([
-      { kind: 'video', src: 'https://media.blokker.ru/video00002.mp4', style: { objectFit: 'cover', objectPosition: '50% 50%', transform: 'scale(2)', transformOrigin: '50% 50%' } },
+    expect(css({ fills: [{ kind: 'none' }, { kind: 'media', media: { source: 'media', id: 'video00002' }, fit: 'tile', scale: 2, opacity: 0.4 }] }).layers).toEqual([
+      { kind: 'video', src: 'https://media.blokker.ru/video00002.mp4', tile: { scale: 2, x: 0.5, y: 0.5 }, style: { opacity: 0.4 } },
     ]);
     expect(m.layers).toEqual([
       { kind: 'paint', style: { backgroundImage: 'url("https://media.blokker.ru/foto000001.webp")', backgroundSize: 'cover', backgroundPosition: '30% 60%', backgroundRepeat: 'no-repeat', transform: 'scale(1.5)', transformOrigin: '30% 60%' } },

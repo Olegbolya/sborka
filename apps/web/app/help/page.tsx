@@ -1,3 +1,4 @@
+import { HelpSearch } from '../../components/landing/HelpSearch';
 import { SitePage } from '../../components/landing/SiteChrome';
 import { Faq } from '../../components/landing/Faq';
 import { HELP } from '../../lib/landing/content';
@@ -11,6 +12,7 @@ export default function HelpPage() {
       <section className="lp-section">
         <div className="lp-wrap lp-narrow">
           <h1 className="lp-page-title">Помощь</h1>
+          <HelpSearch />
           <nav aria-label="Темы помощи" className="lp-toc">
             {HELP.map((t) => (
               <a key={t.id} href={`#${t.id}`}>

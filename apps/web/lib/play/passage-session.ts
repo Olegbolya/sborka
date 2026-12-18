@@ -27,6 +27,7 @@ import {
 } from '@blokum/engine';
 import { type FrameScheduler, RuntimeStore, mediaForAnswer } from '@blokum/renderer';
 import { isApiError } from '../api-browser';
+import type { CompleteResult } from './play-client';
 import { type MediaOverlay, type ProjectDocument, type Screen, type Transition, walkBlocks } from '@blokum/schema';
 
 export interface PassageView {
@@ -44,6 +45,8 @@ export interface PassageView {
   progress: { index: number; total: number } | null;
   /** The end has been sent to the server and the result is awaited. */
   completing: boolean;
+  /** The board link confirmed by completion, rather than the initial play view. */
+  boardLink: { code: string } | null;
   /** T-20, T-21: the media insert shown on the way to this screen (a meme transition, or a meme for the answer); null — none. */
   entryOverlay: MediaOverlay | null;
   /** T-30: transition of the branch or the «перейти» action that led to this screen; null — the screen's own «переход при входе». */
@@ -57,7 +60,7 @@ export interface PassageHooks {
   /** The place or the variables changed. */
   state?: (state: { screenId: string | null; history: string[]; variables: Record<string, unknown> }) => void;
   /** The end: resolves with what the server worked out (PL-15). */
-  complete?: () => Promise<{ totals: ScoreTotals; result: { key: string; screenId: string | null } | null; board?: { place: number | null; total: number } | null }>;
+  complete?: () => Promise<CompleteResult>;
   /** AC-14 · «записать в ответы»: a labelled value, and (VR-04) at the end the variables kept in the answers. */
   values?: (values: Array<{ variableId?: string; label?: string; value: unknown }>) => void;
   /** RN-01 · randomness that affects the result: the sector a server drew for a wheel, and the stream for the rest. */
@@ -114,6 +117,7 @@ export class PassageSession {
   private totals: ScoreTotals | null = null;
   /** D-18 · the place on the board, as the server said it at the end of the passage. */
   private board: { place: number | null; total: number } | null = null;
+  private boardLink: { code: string } | null = null;
   /** AC-21 · the name of the role of the member in the room, as the server says it: `{{моя_роль}}`. */
   private roleName = '';
   private completedOnServer = false;
@@ -182,6 +186,7 @@ export class PassageSession {
       canGoBack: !this.ended && this.doc.settings.allowBack && this.flow.history.length > 0,
       progress: this.doc.settings.showProgress && index >= 0 ? { index: index + 1, total: this.doc.screens.length } : null,
       completing: this.completing,
+      boardLink: this.boardLink,
       entryOverlay: this.entryOverlay,
       transition: this.transition,
     };
@@ -382,9 +387,10 @@ export class PassageSession {
     this.completing = true;
     this.publish();
     void this.hooks.complete().then(
-      ({ totals, result, board }) => {
+      ({ totals, result, board, boardLink }) => {
         this.totals = totals;
         this.board = board ?? null;
+        this.boardLink = boardLink ?? null;
         this.completing = false;
         this.flow = { ...this.flow, result: result ? { ruleId: null, key: result.key, screenId: result.screenId } : null };
         const screenId = stayOn ?? result?.screenId;

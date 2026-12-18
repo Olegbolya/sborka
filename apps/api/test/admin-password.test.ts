@@ -51,8 +51,7 @@ describe('AD-01 · вход администратора по логину и п
   let t: TestApp;
   let db: TestDb;
   let n = 0;
-  /** The secret of the authenticator made at the first sign-in (test 2) and used by the later tests. */
-  let totpSecret = '';
+  let adminSession = '';
   const nextIp = (): string => `10.1.${Math.floor(++n / 200)}.${n % 200}`;
 
   beforeAll(async () => {
@@ -101,10 +100,10 @@ describe('AD-01 · вход администратора по логину и п
     expect(mfa).toBeDefined();
     const start = await post('/auth/oauth/mfa/start', {}, { cookie: mfa }).expect(200);
     expect(start.body.mode).toBe('enrol');
-    totpSecret = start.body.secret as string;
+    const totpSecret = start.body.secret as string;
     const done = await post('/auth/oauth/mfa/verify', { code: codeFor(totpSecret) }, { cookie: pair(cookiesOf(start), 'bk_mfa')! }).expect(200);
-    const session = pair(cookiesOf(done), 'session')!;
-    const me = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', session).expect(200);
+    adminSession = pair(cookiesOf(done), 'session')!;
+    const me = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', adminSession).expect(200);
     expect(me.body.role).toBe('ADMIN');
     await reset();
   });
@@ -174,13 +173,7 @@ describe('AD-01 · вход администратора по логину и п
 
   it('AD-01 · смена пароля: нужен текущий, слабый новый отклоняется, после смены старый не подходит', async () => {
     await reset();
-    const ok = await login(PASSWORD).expect(200);
-    const mfa = pair(cookiesOf(ok), 'bk_mfa')!;
-    const start = await post('/auth/oauth/mfa/start', {}, { cookie: mfa }).expect(200);
-    expect(start.body.mode).toBe('verify');
-    const done = await post('/auth/oauth/mfa/verify', { code: codeFor(totpSecret) }, { cookie: pair(cookiesOf(start), 'bk_mfa')! }).expect(200);
-    const session = pair(cookiesOf(done), 'session')!;
-    const change = (oldPassword: string, newPassword: string) => post('/auth/admin/password', { oldPassword, newPassword }, { cookie: session });
+    const change = (oldPassword: string, newPassword: string) => post('/auth/admin/password', { oldPassword, newPassword }, { cookie: adminSession });
     await change('не-тот', 'Новый-пароль-2027-ok').expect(400);
     const weak = await change(PASSWORD, 'коротко').expect(400);
     expect(weak.body.error.code).toBe('WEAK_PASSWORD');

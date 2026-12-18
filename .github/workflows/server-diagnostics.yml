@@ -26,9 +26,11 @@ jobs:
           SERVER_ADDR: ${{ inputs.server || '195.209.215.79' }}
         run: |
           [ -n "$KEY" ] || { echo "::error::Нет секрета DEPLOY_SSH_KEY (docs/00-OWNER-DECISIONS.md §2)"; exit 1; }
-          install -m 700 -d ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
-          OUT="$(ssh -i ~/.ssh/k -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "deploy@${SERVER_ADDR}" 'bash -s' < infra/diagnostics.sh 2>&1 | head -c 6000)"
-          rm -f ~/.ssh/k
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/blokum-diagnostics.XXXXXX")"
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf '%s\n' "$KEY" > "$keyfile"
+          OUT="$(ssh -i "$keyfile" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "deploy@${SERVER_ADDR}" 'bash -s' < infra/diagnostics.sh 2>&1 | head -c 6000)"
           echo "$OUT"
           echo "### Диагностика сервера" >> "$GITHUB_STEP_SUMMARY"
           printf '```\n%s\n```\n' "$OUT" >> "$GITHUB_STEP_SUMMARY"

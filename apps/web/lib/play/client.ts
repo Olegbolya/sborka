@@ -44,7 +44,7 @@ export function deviceToken(): string | null {
   }
 }
 
-const proofHeaders = (proof: Proof): Record<string, string> => ({ ...(proof.unlock ? { 'x-play-unlock': proof.unlock } : {}), ...(proof.age18 ? { 'x-play-age': '1' } : {}) });
+export const proofHeaders = (proof: Proof): Record<string, string> => ({ ...(proof.unlock ? { 'x-play-unlock': proof.unlock } : {}), ...(proof.age18 ? { 'x-play-age': '1' } : {}) });
 
 export const fetchView = (slug: string, proof: Proof): Promise<PlayView> => api(`/play/${encodeURIComponent(slug)}`, { headers: proofHeaders(proof) });
 

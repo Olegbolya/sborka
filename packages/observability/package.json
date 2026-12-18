@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./clamav": {
+      "types": "./dist/clamav.d.ts",
+      "default": "./dist/clamav.js"
     }
   },
   "files": ["dist"],

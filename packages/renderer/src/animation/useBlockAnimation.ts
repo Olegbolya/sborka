@@ -1,7 +1,7 @@
 'use client';
 
 import { type ThemeTokens } from '@blokum/schema';
-import { animate } from 'motion';
+import { animate, frame } from 'motion';
 import { type CSSProperties, type RefObject, useCallback, useEffect, useRef } from 'react';
 import { type AnimationPlan, type BlockAnimation, GLOW_VAR, REVEAL_VAR, TINT_VAR, enterPlan, holdsWhilePressed, loopPlan, neutralOf, pressPlan } from './plan.js';
 
@@ -18,6 +18,33 @@ export function runPlan(el: Element, plan: AnimationPlan): Controls {
   const perValue = Object.fromEntries(Object.entries(plan.times ?? {}).map(([name, times]) => [name, { ...timing, times }]));
   if (plan.vibrate && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(plan.vibrate);
   return animate(el, plan.keyframes as Parameters<typeof animate>[1], { ...timing, ...perValue } as Parameters<typeof animate>[2]);
+}
+
+// The editor's one-shot preview must not leave Motion's final rendered value in inline styles.
+const previews = new WeakMap<HTMLElement, { controls: Controls; styles: Map<string, { value: string; priority: string }> }>();
+
+export function runPreviewPlan(el: HTMLElement, plan: AnimationPlan): void {
+  const previous = previews.get(el);
+  const styles = previous?.styles ?? new Map<string, { value: string; priority: string }>();
+  for (const name of Object.keys(plan.keyframes)) {
+    if (!styles.has(name)) styles.set(name, { value: el.style.getPropertyValue(name), priority: el.style.getPropertyPriority(name) });
+  }
+  previous?.controls.cancel();
+  const controls = runPlan(el, plan);
+  previews.set(el, { controls, styles });
+  void controls.finished.then(() => {
+    if (previews.get(el)?.controls !== controls) return;
+    controls.cancel();
+    // WAAPI can finish before Motion flushes the visual element's last scheduled render.
+    frame.postRender(() => {
+      if (previews.get(el)?.controls !== controls) return;
+      for (const [name, { value, priority }] of styles) {
+        if (value) el.style.setProperty(name, value, priority);
+        else el.style.removeProperty(name);
+      }
+      previews.delete(el);
+    });
+  });
 }
 
 /**

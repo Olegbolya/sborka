@@ -34,7 +34,7 @@ const newestOf = (files: Copy[]): Copy | null => files.reduce<Copy | null>((a, f
 
 /**
  * Review P11.7-3, В-4 · `02-ARCHITECTURE.md` §9: the administrator hears when the nightly copy of the database was not made — the cron
- * job of `infra/backup.sh` itself only writes to its log. The newest `blokum-*.dump.age` in `BACKUP_DIR` is looked at once an hour.
+ * job of `infra/backup.sh` itself only writes to its log. Once an hour we look for the newest dump with both nonempty sidecar files.
  * P0.7 (N-03, review P11.7-3 В-5) · the same for the nightly copy of the media (`infra/backup-media.sh`): the newest finished
  * snapshot `BACKUP_DIR/media/media-*` (the one with its MANIFEST.sha256).
  * ADR-185 · the second copy on the owner's spare server: `infra/backup-offsite.sh` marks every sent copy in
@@ -57,7 +57,19 @@ export function startBackupWatch(opts: {
     (async (dir: string) => {
       const { readdir, stat } = await import('node:fs/promises');
       const names = (await readdir(dir)).filter((n) => /^blokum-.*\.dump\.age$/.test(n));
-      return Promise.all(names.map(async (name) => ({ name, mtimeMs: (await stat(`${dir}/${name}`)).mtimeMs })));
+      const done = await Promise.all(names.map(async (name) => {
+        const path = `${dir}/${name}`;
+        try {
+          const [dump, checksum, counts] = await Promise.all([stat(path), stat(`${path}.sha256`), stat(`${path}.counts`)]);
+          if (![dump, checksum, counts].every((file) => file.isFile() && file.size > 0)) return null;
+          return { name, mtimeMs: dump.mtimeMs };
+        } catch (e) {
+          // A writer or retention job may publish or remove the set during this scan.
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+          throw e;
+        }
+      }));
+      return done.filter((c): c is Copy => c !== null);
     });
   const listMedia =
     opts.listMedia ??

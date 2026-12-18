@@ -15,11 +15,24 @@ export const users = pgTable(
     email: text('email'),
     emailVerifiedAt: ts('email_verified_at'),
     totpSecretEnc: text('totp_secret_enc'),
+    lastAdminTotpStep: integer('last_admin_totp_step'),
     legalHold: boolean('legal_hold').notNull().default(false),
     createdAt: createdAt(),
     deletedAt: ts('deleted_at'),
   },
   (t) => [uniqueIndex('users_phone_uq').on(t.phoneE164), index('users_status_idx').on(t.status)],
+);
+
+export const adminMfaChallenges = pgTable(
+  'admin_mfa_challenges',
+  {
+    id: id(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: ts('expires_at').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: ts('consumed_at'),
+  },
+  (t) => [index('admin_mfa_challenges_expiry_idx').on(t.expiresAt)],
 );
 
 export const authIdentities = pgTable(

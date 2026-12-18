@@ -60,6 +60,12 @@ export class TemplatesController {
     return this.projects.templateContent(user.id, id);
   }
 
+  @Post(':id/screens/:screenId/copy')
+  @HttpCode(200)
+  copyScreen(@Param('id') id: string, @Param('screenId') screenId: string, @CurrentUser() user: RequestUser) {
+    return this.projects.copyTemplateScreen(user.id, id, screenId);
+  }
+
   /** TPL-02 · rename the creator's own template and/or set its cover (`coverMediaId: null` takes it off). */
   @Patch(':id')
   @HttpCode(200)

@@ -379,6 +379,27 @@
       "when": 1796820444426,
       "tag": "0053_room_plan_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797503896049,
+      "tag": "0054_admin_mfa_challenges",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797504464764,
+      "tag": "0055_font_display_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797556085488,
+      "tag": "0056_media_storage_prefix",
+      "breakpoints": true
     }
   ]
 }

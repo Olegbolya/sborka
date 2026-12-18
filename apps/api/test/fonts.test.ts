@@ -7,12 +7,19 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
+import { isClamAvailable, scanFile, scannersRequired } from '@blokum/observability/clamav';
 import { and, eq, isNull, sum } from 'drizzle-orm';
 import { FeatureFlagsService } from '../src/admin/feature-flags.service.js';
 import { API_PREFIX } from '../src/app.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import { commercialVendor, isFontLicense } from '../src/fonts/font-processor.js';
 import { createTestDb, grantPlan, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
+
+vi.mock('@blokum/observability/clamav', () => ({
+  isClamAvailable: vi.fn().mockResolvedValue(false),
+  scanFile: vi.fn(),
+  scannersRequired: vi.fn().mockReturnValue(false),
+}));
 
 /** Буфер с валидным TTF-заголовком, но мусорным содержимым — fontkit не сможет прочитать. */
 const BROKEN_TTF = Buffer.concat([
@@ -52,6 +59,14 @@ async function findGeistTtf(): Promise<string | null> {
   }
   return null;
 }
+
+// Synthetic WOFF2: one family, weights 400/700, glyph A plus optional U+0410. No installed/system font required.
+const coverageFonts = {
+  regularCyr: 'd09GMgABAAAAAAFQAAoAAAAAA0QAAAEJAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAPAo4QgsIAAE2AiQDCAQgBYIWByAblQLIHgVuW0NdLiGlF/vEIHrFQ/xaezP/394dlqxuRC2ZVbyRJRZComQapAbZ8l7MG5Tm6x/KcN1tpQIMESrofbMdj3Dw5iMejniAuwsw6LJUsyyIgjTwLD3ZpqChCNKDPQheU/Ihfj2VyQy0f4UDbuULdLuU1icAoAWJgklFYFI1i0YVkvauo092738EAApokGgwBqiAEKWMvjxVkPFj5uDLIBBcf7D7I2f8M3j5hq9Ll4xNkqt5okgQ/JnIB7LZ1AUAIKAlB4o+QNLrOYKLOhSWvQ3ShFcUy55R7Vnc0VjEDY9u05VYahAbjXKthgLSWcU37Mqt/gPO5DaT2SAGZPXSTb7TdlwA',
+  regularLat: 'd09GMgABAAAAAAFEAAoAAAAAAyAAAAD8AAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAANAocNgsGAAE2AiQDBgQgBYIWByAbfwLIrgrMc/0BNThTCNNSHsSbvtgQD/GH+u7uJxha+jFJx8S1tdvKw6RYoBKXrFQsZ73ZXphq/aHYRPVNiKrwmTG2YxNilIkwivUAnf/TwBW4aLPjiKID5wCDlsWYxWHWFtDbu41NPYK/5YiG9KLKHJ8GGnKAjtc4Qaj6KlLdDwCgg0RhrATGmo6mCZyu6LAEgAQNgcIQ0ABRtr+NywwQCD7+/OrgXxd8+L0duTG5naMkCL4X8oUzzwQAIOLEWCCVAAkAgIEzIJpRYdP3II18oWx6R3NkvWNoHQ+SYN8dVgm2bc0y+SCvoZCd3fEPutI8xyUYHt0bHb1qHBgA',
+  boldCyr: 'd09GMgABAAAAAAFMAAoAAAAAAywAAAEDAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAPAo4QgsIAAE2AiQDCAQgBYF+ByAbfQLIngWOa1I3gxOkdJ5dYugaD9Ha783s/kOjt0uoN5OKJ8haKpGYiaQG2fK9bUN+R77jBJ7ZGkkIkaAFjWslBA9vQe+b7XiEgzcf8XDEAxz4oMtSzbIg7NLAk/Rkm4KGIkiCfSZ4Tcm7XE8lMgPtXqG1XxXqdiitTwBACxIFI4rAiGoGjSok7F1Hnuw+/ggAFNAg0WAYUAEhShl6foyAkONJl0EguJ3E14fSfz+Ub/g692lshFzJJxQJgj8TeQfNJAsAQLTmHCj6AEmv5wCIOiAseS+kfm8oZtyj2jG1szGFKw3bcEEMToSgzFIdMFMflFv+T06oazucIKRicTvjoh0YAAA=',
+  boldLat: 'd09GMgABAAAAAAE8AAoAAAAAAwgAAAD0AAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAANAocNgsGAAE2AiQDBgQgBYF+ByAbZwLILgpsG5Z95bA0mI42b22Ih6e19v7M3mH1Duom1JtJxZOYhASNWiE1CIVMJsIoJggPbz1A5z/wos2OI4pOhNtqWWhxljUPpO2B3m1s6gn8LUdEhD/KaTutokAO0NQZpRkz2f8kufQNAChBQkZNFqgplCgUAjP/6mELAAkUCGRUAQUgcsvleS1rAwSC26mPr139Neb8Cz8rQ69GGkwLWQJB+iBtq+lMCQBA2LQmkGQhzaCqYlYWRZPQ77ORNHpH1mkHhUntm1XtWLds0KhVx049OPbo0blbN/rMunXlaGCXyEqLzr158mz1cuPou5b4iGcCAA==',
+};
 
 let phoneCounter = 10000;
 
@@ -190,6 +205,28 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(res.body.error?.message).toMatch(/[а-яё]/i);
   });
 
+  it('TS-21 · шрифт проверяется до перекодирования, заражённый файл удаляется, без обязательного сканера загрузка останавливается', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    const user = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', cookie).expect(200);
+    await grantPlan(db.db, 'PRO');
+    const send = () => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
+      .field('license', 'OFL').attach('file', BROKEN_TTF, { filename: 'suspect.ttf', contentType: 'application/octet-stream' });
+    vi.mocked(isClamAvailable).mockResolvedValueOnce(true);
+    let scannedPath = '';
+    vi.mocked(scanFile).mockImplementationOnce(async (filename) => {
+      scannedPath = filename;
+      expect(await readFile(filename)).toEqual(BROKEN_TTF);
+      return { isVirus: true, virusName: 'test-signature' };
+    });
+    expect((await send().expect(422)).body.error.code).toBe('FONT_MALWARE');
+    expect(scannedPath).toBeTruthy();
+    expect(existsSync(scannedPath)).toBe(false);
+    vi.mocked(scannersRequired).mockReturnValueOnce(true);
+    expect((await send().expect(503)).body.error.code).toBe('FONT_SCANNER_UNAVAILABLE');
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.ownerId, user.body.id as string))).toHaveLength(0);
+  });
+
   it('TH-04 · TS-26 · не больше 20 загрузок шрифтов в час на человека — перекодирование тяжёлое (ревью P11.7-2, В-2)', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp();
@@ -218,6 +255,39 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(typeof res.body.styles).toBe('object');
     expect(Object.keys(res.body.styles as Record<string, unknown>).length).toBeGreaterThan(0);
     expect(typeof res.body.hasCyrillic).toBe('boolean');
+  });
+
+  it('TH-04 · М1 · замена начертания пересчитывает кириллицу семейства, включая старые записи', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    await grantPlan(db.db, 'AUTHOR');
+    const send = (key: keyof typeof coverageFonts) => request(t.http()).post(`/${API_PREFIX}/fonts`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
+      .field('license', 'OWN_WORK').attach('file', Buffer.from(coverageFonts[key], 'base64'), { filename: `${key}.woff2`, contentType: 'application/octet-stream' }).expect(201);
+    const list = () => request(t.http()).get(`/${API_PREFIX}/fonts`).set('Cookie', cookie).expect(200);
+
+    const original = (await send('regularCyr')).body as { id: string };
+    expect(original).toMatchObject({ hasCyrillic: true });
+    const originalLatin = (await send('regularLat')).body as { id: string; styles: Record<string, { mediaId: string }> };
+    expect(originalLatin).toMatchObject({ id: original.id, hasCyrillic: false });
+    expect(Object.keys(originalLatin.styles)).toEqual(['400']);
+    expect((await list()).body).toMatchObject([{ id: original.id, hasCyrillic: false }]);
+
+    const bold = (await send('boldCyr')).body as { styles: Record<string, { mediaId: string }> };
+    expect(bold).toMatchObject({ id: original.id, hasCyrillic: true });
+    // Emulate rows written before per-style glyph coverage; the source files are real WOFF2.
+    const legacy = Object.fromEntries(Object.entries(bold.styles).map(([key, style]) => [key, { mediaId: style.mediaId }]));
+    await db.db.update(schema.fonts).set({ styles: legacy }).where(eq(schema.fonts.id, original.id));
+
+    const stillCyrillic = (await send('regularLat')).body as { styles: Record<string, { mediaId: string }> };
+    expect(stillCyrillic).toMatchObject({ id: original.id, hasCyrillic: true });
+    expect(stillCyrillic.styles['700']).toEqual({ mediaId: legacy['700']!.mediaId });
+    const [persisted] = await db.db.select().from(schema.fonts).where(eq(schema.fonts.id, original.id));
+    expect(persisted?.styles['700']?.hasCyrillic).toBe(true);
+
+    const allLatin = (await send('boldLat')).body as { styles: Record<string, { mediaId: string }> };
+    expect(allLatin).toMatchObject({ id: original.id, hasCyrillic: false });
+    expect(allLatin.styles['400']).toEqual(stillCyrillic.styles['400']);
+    expect((await list()).body).toMatchObject([{ id: original.id, hasCyrillic: false }]);
   });
 
   it('TH-04 · М-6 · шрифт — тоже загрузка: выключатель загрузок его останавливает, а место хранилища тарифа он занимает', async () => {
@@ -266,6 +336,18 @@ describe('TH-04, TS-26 · пользовательские шрифты', () => 
     expect(font.id).toBeTruthy();
     expect(font.family).toBeTruthy();
     expect(font.createdAt).toBeTruthy();
+  });
+
+  it('D-11 · переименование шрифта меняет отображаемое имя и сохраняет исходное семейство', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp();
+    const user = await request(t.http()).get(`/${API_PREFIX}/auth/me`).set('Cookie', cookie).expect(200);
+    const [font] = await db.db.insert(schema.fonts).values({ ownerId: user.body.id as string, family: 'Test Font', styles: {}, hasCyrillic: false }).returning();
+    const rename = (session: string) => request(t.http()).patch(`/${API_PREFIX}/fonts/${font!.id}`).set('Cookie', session)
+      .set('X-Blokum-CSRF', '1').send({ name: 'Мой шрифт' });
+    await rename(await loginViaOtp()).expect(404);
+    const result = await rename(cookie).expect(200);
+    expect(result.body).toMatchObject({ family: 'Test Font', displayName: 'Мой шрифт' });
   });
 
   it('TH-04 · DELETE /fonts/:id — удаляет шрифт', async () => {

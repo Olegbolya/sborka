@@ -60,3 +60,22 @@ describe('PL-24, PL-26 · сервер отказал в завершении (�
     session.dispose();
   });
 });
+
+describe('D-17, D-21 · результат использует состояние табло из ответа сервера', () => {
+  it('после завершения, в том числе повторно запрошенного, применяет актуальные ссылку и место', async () => {
+    const { doc } = build();
+    const totals = { score: 10, max: 10, correct: 1, keyed: 1 };
+    for (const { board, boardLink } of [
+      { board: null, boardLink: null },
+      { board: { place: 1, total: 2 }, boardLink: { code: 'gameboard1' } },
+    ]) {
+      const session = new PassageSession(doc, { scoring: 'server', hooks: { complete: () => Promise.resolve({ totals, result: null, board, boardLink }) } });
+      session.finishAgain();
+      await settle();
+      expect(session.getSnapshot()).toMatchObject({ ended: true, completing: false, boardLink });
+      expect(session.textValue({ sys: 'место' })).toBe(board ? '1' : '');
+      expect(session.textValue({ sys: 'всего_участников' })).toBe(board ? '2' : '');
+      session.dispose();
+    }
+  });
+});

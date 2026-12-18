@@ -4,7 +4,7 @@ import { outHref } from '../../../lib/play/out';
 import { createRuntime } from '@blokum/engine';
 import { Artboard, BlockView, DEV_THEMES, PlayerScreen, RuntimeStore, SoundManager, u } from '@blokum/renderer';
 import { BLOCK_STATES } from '@blokum/schema';
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { devMedia } from '../../../lib/dev/dev-media';
 import { type GallerySection, STATE_GRID_CELL, STATE_LABELS } from '../../../lib/dev/render-gallery';
 
@@ -25,9 +25,13 @@ function LiveSection({ section, index, total }: { section: GallerySection; index
 export function DevRenderGallery({ theme, sections }: { theme: 'light' | 'dark'; sections: GallerySection[] }) {
   const tokens = DEV_THEMES[theme];
   const [sound] = useState(() => new SoundManager(devMedia));
+  const gallery = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    gallery.current?.setAttribute('data-gallery-ready', 'true');
+  }, []);
   return (
     <Artboard mode="player" tokens={tokens} media={devMedia} sound={sound} consentUrl="#tekst-soglasiya" variables={{ 'zhizni-galerei': 3 }} linkHref={outHref}>
-      <div style={{ color: tokens.colors.text, fontFamily: 'system-ui, sans-serif' }}>
+      <div ref={gallery} data-gallery-ready="false" style={{ color: tokens.colors.text, fontFamily: 'system-ui, sans-serif' }}>
         <h1 style={{ ...heading, fontSize: u(24) }}>Галерея блоков</h1>
         {sections.map((section, i) => (
           <section key={section.type} className="dev-block-section" data-type={section.type} aria-labelledby={`zagolovok-${section.type}`}>

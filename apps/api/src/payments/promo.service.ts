@@ -1,6 +1,6 @@
 import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { type Db, schema } from '@blokum/db';
+import { type Db, type Tx, schema } from '@blokum/db';
 import { AuditLogService } from '../auth/audit-log.service.js';
 import { DB } from '../tokens.js';
 
@@ -71,12 +71,15 @@ export class PromoService {
       throw fail(400, 'PROMO_NOT_APPLICABLE', promo.kind === 'FREE_PASS' ? 'Этот промокод даёт бесплатный «Праздник» и не подходит к этой покупке.' : 'Этот промокод не подходит к этой покупке.');
     }
     const [mine] = await db
-      .select({ id: schema.promoRedemptions.id, orderStatus: schema.orders.status })
+      .select({ orderId: schema.promoRedemptions.orderId })
       .from(schema.promoRedemptions)
-      .leftJoin(schema.orders, eq(schema.orders.id, schema.promoRedemptions.orderId))
       .where(and(eq(schema.promoRedemptions.promoId, promo.id), eq(schema.promoRedemptions.userId, userId)));
     // A use that never became a paid order does not count: the person may try again.
-    if (mine && mine.orderStatus && (mine.orderStatus === 'PAID' || mine.orderStatus === 'REFUNDED')) throw fail(400, 'PROMO_USED', 'Вы уже использовали этот промокод.');
+    if (mine?.orderId) {
+      const previous = db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, mine.orderId));
+      const [order] = await (forUpdate ? previous.for('update') : previous);
+      if (order?.status === 'PAID' || order?.status === 'REFUNDED') throw fail(400, 'PROMO_USED', 'Вы уже использовали этот промокод.');
+    }
     // The person's own unpaid use is theirs to take again, so it does not count against the limit.
     if (promo.maxActivations !== null && promo.activations - (mine ? 1 : 0) >= promo.maxActivations) throw fail(400, 'PROMO_EXHAUSTED', 'Промокод уже использован максимальное число раз.');
     return promo;
@@ -95,35 +98,37 @@ export class PromoService {
   }
 
   /** Takes one use for the person; the order is attached by `attach`. Returns the price with the discount. */
-  async reserve(userId: string, raw: unknown, kind: OrderKindName, listKop: number, now = new Date()): Promise<PromoQuote & { redemptionId: string }> {
-    return this.db.transaction(async (tx) => {
-      const promo = await this.check(tx, userId, raw, kind, now, true);
-      // An earlier unpaid use by this person is given back first, so the count stays right. Its order is canceled with it
-      // (review P11.7-1, К-1): otherwise the old discounted order stays payable, and one code buys the tariff any number of times.
-      const released = await tx
-        .delete(schema.promoRedemptions)
-        .where(and(eq(schema.promoRedemptions.promoId, promo.id), eq(schema.promoRedemptions.userId, userId)))
-        .returning({ id: schema.promoRedemptions.id, orderId: schema.promoRedemptions.orderId });
-      const staleOrders = released.map((r) => r.orderId).filter((id): id is string => id !== null);
-      if (staleOrders.length > 0) await tx.update(schema.orders).set({ status: 'CANCELED' }).where(and(inArray(schema.orders.id, staleOrders), eq(schema.orders.status, 'PENDING')));
-      if (released.length > 0) await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} - 1` }).where(eq(schema.promoCodes.id, promo.id));
-      if (promo.maxActivations !== null && promo.activations - released.length >= promo.maxActivations) throw fail(400, 'PROMO_EXHAUSTED', 'Промокод уже использован максимальное число раз.');
-      const [redemption] = await tx.insert(schema.promoRedemptions).values({ promoId: promo.id, userId }).returning({ id: schema.promoRedemptions.id });
-      await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} + 1` }).where(eq(schema.promoCodes.id, promo.id));
-      return { redemptionId: redemption!.id, promoId: promo.id, code: promo.code, listKop, ...discountOf(promo.kind, promo.value, listKop) };
-    });
+  async reserve(tx: Tx, userId: string, raw: unknown, kind: OrderKindName, listKop: number, now = new Date()): Promise<PromoQuote & { redemptionId: string }> {
+    const promo = await this.check(tx, userId, raw, kind, now, true);
+    // An earlier unpaid use by this person is given back first, so the count stays right. Its order is canceled with it
+    // (review P11.7-1, К-1): otherwise the old discounted order stays payable, and one code buys the tariff any number of times.
+    const released = await tx
+      .delete(schema.promoRedemptions)
+      .where(and(eq(schema.promoRedemptions.promoId, promo.id), eq(schema.promoRedemptions.userId, userId)))
+      .returning({ id: schema.promoRedemptions.id, orderId: schema.promoRedemptions.orderId });
+    const staleOrders = released.map((r) => r.orderId).filter((id): id is string => id !== null);
+    if (staleOrders.length > 0) await tx.update(schema.orders).set({ status: 'CANCELED' }).where(and(inArray(schema.orders.id, staleOrders), eq(schema.orders.status, 'PENDING')));
+    if (released.length > 0) await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} - 1` }).where(eq(schema.promoCodes.id, promo.id));
+    if (promo.maxActivations !== null && promo.activations - released.length >= promo.maxActivations) throw fail(400, 'PROMO_EXHAUSTED', 'Промокод уже использован максимальное число раз.');
+    const [redemption] = await tx.insert(schema.promoRedemptions).values({ promoId: promo.id, userId }).returning({ id: schema.promoRedemptions.id });
+    await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} + 1` }).where(eq(schema.promoCodes.id, promo.id));
+    return { redemptionId: redemption!.id, promoId: promo.id, code: promo.code, listKop, ...discountOf(promo.kind, promo.value, listKop) };
   }
 
-  async attach(redemptionId: string, orderId: string): Promise<void> {
-    await this.db.update(schema.promoRedemptions).set({ orderId }).where(eq(schema.promoRedemptions.id, redemptionId));
+  async attach(tx: Tx, redemptionId: string, orderId: string): Promise<void> {
+    await tx.update(schema.promoRedemptions).set({ orderId }).where(eq(schema.promoRedemptions.id, redemptionId));
   }
 
-  /** Gives the use back: the order was not made, or the payment was canceled. */
-  async release(by: { redemptionId: string } | { orderId: string }): Promise<void> {
+  /** Gives the use back when the order was canceled. */
+  async release(by: { orderId: string }): Promise<void> {
     await this.db.transaction(async (tx) => {
+      const forOrder = eq(schema.promoRedemptions.orderId, by.orderId);
+      await tx.select({ id: schema.promoCodes.id }).from(schema.promoCodes)
+        .innerJoin(schema.promoRedemptions, eq(schema.promoRedemptions.promoId, schema.promoCodes.id))
+        .where(forOrder).for('update', { of: schema.promoCodes });
       const gone = await tx
         .delete(schema.promoRedemptions)
-        .where('redemptionId' in by ? eq(schema.promoRedemptions.id, by.redemptionId) : eq(schema.promoRedemptions.orderId, by.orderId))
+        .where(forOrder)
         .returning({ promoId: schema.promoRedemptions.promoId });
       for (const r of gone) await tx.update(schema.promoCodes).set({ activations: sql`${schema.promoCodes.activations} - 1` }).where(eq(schema.promoCodes.id, r.promoId));
     });

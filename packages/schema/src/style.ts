@@ -19,6 +19,7 @@ const FillConic = z.strictObject({
 });
 const FillMedia = z.strictObject({
   kind: z.literal('media'),
+  opacity: num(0, 1).optional(),
   media: MediaRef,
   fit: z.enum(['cover', 'contain', 'fill', 'tile']).default('cover'),
   focal: UnitPoint.default({ x: 0.5, y: 0.5 }),

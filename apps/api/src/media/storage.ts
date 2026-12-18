@@ -24,13 +24,18 @@ export interface StorageService {
  * перекодированный файл (`variants.original`). Берём только имя файла и только если оно начинается с id, чтобы значение из базы
  * не могло вывести за папку владельца.
  */
-export function servedKey(ownerId: string, mediaId: string, variants: unknown): string {
+export function mediaStoragePrefix(ownerId: string, storedPrefix: string | null | undefined): string {
+  return storedPrefix ?? ownerId;
+}
+
+export function servedKey(ownerId: string, mediaId: string, variants: unknown, storedPrefix?: string | null): string {
+  const prefix = mediaStoragePrefix(ownerId, storedPrefix);
   const original = (variants as { original?: unknown } | null | undefined)?.original;
   if (typeof original === 'string') {
     const name = path.basename(original);
-    if (name === mediaId || name.startsWith(`${mediaId}.`)) return `${ownerId}/${name}`;
+    if (name === mediaId || name.startsWith(`${mediaId}.`)) return `${prefix}/${name}`;
   }
-  return `${ownerId}/${mediaId}`;
+  return `${prefix}/${mediaId}`;
 }
 
 export class LocalStorageService implements StorageService {

@@ -82,8 +82,8 @@ export class ProjectsController {
   /** D-01/D-03: Change project status (PUBLISHED | CLOSED | DRAFT). */
   @Post(':id/status')
   @HttpCode(200)
-  setStatus(@Param('id') id: string, @Body() body: { status: 'PUBLISHED' | 'CLOSED' | 'DRAFT' }, @CurrentUser() user: RequestUser) {
-    return this.projects.setProjectStatus(user.id, id, body.status);
+  setStatus(@Param('id') id: string, @Body() body: { status?: unknown } | null, @CurrentUser() user: RequestUser) {
+    return this.projects.setProjectStatus(user.id, id, body?.status);
   }
 
   /** L-08, SC-07 · publishes the draft: errors of the check block it (422 with the list), otherwise a published version is made. */

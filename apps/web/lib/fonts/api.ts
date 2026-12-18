@@ -13,6 +13,7 @@ export const FONT_LICENSE_LABELS: Record<FontLicense, string> = {
 export interface FontDto {
   id: string;
   family: string;
+  displayName?: string;
   /** styleKey → { mediaId } */
   styles: Record<string, { mediaId: string }>;
   hasCyrillic: boolean;
