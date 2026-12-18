@@ -75,7 +75,7 @@ const stopsField: Field = {
   item: STOP_FIELDS,
 };
 
-const PAINT_FIELDS = (media: boolean): Record<string, { title: string; make: () => unknown; fields: Field[] }> => ({
+const PAINT_FIELDS = (media: boolean, animation = false): Record<string, { title: string; make: () => unknown; fields: Field[] }> => ({
   solid: { title: 'Цвет', make: () => ({ ...SOLID }), fields: [{ t: 'color', key: 'color', label: 'Цвет' }] },
   linear: {
     title: 'Линейный градиент',
@@ -99,7 +99,7 @@ const PAINT_FIELDS = (media: boolean): Record<string, { title: string; make: () 
   ...(media
     ? {
         media: {
-          title: 'Фото, GIF или видео',
+          title: animation ? 'Фото, GIF, видео или анимация' : 'Фото, GIF или видео',
           make: () => ({
             kind: 'media',
             media: { source: 'media', id: 'media_unset' },
@@ -109,7 +109,7 @@ const PAINT_FIELDS = (media: boolean): Record<string, { title: string; make: () 
             opacity: 1,
           }),
           fields: [
-            { t: 'media', key: 'media', label: 'Файл' },
+            { t: 'media', key: 'media', label: 'Файл', ...(animation ? { kinds: ['IMAGE', 'GIF', 'VIDEO', 'LOTTIE'] as const } : {}) },
             {
               t: 'select',
               key: 'fit',
@@ -306,7 +306,7 @@ export const GROUP_SPECS: Record<StyleGroup, { title: string; fields: Field[] }>
             t: 'variant',
             key: '',
             label: 'Слой',
-            variants: { none: { title: 'Нет', make: () => ({ kind: 'none' }), fields: [] }, ...PAINT_FIELDS(true) },
+            variants: { none: { title: 'Нет', make: () => ({ kind: 'none' }), fields: [] }, ...PAINT_FIELDS(true, true) },
           },
         ],
       },

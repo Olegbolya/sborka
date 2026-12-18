@@ -27,7 +27,7 @@ export interface StyleContext {
 }
 
 /** One fill layer of a block, bottom to top (S-04). */
-export type FillLayer = { kind: 'paint'; style: CSSProperties } | { kind: 'video'; src: string; tile?: Tile; style: CSSProperties };
+export type FillLayer = { kind: 'lottie'; src: string; fit: 'cover' | 'contain' | 'fill' | 'tile'; scale: number; x: number; y: number; style: CSSProperties } | { kind: 'paint'; style: CSSProperties } | { kind: 'video'; src: string; tile?: Tile; style: CSSProperties };
 
 /** Everything the DOM of one block needs (see BlockView): the only output of style conversion. */
 export interface BlockCss {
@@ -98,11 +98,14 @@ export function fillLayers(fills: readonly Fill[], ctx: StyleContext): FillLayer
       continue;
     }
     const src = ctx.media(fill.media);
-    // Only pictures and video can fill a block; sounds and Lottie are block content (B-05, B-07).
-    if (!src || src.kind === 'audio' || src.kind === 'lottie') continue;
+    if (!src || src.kind === 'audio') continue;
     const position = `${pct(fill.focal.x)} ${pct(fill.focal.y)}`;
     const zoom: CSSProperties = fill.scale === 1 ? {} : { transform: `scale(${fill.scale})`, transformOrigin: position };
     const alpha = fill.opacity === undefined ? {} : { opacity: fill.opacity };
+    if (src.kind === 'lottie') {
+      layers.push({ kind: 'lottie', src: src.url, fit: fill.fit, scale: fill.scale, ...fill.focal, style: fill.fit === 'tile' ? alpha : { ...alpha, ...zoom } });
+      continue;
+    }
     if (src.kind === 'video') {
       if (fill.fit === 'tile') layers.push({ kind: 'video', src: src.url, tile: { scale: fill.scale, ...fill.focal }, style: alpha });
       else layers.push({ kind: 'video', src: src.url, style: { objectFit: fill.fit, objectPosition: position, ...zoom, ...alpha } });

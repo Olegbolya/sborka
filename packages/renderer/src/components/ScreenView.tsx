@@ -1,5 +1,6 @@
 'use client';
 
+import { LottieFill } from './LottieFill.js';
 import { TiledVideo } from './TiledVideo.js';
 
 import { type Block, type Screen, walkBlocks } from '@blokum/schema';
@@ -33,7 +34,7 @@ export function ScreenView({ screen }: { screen: Screen }): ReactNode {
       {layers.map((layer, i) => (
         // PL-16: the background picture is fitted in the unstretched screen, then stretched: nothing is cropped by the stretch.
         <div key={i} aria-hidden style={{ position: 'absolute', left: 0, top: 0, right: 0, ...UNSTRETCH }}>
-          {layer.kind === 'video' && layer.tile ? (
+          {layer.kind === 'lottie' ? <LottieFill layer={layer} /> : layer.kind === 'video' && layer.tile ? (
             <TiledVideo key={layer.src} tile={layer.tile} src={layer.src} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', ...layer.style }} />
           ) : layer.kind === 'video' ? (
             <video src={layer.src} autoPlay muted loop playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', ...layer.style }} />
