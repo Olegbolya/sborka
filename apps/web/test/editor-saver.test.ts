@@ -86,6 +86,23 @@ function sharedQueue() {
   return { queue, titles: () => [...entries.values()].map((draft) => draft.document.meta.title).sort() };
 }
 
+it('E-18 · перезагрузка при конфликте восстановленного снимка не оставляет его копий', async () => {
+  const shared = sharedQueue();
+  const draft = { document: doc('Старая версия'), baseRevision: 4, snapshotId: 'original' };
+  await shared.queue.put('p1', draft);
+  for (const accept of [false, true]) {
+    const { saver, failNext } = setup(5, shared.queue);
+    failNext({ kind: 'conflict', currentRevision: 5 });
+    saver.restore(structuredClone(draft));
+    await saver.flush();
+    saver.leaving();
+    expect(shared.titles()).toEqual(['Старая версия']);
+    if (accept) await saver.acceptServerVersion(5);
+    saver.dispose();
+  }
+  expect(shared.titles()).toEqual([]);
+});
+
 it('E-17/E-18 · сохранение в другой вкладке не удаляет офлайн-правку', async () => {
   const shared = sharedQueue();
   const first = setup(5, shared.queue);

@@ -200,7 +200,7 @@ test.describe('GS-03 · «Игра на десятерых»', () => {
     const roomCode = new URL(link, baseURL).pathname.split('/').filter(Boolean).pop()!;
     const roomPath = `/api/v1/rooms/${roomCode}`;
     const creatorPath = `/api/v1/projects/${id}/rooms/${roomCode}`;
-    const state = async (member: Page): Promise<GameState> => await (await member.request.get(`${roomPath}/state?since=0`)).json();
+    const state = async (member: Page): Promise<GameState> => await (await member.request.get(`${roomPath}/state?since=0`, { maxRetries: 1 })).json();
     const ownerPost = (suffix: string, data: object = {}) => page.request.post(`${creatorPath}${suffix}`, { data, headers: { origin: baseURL } });
     const people: Array<{ name: string; ctx: BrowserContext; page: Page }> = [];
     for (const name of NAMES) people.push({ name, ...(await enter(browser, baseURL, link, name)) });

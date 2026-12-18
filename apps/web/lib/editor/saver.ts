@@ -200,15 +200,17 @@ export class Saver {
       this.set('conflict', STATUS_TEXT.conflict, failure.currentRevision);
       await this.queueDraft(this.latest ?? doc);
     } else if (failure.kind === 'auth') {
-      this.deps.onAuthLost();
       this.set('error', 'Войдите заново — изменения сохранены на этом устройстве');
       await this.queueDraft(this.latest ?? doc);
+      this.deps.onAuthLost();
     } else {
       this.set('error', `${STATUS_TEXT.error}: ${failure.message}`);
     }
   }
 
   private queueDraft(document: ProjectDocument): Promise<void> {
+    // The recovered snapshot is already durable. A retry or pagehide before the first edit must not fork it.
+    if (!this.queued && this.restored?.document === document) return Promise.resolve();
     const draft = { document, baseRevision: this.conflictBaseRevision ?? this.view.revision, snapshotId: this.snapshotId, queuedAt: Date.now() };
     this.queued = draft;
     return this.deps.queue.put(this.projectId, draft).catch(() => undefined);
