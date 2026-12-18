@@ -290,12 +290,22 @@ describe('A-03, A-05, D-10 · Аккаунт', () => {
   it('D-10 · POST /auth/account/export → возвращает JSON с данными пользователя', async () => {
     if (skip()) return;
     const cookie = await loginViaOtp('+79991240010');
+    await request(t.http())
+      .post(`/${API_PREFIX}/auth/account/export`)
+      .set('X-Blokum-CSRF', '1')
+      .expect(401);
+    await request(t.http())
+      .post(`/${API_PREFIX}/auth/account/export`)
+      .set('Cookie', cookie)
+      .expect(403);
     const res = await request(t.http())
       .post(`/${API_PREFIX}/auth/account/export`)
       .set('Cookie', cookie)
       .set('X-Blokum-CSRF', '1')
       .expect(200);
     expect(res.headers['content-type']).toContain('application/json');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="blokum-export-${res.body.profile.id}.json"`);
     expect(res.body.profile.phoneE164).toBe('+79991240010');
     expect(res.body.exportedAt).toBeTruthy();
     expect(Array.isArray(res.body.sessions)).toBe(true);
