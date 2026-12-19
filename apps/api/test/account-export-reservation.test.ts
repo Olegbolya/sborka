@@ -1,15 +1,19 @@
+import { AccountMergeService } from '../src/auth/account-merge.service.js';
+import { AuditLogService } from '../src/auth/audit-log.service.js';
+import type { OAuthService } from '../src/auth/oauth.service.js';
+import { SessionService } from '../src/auth/session.service.js';
 import type * as FileSystem from 'node:fs/promises';
 import type * as Directory from '../src/auth/account-export-directory.js';
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile, readFile, unlink, link, open } from 'node:fs/promises';
+import { symlink, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile, readFile, unlink, link, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blokum/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
-import { bindExportContentCleanup, bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
+import { bindReadyExportRead, bindExportContentCleanup, bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
 import { bindExportSlot } from '../src/auth/account-export-local-slot.js';
-import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
+import { createTestDb, TEST_BASE_URL, testConfig, type TestDb } from './helpers.js';
 
 vi.mock(import('../src/auth/account-export-directory.js'), async (original) => {
   const actual = await original();
@@ -508,4 +512,119 @@ it('прежняя пара с seal допускает только уборку
   expect(await clean(key)).toBe('protected');
   await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
   expect(await clean(key)).toBe('removed');
+});
+
+async function readReady(token: string, id: string) {
+  const fresh = createDb(t.url);
+  try {
+    const read = await bindReadyExportRead(fresh, root, await stat(join(root, '.slot-0'), { bigint: true }));
+    return await read(token, id);
+  } finally { await fresh.close(); }
+}
+
+async function publishedSession() {
+  const item = await sealedAttempt();
+  expect(await (await publication())(item.key)).toBe('published');
+  const sessions = new SessionService(t.db);
+  const token = await sessions.create(item.key.ownerId);
+  return { ...item, sessions, token };
+}
+
+it('READY доступен новому входу владельца независимо от возраста', async () => {
+  const { key, sessions, token } = await publishedSession();
+  const other = await publishedSession();
+  await t.db.update(jobs).set({ createdAt: sql`now() - interval '2 years'` }).where(eq(jobs.id, key.jobId));
+  expect(await readReady(token, key.jobId)).toEqual(payload);
+  expect(await readReady(other.token, key.jobId)).toBeNull();
+  expect(await readReady(token, 'unknown')).toBeNull();
+  const session = (await sessions.validate(token))!;
+  expect(await readReady(session.id, key.jobId)).toBeNull();
+  await sessions.revoke(session.id, key.ownerId);
+  expect(await readReady(token, key.jobId)).toBeNull();
+  expect(await readReady(await sessions.create(key.ownerId), key.jobId)).toEqual(payload);
+});
+
+it.each(['expired', 'absolute', 'blocked', 'deleted'])('не выдаёт байты при %s', async kind => {
+  const { key, token } = await publishedSession();
+  if (kind === 'expired' || kind === 'absolute') {
+    await t.db.update(schema.sessions).set(kind === 'expired'
+      ? { expiresAt: sql`clock_timestamp() - interval '1 second'` }
+      : { createdAt: sql`clock_timestamp() - interval '31 days'` }).where(eq(schema.sessions.userId, key.ownerId));
+  } else {
+    await t.db.update(schema.users).set(kind === 'blocked'
+      ? { status: 'BLOCKED' } : { status: 'DELETED', deletedAt: new Date() }).where(eq(schema.users.id, key.ownerId));
+  }
+  expect(await readReady(token, key.jobId)).toBeNull();
+});
+
+it('logout во время чтения запрещает возврат, владелец и задание остаются заблокированы', async () => {
+  const { key, path, sessions, token } = await publishedSession();
+  const fs = await vi.importActual<typeof FileSystem>('node:fs/promises');
+  let revoked = false;
+  vi.mocked(open).mockImplementation(async (...args) => {
+    const fd = await fs.open(...args);
+    if (args[0] === join(path, 'payload.json')) {
+      const close = fd.close.bind(fd);
+      vi.spyOn(fd, 'close').mockImplementationOnce(async () => {
+        await close();
+        for (const query of [
+          sql`select id from users where id = ${key.ownerId} for update nowait`,
+          sql`select id from account_export_jobs where id = ${key.jobId} for update nowait`,
+          sql`select job_id from account_export_attempts where job_id = ${key.jobId} for update nowait`,
+        ]) await expect(t.db.execute(query)).rejects.toMatchObject({ cause: { code: '55P03' } });
+        await sessions.revokeAll(key.ownerId);
+        revoked = true;
+      });
+    }
+    return fd;
+  });
+  try {
+    expect(await readReady(token, key.jobId)).toBeNull();
+    expect(revoked).toBe(true);
+  } finally { vi.mocked(open).mockReset(); }
+});
+
+it('до замены доступен прежний READY, после только новый', async () => {
+  const { key, token } = await publishedSession();
+  const [ready] = await t.db.select().from(jobs).where(eq(jobs.id, key.jobId));
+  const next = await nextAttempt(key.ownerId, ready);
+  await reserve(next.key);
+  expect(await (await staging())(next.key, Uint8Array.of(42))).toBe(true);
+  expect(await readReady(token, next.key.jobId)).toBeNull();
+  expect(await readReady(token, key.jobId)).toEqual(payload);
+  expect(await (await publication())(next.key)).toBe('published');
+  expect(await readReady(token, key.jobId)).toBeNull();
+  expect(await readReady(token, next.key.jobId)).toEqual(Uint8Array.of(42));
+});
+
+it('после merge ни один сеанс не получает поглощённый файл', async () => {
+  const from = await publishedSession();
+  const keep = await publishedSession();
+  await t.db.insert(schema.authIdentities).values({
+    userId: from.key.ownerId, provider: 'VK', providerUserId: 'synthetic-read',
+  });
+  const oauth: Pick<OAuthService, 'mergeOffer' | 'dropMergeOffer'> = {
+    mergeOffer: () => Promise.resolve({ fromUserId: from.key.ownerId, provider: 'vk' as const }),
+    dropMergeOffer: vi.fn<OAuthService['dropMergeOffer']>().mockResolvedValue(undefined),
+  };
+  const service = new AccountMergeService(t.db, oauth as OAuthService, new AuditLogService(t.db), testConfig);
+  await service.merge('a'.repeat(48), keep.key.ownerId);
+  expect(await readReady(from.token, from.key.jobId)).toBeNull();
+  expect(await readReady(keep.token, from.key.jobId)).toBeNull();
+  expect(await readReady(keep.token, keep.key.jobId)).toEqual(payload);
+});
+
+it('без записи точного поколения READY не открывается', async () => {
+  const { key, token } = await publishedSession();
+  await t.db.update(jobs).set({ attempts: 2 }).where(eq(jobs.id, key.jobId));
+  expect(await readReady(token, key.jobId)).toBeNull();
+});
+
+it.each(['copy', 'symlink', 'identity'])('отказ чтения при подмене %s', async kind => {
+  const { key, path, token } = await publishedSession();
+  const target = join(path, kind === 'identity' ? '.identity' : 'payload.json');
+  await rename(target, path + '.saved');
+  if (kind === 'symlink') await symlink(path + '.saved', target);
+  else await writeFile(target, kind === 'copy' ? payload : '', { mode: 0o600 });
+  await expect(readReady(token, key.jobId)).rejects.toThrow();
 });

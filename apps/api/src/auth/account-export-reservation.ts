@@ -1,3 +1,4 @@
+import { SESSION_MAX_MS, sessionTokenHash } from './session-policy.js';
 import { constants } from 'node:fs';
 import { link, lstat, open, readdir, statfs, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -333,4 +334,80 @@ export async function bindExportContentCleanup({ pool }: DbHandle, root: string,
       return removeContent(root, row, { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) });
     });
   });
+}
+
+async function readPublished(root: string, row: Attempt) {
+  if (row.directoryDev === null || row.directoryIno === null) return null;
+  const pin = { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) };
+  const path = await namespace(root, row.directoryId, pin, 'publish');
+  const inode = await lstat(join(path, '.sealed'), { bigint: true });
+  if (inode.dev !== pin.dev) throw new Error('Foreign export device');
+  const verify = async () => {
+    for (const name of ['.origin', 'payload.part', '.sealed', 'payload.json']) {
+      await checkPayload(join(path, name), inode, 4n);
+    }
+  };
+  await verify();
+  const fd = await open(join(path, 'payload.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const opened = await fd.stat({ bigint: true });
+    if (!opened.isFile() || opened.dev !== inode.dev || opened.ino !== inode.ino || opened.nlink !== 4n
+      || opened.size !== inode.size || opened.size < 1n || opened.size > 65536n
+      || opened.uid !== BigInt(process.geteuid!()) || (opened.mode & 0o7777n) !== 0o600n) {
+      throw new Error('Unexpected open export');
+    }
+    const bytes = new Uint8Array(Number(opened.size));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await fd.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw new Error('Short export read');
+      offset += bytesRead;
+    }
+    const after = await fd.stat({ bigint: true });
+    if (after.ctimeNs !== opened.ctimeNs || after.size !== opened.size) throw new Error('Changed export');
+    await verify();
+    return bytes;
+  } finally { await fd.close(); }
+}
+
+// No sliding extension here. SessionService owns renewal. Session lookups are
+// non-locking so logout can commit even during I/O. The final READ COMMITTED
+// statement snapshot orders the read against logout. Owner, job and attempt
+// stay locked through COMMIT against deletion, merge and replacement.
+export async function bindReadyExportRead({ pool }: DbHandle, root: string, pin: Pin) {
+  const { withSlot, verifySlot } = await verifiedSlot(root, pin);
+  return async (token: string, jobId: string) => {
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token) || typeof jobId !== 'string') return null;
+    const hash = sessionTokenHash(token);
+    return withSlot(() => transaction(pool, async tx => {
+      await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`);
+      const { sessions, users, accountExportJobs: jobs, accountExportAttempts: attempts } = schema;
+      const live = and(eq(sessions.tokenHash, hash), isNull(sessions.revokedAt),
+        sql`${sessions.expiresAt} > clock_timestamp()`,
+        sql`${sessions.createdAt} + ${SESSION_MAX_MS} * interval '1 millisecond' > clock_timestamp()`);
+      const [session] = await tx.select({ id: sessions.id, owner: sessions.userId }).from(sessions).where(live);
+      if (!session) return null;
+      const active = and(eq(users.id, session.owner), eq(users.status, 'ACTIVE'), isNull(users.deletedAt));
+      const [owner] = await tx.select({ id: users.id }).from(users).where(active).for('share');
+      if (!owner) return null;
+      const ready = and(eq(jobs.id, jobId), eq(jobs.ownerId, owner.id), eq(jobs.status, 'READY'));
+      const [job] = await tx.select().from(jobs).where(ready).for('share');
+      if (!job) return null;
+      const [row] = await tx.select().from(attempts).where(and(
+        eq(attempts.jobId, job.id), eq(attempts.generation, job.attempts),
+      )).for('share');
+      if (!row) return null;
+      const authorized = async () => {
+        const [match] = await tx.select({ id: sessions.id }).from(sessions)
+          .innerJoin(users, eq(users.id, sessions.userId)).innerJoin(jobs, eq(jobs.ownerId, users.id))
+          .where(and(live, eq(sessions.id, session.id), active, ready, eq(jobs.attempts, row.generation)));
+        return !!match;
+      };
+      await verifySlot();
+      if (!await authorized()) return null;
+      const bytes = await readPublished(root, row);
+      await verifySlot();
+      return await authorized() ? bytes : null;
+    }));
+  };
 }
