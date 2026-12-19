@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { claimAccountExport, enqueueAccountExport } from '../src/account-export-queue.js';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { claimAccountExport, enqueueAccountExport, publishAccountExport } from '../src/account-export-queue.js';
 import { accountExportJobs as jobs, users } from '../src/schema/index.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -79,4 +79,104 @@ describe('очередь выгрузки аккаунта', () => {
     expect(await claimAccountExport(t.db, a, next.id)).toBeNull();
     expect(await read(next.id)).toMatchObject({ status: 'REVOKED', ownerId: null, attempts: 0 });
   });
+
+  async function started(ownerId: string, expectedReadyId: string | null) {
+    const { job } = await enqueueAccountExport(t.db, ownerId, expectedReadyId);
+    const run = await claimAccountExport(t.db, ownerId, job!.id);
+    return { ownerId, expectedReadyId, jobId: job!.id, generation: run!.attempts };
+  }
+
+  it('подтверждает конкретный файл один раз и распознаёт повтор после потери ответа', async () => {
+    const a = await owner();
+    const first = await started(a, null);
+    let calls = 0;
+    const save = (key: { jobId: string; generation: number }) => {
+      calls++;
+      return Promise.resolve({ ...key, durable: true } as const);
+    };
+    const publish = () => publishAccountExport(t.db, first, save);
+    expect((await Promise.all([publish(), publish()])).sort()).toEqual(['already-ready', 'published']);
+    expect(await publish()).toBe('already-ready');
+    const next = await started(a, first.jobId);
+    for (const change of [{ ownerId: await owner() }, { generation: 2 }, { expectedReadyId: null }, { jobId: 'missing' }]) {
+      expect(await publishAccountExport(t.db, { ...next, ...change }, save)).toBe('stale');
+    }
+    expect(calls).toBe(1);
+    await expect(publishAccountExport(t.db, next, () => Promise.reject(new Error('sync')))).rejects.toThrow('sync');
+    await expect(publishAccountExport(t.db, next, () => save(first))).rejects.toThrow('Unconfirmed');
+    expect((await read(first.jobId))?.status).toBe('READY');
+    expect(await publishAccountExport(t.db, next, save)).toBe('published');
+    expect(await publish()).toBe('stale');
+    expect((await read(first.jobId))?.status).toBe('REVOKED');
+    expect(await read(next.jobId)).toMatchObject({
+      status: 'READY', prepareUntil: null, leaseUntil: null, expectedReadyId: null,
+    });
+  });
+
+  it('откатывает отзыв READY при истечении lease во время сохранения', async () => {
+    const a = await owner();
+    const first = await started(a, null);
+    await publishAccountExport(t.db, first, () => Promise.resolve({ ...first, durable: true as const }));
+    const next = await started(a, first.jobId);
+    const save = vi.fn(async () => {
+      // Observe the real claim deadline from a separate connection while publication holds the row.
+      const expired = async () => {
+        const [row] = await t.db.select({
+          expired: sql<boolean>`clock_timestamp() >= ${jobs.leaseUntil}`,
+        }).from(jobs).where(eq(jobs.id, next.jobId));
+        return row?.expired;
+      };
+      expect(await expired()).toBe(false);
+      await expect.poll(expired, { timeout: 75_000, interval: 250 }).toBe(true);
+      return { ...next, durable: true as const };
+    });
+    await expect(publishAccountExport(t.db, next, save)).rejects.toThrow('lease expired');
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await read(first.jobId))?.status).toBe('READY');
+    expect((await read(next.jobId))?.status).toBe('RUNNING');
+    const forbidden = () => Promise.reject(new Error('late promotion'));
+    expect(await publishAccountExport(t.db, next, forbidden)).toBe('stale');
+    const retry = await claimAccountExport(t.db, a, next.jobId);
+    expect(retry?.attempts).toBe(2);
+    expect(await publishAccountExport(t.db, next, forbidden)).toBe('stale');
+    await t.db.update(users).set({ status: 'DELETED' }).where(eq(users.id, a));
+    expect(await publishAccountExport(t.db, { ...next, generation: 2 }, forbidden)).toBe('stale');
+  }, 90_000);
+
+  it('не вызывает сохранение, если lease истёк при ожидании блокировки владельца', async () => {
+    const a = await owner();
+    const next = await started(a, null);
+    const save = vi.fn(() => Promise.resolve({ ...next, durable: true as const }));
+    let pending: ReturnType<typeof publishAccountExport> | undefined;
+    try {
+      await t.db.transaction(async (tx) => {
+        await tx.execute(sql`set local statement_timeout = '5s'`);
+        await tx.select().from(users).where(eq(users.id, a)).for('update');
+        pending = publishAccountExport(t.db, next, save);
+        void pending.catch(() => undefined); // observed after releasing the owner lock
+        // Only this test uses this database. Observe the blocked backend and live lease together.
+        await expect.poll(async () => {
+          await tx.execute(sql`select pg_stat_clear_snapshot()`);
+          const result = await tx.execute<{ waiting: boolean }>(sql`
+            select lease_until > clock_timestamp() and exists (
+              select from pg_stat_activity where datname = current_database()
+                and pg_backend_pid() = any(pg_blocking_pids(pid))
+            ) as waiting from account_export_jobs where id = ${next.jobId}`);
+          return result.rows[0]?.waiting;
+        }, { timeout: 10_000 }).toBe(true);
+        await tx.update(jobs).set({ leaseUntil: sql`clock_timestamp() + interval '100 milliseconds'` })
+          .where(eq(jobs.id, next.jobId));
+        await expect.poll(async () => {
+          const [row] = await tx.select({ expired: sql<boolean>`clock_timestamp() >= ${jobs.leaseUntil}` })
+            .from(jobs).where(eq(jobs.id, next.jobId));
+          return row?.expired;
+        }, { timeout: 5_000 }).toBe(true);
+      });
+    } finally {
+      await pending;
+    }
+    expect(await pending).toBe('stale');
+    expect(save).not.toHaveBeenCalled();
+    expect((await read(next.jobId))?.status).toBe('RUNNING');
+  }, 30_000);
 });
