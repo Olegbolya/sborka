@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from './client.js';
-import { accountExportJobs as jobs, users } from './schema/index.js';
+import { accountExportAttempts as registry, accountExportJobs as jobs, users } from './schema/index.js';
 
 const maxAttempts = 3;
 const now = sql`statement_timestamp()`; // evaluated in statements after any lock waits
@@ -63,5 +63,30 @@ export function claimAccountExport(db: Db, ownerId: string, jobId: string) {
       sql`(${jobs.status} = 'QUEUED' OR (${jobs.status} = 'RUNNING' AND ${jobs.leaseUntil} <= ${now}))`,
     )).returning();
     return claimed ?? null;
+  });
+}
+
+// Await this top-level transaction before creating any directory. Registration is
+// neither a lease renewal nor authorization for a late writer or a cleanup.
+export function registerAccountExportAttempt(db: Db, ownerId: string, jobId: string, generation: number) {
+  return db.transaction(async (tx) => {
+    const queue = await lockQueue(tx, ownerId);
+    if (queue?.active?.id !== jobId || queue.active.status !== 'RUNNING'
+      || queue.active.attempts !== generation || queue.active.expectedReadyId !== queue.readyId) return null;
+
+    // Owner and job locks serialize retries. Check the DB clock in the final
+    // statement for both paths, without updating an existing directory identity.
+    const live = and(eq(jobs.id, jobId), eq(jobs.ownerId, ownerId), eq(jobs.status, 'RUNNING'),
+      eq(jobs.attempts, generation), sql`${jobs.leaseUntil} > clock_timestamp() AND ${jobs.prepareUntil} > clock_timestamp()`);
+    const [existing] = await tx.select({ attempt: registry }).from(registry)
+      .innerJoin(jobs, eq(jobs.id, registry.jobId))
+      .where(and(live, eq(registry.generation, generation)));
+    if (existing) return existing.attempt;
+
+    const [created] = await tx.insert(registry).select(
+      tx.select({ jobId: jobs.id, generation: jobs.attempts, directoryId: sql<string>`gen_random_uuid()`.as('directory_id') })
+        .from(jobs).where(live),
+    ).returning();
+    return created ?? null;
   });
 }

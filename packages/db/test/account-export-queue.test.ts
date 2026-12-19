@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { claimAccountExport, enqueueAccountExport } from '../src/account-export-queue.js';
-import { accountExportJobs as jobs, users } from '../src/schema/index.js';
+import { claimAccountExport, enqueueAccountExport, registerAccountExportAttempt } from '../src/account-export-queue.js';
+import { accountExportAttempts as registry, accountExportJobs as jobs, users } from '../src/schema/index.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
 describe('очередь выгрузки аккаунта', () => {
@@ -78,5 +78,57 @@ describe('очередь выгрузки аккаунта', () => {
     await t.db.delete(users).where(eq(users.id, a));
     expect(await claimAccountExport(t.db, a, next.id)).toBeNull();
     expect(await read(next.id)).toMatchObject({ status: 'REVOKED', ownerId: null, attempts: 0 });
+  });
+
+  it('регистрирует один каталог на поколение и сохраняет оба после удаления владельца при merge', async () => {
+    const { db } = t;
+    const a = await owner();
+    const b = await owner();
+    const id = (await enqueueAccountExport(db, a, null)).job!.id;
+    const register = (generation = 1) => registerAccountExportAttempt(db, a, id, generation);
+    const rows = () => db.select().from(registry).where(eq(registry.jobId, id)).orderBy(registry.generation);
+    expect(await register()).toBeNull();
+    await claimAccountExport(db, a, id);
+    expect(await registerAccountExportAttempt(db, b, id, 1)).toBeNull();
+    expect(await registerAccountExportAttempt(db, a, 'missing', 1)).toBeNull();
+    expect(await register(2)).toBeNull();
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, a));
+    expect(await register()).toBeNull();
+    await db.update(users).set({ deletedAt: null }).where(eq(users.id, a));
+    expect(await rows()).toEqual([]);
+    const [first, duplicate] = await Promise.all([register(), register()]);
+    expect(first).toMatchObject({ jobId: id, generation: 1 });
+    expect(first!.directoryId).toMatch(/^[a-f0-9-]{36}$/);
+    expect(duplicate).toEqual(first);
+    expect(await register()).toEqual(first);
+    expect(await rows()).toEqual([first]);
+    await expect(db.insert(registry).values({ jobId: id, generation: 1 })).rejects.toMatchObject({ cause: { code: '23505' } });
+    await expect(db.insert(registry).values({ jobId: id, generation: 0 })).rejects.toMatchObject({ cause: { code: '23514' } });
+    await expect(db.insert(registry).values({ jobId: id, generation: 2, directoryId: first!.directoryId }))
+      .rejects.toMatchObject({ cause: { code: '23505' } });
+
+    await db.update(jobs).set({ createdAt: ago, leaseUntil: sql`now() - interval '1 second'` }).where(eq(jobs.id, id));
+    expect(await register()).toBeNull();
+    await claimAccountExport(db, a, id);
+    expect(await register()).toBeNull();
+    const second = await register(2);
+    expect(second).toMatchObject({ jobId: id, generation: 2 });
+    expect(second!.directoryId).not.toBe(first!.directoryId);
+    await db.delete(users).where(eq(users.id, a));
+    expect(await read(id)).toMatchObject({ ownerId: null, status: 'REVOKED' });
+    expect(await register(2)).toBeNull();
+    expect(await registerAccountExportAttempt(db, b, id, 2)).toBeNull();
+    await expect(db.update(jobs).set({ ownerId: b }).where(eq(jobs.id, id))).rejects.toMatchObject({ cause: { code: '23514' } });
+    await expect(db.delete(jobs).where(eq(jobs.id, id))).rejects.toMatchObject({ cause: { code: '23503' } });
+    expect(await rows()).toEqual([first, second]);
+  });
+
+  it('истёкший lease без регистрации не создаёт каталог', async () => {
+    const a = await owner();
+    const id = (await enqueueAccountExport(t.db, a, null)).job!.id;
+    await claimAccountExport(t.db, a, id);
+    await t.db.update(jobs).set({ createdAt: ago, leaseUntil: sql`now() - interval '1 second'` }).where(eq(jobs.id, id));
+    expect(await registerAccountExportAttempt(t.db, a, id, 1)).toBeNull();
+    expect(await t.db.select().from(registry).where(eq(registry.jobId, id))).toEqual([]);
   });
 });

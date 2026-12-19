@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, primaryKey, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './columns.js';
 import { users } from './users.js';
 
@@ -39,3 +39,13 @@ export const accountExportJobs = pgTable(
       END`),
   ],
 );
+
+// Cleanup identity only. Revocation and owner deletion must never cascade into this registry.
+export const accountExportAttempts = pgTable('account_export_attempts', {
+  jobId: text('job_id').notNull().references(() => accountExportJobs.id, { onDelete: 'restrict' }),
+  generation: integer('generation').notNull(),
+  directoryId: uuid('directory_id').defaultRandom().notNull().unique(),
+}, (t) => [
+  primaryKey({ columns: [t.jobId, t.generation] }),
+  check('account_export_attempts_generation_ck', sql`${t.generation} > 0`),
+]);
