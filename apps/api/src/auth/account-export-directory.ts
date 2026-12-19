@@ -4,7 +4,7 @@ import { basename, join, resolve, sep } from 'node:path';
 import type { schema } from '@blokum/db';
 import { SAFE_ALPHABET } from '@blokum/schema';
 
-type Registration = Readonly<typeof schema.accountExportAttempts.$inferSelect>;
+type Registration = Readonly<Pick<typeof schema.accountExportAttempts.$inferSelect, 'jobId' | 'generation' | 'directoryId'>>;
 const directoryFlags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
 
 /**

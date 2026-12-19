@@ -1,5 +1,5 @@
 import type * as Directory from '../src/auth/account-export-directory.js';
-import { mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blokum/db';
@@ -61,9 +61,16 @@ it('использует UUID реестра один раз и отклоняе
     expect(await reserve({ ...key, ...change })).toBeNull();
   }
   expect(await readdir(root)).toEqual(before);
-  expect(await reserve(key)).toMatchObject(row);
+  const receipt = await reserve(key);
+  expect(receipt).toMatchObject({ jobId: key.jobId, generation: key.generation, directoryId: row.directoryId });
+  const dir = await stat(path, { bigint: true });
+  const saved = { ...row, directoryDev: dir.dev.toString(), directoryIno: dir.ino.toString() };
+  expect(await readFresh(key.jobId)).toEqual(saved);
   expect(await readdir(path)).toEqual([]);
+  await rename(path, path + '.old');
+  await mkdir(path, { mode: 0o700 });
   await expect(reserve(key)).rejects.toThrow('Occupied');
+  expect(await readFresh(key.jobId)).toEqual(saved);
 });
 
 it('не создаёт имён без регистрации или после отзыва', async () => {
@@ -116,6 +123,7 @@ it('разрыв соединения после mkdir не возвращает
     return result;
   });
   await expect(reserve(key)).rejects.toThrow(/query|connection|client/i);
+  expect(await readFresh(key.jobId)).toEqual(row);
   const dir = await stat(path, { bigint: true });
   expect(dir.mode & 0o777n).toBe(0o700n);
   expect(await readdir(path)).toEqual([]);
@@ -127,4 +135,73 @@ it('разрыв соединения после mkdir не возвращает
 it('отвергает несовпадение с доверенным inode слота', async () => {
   const { dev, ino } = await stat(join(root, '.slot-0'), { bigint: true });
   await expect(bindExportReservation(handle, root, { dev, ino: ino + 1n })).rejects.toThrow('Unverified');
+});
+
+async function readFresh(jobId: string) {
+  const fresh = createDb(t.url);
+  try {
+    const attempts = schema.accountExportAttempts;
+    return (await fresh.db.select().from(attempts).where(eq(attempts.jobId, jobId)))[0];
+  } finally {
+    await fresh.close();
+  }
+}
+
+it('откат COMMIT оставляет каталог пустым и не восстанавливает пару по имени', async () => {
+  const { key, row, path } = await fixture();
+  await t.db.execute(sql`CREATE FUNCTION reject_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'receipt rollback'; END; $$`);
+  await t.db.execute(sql`CREATE CONSTRAINT TRIGGER reject_receipt AFTER UPDATE ON account_export_attempts
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_receipt()`);
+  try {
+    await expect(reserve(key)).rejects.toMatchObject({ cause: { message: 'receipt rollback' } });
+  } finally {
+    await t.db.execute(sql`DROP TRIGGER reject_receipt ON account_export_attempts`);
+  }
+  expect(await readdir(path)).toEqual([]);
+  expect((await stat(join(root, '.' + row.directoryId + '.reserved'))).isFile()).toBe(true);
+  await expect(reserve(key)).rejects.toThrow('Occupied');
+  expect(await readFresh(key.jobId)).toEqual(row);
+});
+
+it('хранит полный uint64, запрещает неполную пару, замену и сброс', async () => {
+  const { key } = await fixture();
+  const attempts = schema.accountExportAttempts;
+  const where = eq(attempts.jobId, key.jobId);
+  const update = (directoryDev: string | null, directoryIno: string | null) =>
+    t.db.update(attempts).set({ directoryDev, directoryIno }).where(where);
+  const invalid = { cause: { code: '23514' } };
+  await expect(update('1', null)).rejects.toMatchObject(invalid);
+  await expect(update(null, '1')).rejects.toMatchObject(invalid);
+  await expect(update('1', '18446744073709551616')).rejects.toMatchObject(invalid);
+  const max = '18446744073709551615';
+  await update(max, '9007199254740993');
+  await expect(update('2', '3')).rejects.toMatchObject(invalid);
+  await expect(update(null, null)).rejects.toMatchObject(invalid);
+  await expect(t.db.update(attempts).set({ directoryId: sql`gen_random_uuid()` }).where(where)).rejects.toMatchObject(invalid);
+  await expect(t.db.delete(attempts).where(where)).rejects.toMatchObject(invalid);
+  expect(await readFresh(key.jobId)).toMatchObject({ directoryDev: max, directoryIno: '9007199254740993' });
+});
+
+it('подмена каталога до подтверждения не создаёт запись по чужому inode', async () => {
+  const { key, row, path } = await fixture();
+  const actual = await vi.importActual<typeof Directory>('../src/auth/account-export-directory.js');
+  vi.mocked(reserveExportDirectory).mockImplementationOnce(async (...args) => {
+    const result = await actual.reserveExportDirectory(...args);
+    await rename(path, path + '.original');
+    await mkdir(path, { mode: 0o700 });
+    return result;
+  });
+  await expect(reserve(key)).rejects.toThrow('Export directory changed');
+  expect(await readFresh(key.jobId)).toEqual(row);
+  await expect(reserve(key)).rejects.toThrow('Occupied');
+});
+
+it('после отзыва подтверждение остаётся только метаданными', async () => {
+  const { key } = await fixture();
+  expect(await reserve(key)).not.toBeNull();
+  const saved = await readFresh(key.jobId);
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  expect(await reserve(key)).toBeNull();
+  expect(await readFresh(key.jobId)).toEqual(saved);
 });

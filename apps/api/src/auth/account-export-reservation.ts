@@ -1,4 +1,4 @@
-import { lstat, statfs } from 'node:fs/promises';
+import { lstat, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { schema, type DbHandle, type Tx } from '@blokum/db';
@@ -74,9 +74,24 @@ export async function bindExportReservation(
       };
       await verifySlot();
       if (!await live()) return null;
+      if (registration.directoryDev !== null) throw new Error('Occupied export directory');
       const result = await reserveExportDirectory(root, registration);
       await verifySlot();
+      // Evidence of this one creation only. Inodes can be recycled. Never infer
+      // ownership or permission to write/delete from a later stat or this pair.
+      const path = join(root, registration.directoryId);
+      const dir = await lstat(path, { bigint: true });
+      if (!dir.isDirectory() || dir.dev !== result.dev || dir.ino !== result.ino
+        || dir.dev !== dev || (dir.mode & 0o7777n) !== 0o700n || (await readdir(path)).length !== 0) {
+        throw new Error('Export directory changed');
+      }
       if (!await live()) throw new Error('Export lease expired during reservation');
+      const [saved] = await tx.update(attempts).set({
+        directoryDev: result.dev.toString(), directoryIno: result.ino.toString(),
+      }).where(and(eq(attempts.jobId, jobId), eq(attempts.generation, generation),
+        eq(attempts.directoryId, result.directoryId), isNull(attempts.directoryDev), isNull(attempts.directoryIno),
+      )).returning({ id: attempts.directoryId });
+      if (!saved || !await live()) throw new Error('Export receipt not confirmed');
       return result;
     });
     await verifySlot();

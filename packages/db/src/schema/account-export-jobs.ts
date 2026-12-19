@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, primaryKey, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, numeric, pgTable, primaryKey, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { createdAt, id, ts } from './columns.js';
 import { users } from './users.js';
 
@@ -45,7 +45,14 @@ export const accountExportAttempts = pgTable('account_export_attempts', {
   jobId: text('job_id').notNull().references(() => accountExportJobs.id, { onDelete: 'restrict' }),
   generation: integer('generation').notNull(),
   directoryId: uuid('directory_id').defaultRandom().notNull().unique(),
+  directoryDev: numeric('directory_dev', { precision: 20, scale: 0 }),
+  directoryIno: numeric('directory_ino', { precision: 20, scale: 0 }),
 }, (t) => [
   primaryKey({ columns: [t.jobId, t.generation] }),
+  check('account_export_attempts_directory_ck', sql`
+    (${t.directoryDev} IS NULL AND ${t.directoryIno} IS NULL) OR
+    (${t.directoryDev} IS NOT NULL AND ${t.directoryIno} IS NOT NULL
+      AND ${t.directoryDev} BETWEEN 0 AND 18446744073709551615
+      AND ${t.directoryIno} BETWEEN 0 AND 18446744073709551615)`),
   check('account_export_attempts_generation_ck', sql`${t.generation} > 0`),
 ]);

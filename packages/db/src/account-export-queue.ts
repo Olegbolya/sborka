@@ -130,7 +130,8 @@ export function registerAccountExportAttempt(db: Db, ownerId: string, jobId: str
     if (existing) return existing.attempt;
 
     const [created] = await tx.insert(registry).select(
-      tx.select({ jobId: jobs.id, generation: jobs.attempts, directoryId: sql<string>`gen_random_uuid()`.as('directory_id') })
+      tx.select({ jobId: jobs.id, generation: jobs.attempts, directoryId: sql<string>`gen_random_uuid()`.as('directory_id'),
+        directoryDev: sql`NULL::numeric`.as('directory_dev'), directoryIno: sql`NULL::numeric`.as('directory_ino') })
         .from(jobs).where(live),
     ).returning();
     return created ?? null;

@@ -414,6 +414,13 @@
       "when": 1797686746582,
       "tag": "0058_account_export_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797687831526,
+      "tag": "0059_account_export_directory_receipt",
+      "breakpoints": true
     }
   ]
 }
