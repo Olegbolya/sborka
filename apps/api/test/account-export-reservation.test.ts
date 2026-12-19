@@ -7,7 +7,7 @@ import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blo
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
-import { bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
+import { bindExportContentCleanup, bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
 import { bindExportSlot } from '../src/auth/account-export-local-slot.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -85,6 +85,8 @@ it('не создаёт имён без регистрации или после
   await t.db.delete(schema.accountExportAttempts).where(eq(schema.accountExportAttempts.jobId, key.jobId));
   await t.db.update(jobs).set({ status: 'REVOKED', leaseUntil: null, prepareUntil: null }).where(eq(jobs.id, other.key.jobId));
   const before = await readdir(root);
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  expect(await clean(key)).toBe('protected');
   expect(await reserve(key)).toBeNull();
   expect(await reserve(other.key)).toBeNull();
   expect(await readdir(root)).toEqual(before);
@@ -214,7 +216,7 @@ it('после отзыва подтверждение остаётся толь
 
 vi.mock(import('node:fs/promises'), async (original) => {
   const fs = await original();
-  return { ...fs, open: vi.fn(fs.open) };
+  return { ...fs, open: vi.fn(fs.open), unlink: vi.fn(fs.unlink) };
 });
 
 const payload = Uint8Array.of(123, 125);
@@ -303,6 +305,9 @@ it.each(['partial', 'disconnect'])('не принимает оставшийся
   expect([...await readFile(file)]).toEqual(kind === 'partial' ? [123] : [123, 125]);
   await expect((await publication())(key)).rejects.toThrow();
   await expect(stat(join(path, "payload.json"))).rejects.toMatchObject({ code: "ENOENT" });
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  await expect(clean(key)).rejects.toThrow();
+  expect([...await readFile(file)]).toEqual(kind === "partial" ? [123] : [123, 125]);
 });
 
 const publication = async (db = handle) =>
@@ -377,4 +382,83 @@ it('после отказа COMMIT другой сеанс завершает з
   expect(await stat(final, { bigint: true })).toMatchObject({ ino: inode, nlink: 3n });
   expect([...await readFile(final)]).toEqual([...payload]);
   expect([...await readFile(old)]).toEqual([1]);
+});
+
+async function clean(key: { jobId: string; generation: number }) {
+  const fresh = createDb(t.url);
+  try {
+    const cleanup = await bindExportContentCleanup(fresh, root, await stat(join(root, '.slot-0'), { bigint: true }));
+    return await cleanup(key.jobId, key.generation);
+  } finally { await fresh.close(); }
+}
+
+async function sealedAttempt() {
+  const item = await fixture();
+  await reserve(item.key);
+  expect(await (await staging())(item.key, payload)).toBe(true);
+  return item;
+}
+
+it('повтор после потери ответа COMMIT сохраняет READY и байты другого владельца', async () => {
+  const first = await sealedAttempt();
+  const other = await sealedAttempt();
+  const publish = await publication();
+  await publish(first.key);
+  expect(await clean(first.key)).toBe('protected');
+  expect(await clean(other.key)).toBe('protected');
+  expect(await clean({ ...other.key, jobId: 'unknown' })).toBe('protected');
+  await t.db.update(jobs).set({ status: 'FAILED', leaseUntil: null, prepareUntil: null })
+    .where(eq(jobs.id, other.key.jobId));
+  expect(await clean(other.key)).toBe('removed');
+  expect(await readdir(other.path)).toEqual(['.identity']);
+  expect([...await readFile(join(first.path, 'payload.json'))]).toEqual([...payload]);
+  expect(await publish(first.key)).toBe('already-ready');
+});
+
+it('после перехвата удаляет sealed и не впускает старого писателя', async () => {
+  const { key, path } = await sealedAttempt();
+  const writer = await staging();
+  await t.db.update(jobs).set({
+    createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
+  }).where(eq(jobs.id, key.jobId));
+  expect(await clean(key)).toBe('protected');
+  expect((await claimAccountExport(t.db, key.ownerId, key.jobId))?.attempts).toBe(2);
+  expect(await clean(key)).toBe('removed');
+  expect(await writer(key, payload)).toBe(false);
+  expect(await readdir(path)).toEqual(['.identity']);
+});
+
+it.each([1, 2, 3])('после удаления владельца продолжает с %i unlink', async count => {
+  const { key, path, row } = await sealedAttempt();
+  expect(await (await publication())(key)).toBe('published');
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  const fs = await vi.importActual<typeof FileSystem>('node:fs/promises');
+  let done = 0;
+  vi.mocked(unlink).mockImplementation(async name => {
+    if (done === count) throw new Error('synthetic unlink');
+    await fs.unlink(name);
+    done++;
+  });
+  try {
+    await expect(clean(key)).rejects.toThrow(/synthetic unlink/);
+  } finally { vi.mocked(unlink).mockReset(); }
+  expect(done).toBe(count);
+  expect(await clean(key)).toBe('removed');
+  expect(await clean(key)).toBe('empty');
+  expect(await readdir(path)).toEqual(['.identity']);
+  expect((await stat(join(root, '.' + row.directoryId + '.reserved'))).nlink).toBe(2);
+});
+
+it.each(['partial', 'foreign', 'extra', 'link'])('оставляет сомнительный набор %s', async kind => {
+  const { key, path } = await sealedAttempt();
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  if (kind === 'partial') await unlink(join(path, '.sealed'));
+  if (kind === 'foreign') await writeFile(join(path, 'payload.json'), 'foreign', { mode: 0o600 });
+  if (kind === 'extra') await writeFile(join(path, 'unexpected'), 'other');
+  if (kind === 'link') await link(join(path, '.sealed'), path + '.outside');
+  const before = await readdir(path);
+  await expect(clean(key)).rejects.toThrow();
+  expect(await readdir(path)).toEqual(before);
+  expect([...await readFile(join(path, 'payload.part'))]).toEqual([...payload]);
+  if (kind === 'foreign') expect(await readFile(join(path, 'payload.json'), 'utf8')).toBe('foreign');
 });

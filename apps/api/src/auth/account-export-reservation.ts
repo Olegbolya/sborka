@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { link, lstat, open, readdir, statfs } from 'node:fs/promises';
+import { link, lstat, open, readdir, statfs, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { publishAccountExport, schema, type DbHandle, type Tx } from '@blokum/db';
@@ -34,7 +34,7 @@ const directoryFlags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_
 
 // The permanent root link pins the marker inode even if the directory inode
 // is recycled. Never repair or adopt a missing marker. All writers must cooperate.
-async function namespace(root: string, id: string, expected: Pin, phase: 'reserve' | 'stage' | 'publish') {
+async function namespace(root: string, id: string, expected: Pin, phase: 'reserve' | 'stage' | 'publish' | 'cleanup') {
   const initialize = phase === 'reserve';
   const path = join(root, id);
   const dir = await lstat(path, { bigint: true });
@@ -45,7 +45,8 @@ async function namespace(root: string, id: string, expected: Pin, phase: 'reserv
   const anchor = join(root, `.${id}.reserved`);
   const inside = join(path, '.identity');
   const names = await readdir(path);
-  const allowed = phase === 'publish' ? ['.identity', 'payload.part', '.sealed', 'payload.json'] : ['.identity'];
+  const allowed = phase === 'publish' || phase === 'cleanup' ? ['.identity', 'payload.part', '.sealed', 'payload.json'] : ['.identity'];
+  if (phase === 'cleanup') allowed.push(...names.filter(name => name.startsWith('.discard-')));
   if (initialize ? names.length !== 0 : !names.includes('.identity') || names.some(name => !allowed.includes(name))) {
     throw new Error('Unexpected export directory contents');
   }
@@ -246,5 +247,70 @@ export async function bindDurablePublication({ pool }: DbHandle, root: string, p
       await verifySlot();
       return { ...locked, durable: true };
     }));
+  });
+}
+
+// Only the cleaner can create a discard link in this cooperative private root.
+// Persist it before removing any witness. Remove final, part, seal in order,
+// syncing every prefix so recovery never has to adopt a lone part or seal.
+async function removeContent(root: string, row: Attempt, pin: Pin) {
+  const path = await namespace(root, row.directoryId, pin, 'cleanup');
+  const dir = await open(path, directoryFlags);
+  try {
+    const names = (await readdir(path)).filter(name => name !== '.identity');
+    if (!names.length) {
+      await dir.sync();
+      return 'empty' as const;
+    }
+    const pending = names.find(name => name.startsWith('.discard-'));
+    const inode = await lstat(join(path, pending ?? '.sealed'), { bigint: true });
+    const discard = `.discard-${row.directoryId}-${inode.dev}-${inode.ino}`;
+    const order = ['payload.json', 'payload.part', '.sealed'];
+    const remaining = order.filter(name => names.includes(name));
+    const suffix = order.slice(order.length - remaining.length);
+    if (inode.dev !== pin.dev || (pending ? pending !== discard : remaining.length < 2)
+      || names.length !== remaining.length + Number(!!pending)
+      || remaining.some((name, i) => name !== suffix[i])) throw new Error('Ambiguous export contents');
+    for (const name of names) await checkPayload(join(path, name), inode, BigInt(names.length));
+    const witness = join(path, discard);
+    if (!pending) await link(join(path, '.sealed'), witness);
+    await dir.sync();
+    let links = BigInt(remaining.length + 1);
+    for (const name of [...remaining, discard]) {
+      await checkPayload(witness, inode, links);
+      await checkPayload(join(path, name), inode, links);
+      await unlink(join(path, name));
+      await dir.sync();
+      links--;
+    }
+    return 'removed' as const;
+  } finally { await dir.close(); }
+}
+
+// Only committed terminal states and monotonically superseded generations
+// survive loss of this transaction as fences. Expiry alone is insufficient.
+export async function bindExportContentCleanup({ pool }: DbHandle, root: string, pin: Pin) {
+  const { withSlot, verifySlot } = await verifiedSlot(root, pin);
+  return (jobId: string, generation: number) => withSlot(async () => {
+    const { users, accountExportJobs: jobs, accountExportAttempts: attempts } = schema;
+    return transaction(pool, async tx => {
+      const [hint] = await tx.select({ owner: jobs.ownerId }).from(jobs).where(eq(jobs.id, jobId));
+      if (!hint) return 'protected' as const;
+      if (hint.owner !== null) {
+        const [owner] = await tx.select({ id: users.id }).from(users).where(eq(users.id, hint.owner)).for('update');
+        if (!owner) return 'protected' as const;
+      }
+      // 0057 prevents a detached job from acquiring another owner.
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+      if (!job || job.ownerId !== hint.owner || (job.ownerId === null && job.status !== 'REVOKED')
+        || generation > job.attempts || (generation === job.attempts
+          && job.status !== 'REVOKED' && job.status !== 'FAILED')) return 'protected' as const;
+      const [row] = await tx.select().from(attempts).where(and(
+        eq(attempts.jobId, jobId), eq(attempts.generation, generation),
+      )).for('update');
+      if (!row || row.directoryDev === null || row.directoryIno === null) return 'protected' as const;
+      await verifySlot();
+      return removeContent(root, row, { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) });
+    });
   });
 }
