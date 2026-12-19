@@ -47,6 +47,26 @@ export function enqueueAccountExport(db: Db, ownerId: string, expectedReadyId: s
   });
 }
 
+/**
+ * Read-only hints for a future dispatcher. Include expired jobs so the exact
+ * claim path can retire them; never make a decision about entitlement here.
+ */
+export async function listAccountExportCandidates(db: Db, limit: number) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 32) {
+    throw new RangeError('Account export candidate limit must be between 1 and 32');
+  }
+  return db.select({ id: jobs.id })
+    .from(jobs)
+    .innerJoin(users, eq(users.id, jobs.ownerId))
+    .where(and(
+      eq(users.status, 'ACTIVE'),
+      isNull(users.deletedAt),
+      sql`(${jobs.status} = 'QUEUED' OR (${jobs.status} = 'RUNNING' AND ${jobs.leaseUntil} <= ${now}))`,
+    ))
+    .orderBy(jobs.createdAt, jobs.id)
+    .limit(limit);
+}
+
 // Candidate discovery is separate. A stale candidate must never claim a newer job.
 export function claimAccountExport(db: Db, ownerId: string, jobId: string) {
   return db.transaction(async (tx) => {
