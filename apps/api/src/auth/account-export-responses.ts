@@ -29,7 +29,7 @@ export function makeAccountExportResponses(deps: Readonly<{
   return {
     request(token: string | null, expectedReadyId: string | null, csrfVerified: boolean): Promise<Reply> {
       if (!token) return Promise.resolve(reply(401));
-      if (!csrfVerified) return Promise.resolve(reply(403));
+      if (csrfVerified !== true) return Promise.resolve(reply(403));
       return safe(async () => {
         const value = await deps.request(token, expectedReadyId);
         if (value.kind === 'inactive') return reply(401);
@@ -43,7 +43,9 @@ export function makeAccountExportResponses(deps: Readonly<{
       if (!token) return Promise.resolve(reply(401));
       return safe(async () => {
         const value = await deps.status(token, jobId);
-        return value ? reply(200, value) : reply(401);
+        if (!value) return reply(401);
+        const { readyId, job } = value;
+        return reply(200, { readyId, job: job ? { id: job.id, status: job.status } : null });
       });
     },
     download(token: string | null, jobId: string): Promise<Reply> {
@@ -65,7 +67,7 @@ export function makeAccountExportResponses(deps: Readonly<{
     },
     remove(token: string | null, jobId: string, csrfVerified: boolean): Promise<Reply> {
       if (!token) return Promise.resolve(reply(401));
-      if (!csrfVerified) return Promise.resolve(reply(403));
+      if (csrfVerified !== true) return Promise.resolve(reply(403));
       return safe(async () => await deps.revoke(token, jobId) ? reply(204) : reply(404));
     },
   };

@@ -39,3 +39,24 @@ it('скачивает исходные байты, не кеширует и н�
   expect((await api.status('session')).headers).toEqual({ 'Cache-Control': 'no-store' });
   expect((await api.remove('session', 'private-id', true)).status).toBe(204);
 });
+
+it('явно ограничивает поля статуса и требует строгое подтверждение CSRF', async () => {
+  const request = vi.fn(async () => ({ kind: 'created' as const, job: { id: 'opaque', status: 'QUEUED' as const } }));
+  const revoke = vi.fn(async () => true);
+  const api = makeAccountExportResponses({
+    request, revoke, read: async () => null,
+    status: async () => ({
+      readyId: 'old', ownerId: 'not-for-response',
+      job: { id: 'opaque', status: 'QUEUED' as const, path: 'not-for-response' },
+    }),
+  });
+  const unverified = 'true' as unknown as boolean;
+  expect((await api.request('session', 'old', unverified)).status).toBe(403);
+  expect((await api.remove('session', 'old', unverified)).status).toBe(403);
+  expect(request).not.toHaveBeenCalled();
+  expect(revoke).not.toHaveBeenCalled();
+  expect(await api.status('session')).toEqual({
+    status: 200, headers: { 'Cache-Control': 'no-store' },
+    body: { readyId: 'old', job: { id: 'opaque', status: 'QUEUED' } },
+  });
+});
