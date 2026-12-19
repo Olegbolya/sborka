@@ -1,4 +1,5 @@
-import { lstat, readdir, statfs } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { link, lstat, open, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { schema, type DbHandle, type Tx } from '@blokum/db';
@@ -27,13 +28,87 @@ async function transaction<T>(pool: DbHandle['pool'], work: (tx: Tx) => Promise<
   }
 }
 
+type Pin = Readonly<{ dev: bigint; ino: bigint }>;
+type Attempt = typeof schema.accountExportAttempts.$inferSelect;
+const directoryFlags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
+
+// The permanent root link pins the marker inode even if the directory inode
+// is recycled. Never repair or adopt a missing marker. All writers must cooperate.
+async function namespace(root: string, id: string, expected: Pin, initialize: boolean) {
+  const path = join(root, id);
+  const dir = await lstat(path, { bigint: true });
+  if (!dir.isDirectory() || dir.dev !== expected.dev || dir.ino !== expected.ino
+    || dir.uid !== BigInt(process.geteuid!()) || (dir.mode & 0o7777n) !== 0o700n) {
+    throw new Error('Export directory changed');
+  }
+  const anchor = join(root, `.${id}.reserved`);
+  const inside = join(path, '.identity');
+  const names = await readdir(path);
+  if (initialize ? names.length !== 0 : names.length !== 1 || names[0] !== '.identity') {
+    throw new Error('Unexpected export directory contents');
+  }
+  const marker = await lstat(anchor, { bigint: true });
+  if (!marker.isFile() || marker.uid !== dir.uid || marker.size !== 0n || marker.dev !== dir.dev
+    || (marker.mode & 0o7777n) !== 0o600n || marker.nlink !== (initialize ? 1n : 2n)) {
+    throw new Error('Unsafe export anchor');
+  }
+  if (initialize) {
+    await link(anchor, inside);
+    for (const name of [inside, path, root]) {
+      const fd = await open(name, name === inside ? constants.O_RDONLY | constants.O_NOFOLLOW : directoryFlags);
+      try { await fd.sync(); } finally { await fd.close(); }
+    }
+  }
+  const identity = await lstat(inside, { bigint: true });
+  if (!identity.isFile() || identity.nlink !== 2n || identity.dev !== marker.dev || identity.ino !== marker.ino) {
+    throw new Error('Export identity mismatch');
+  }
+  return path;
+}
+
+async function stageOnce(root: string, row: Attempt, bytes: Uint8Array, live: () => Promise<boolean>) {
+  if (row.directoryDev === null || row.directoryIno === null) return null;
+  const pin = { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) };
+  const path = await namespace(root, row.directoryId, pin, false);
+  if (!await live()) return null;
+  const dir = await open(path, directoryFlags);
+  try {
+    // On any failure leave a private, unconfirmed file. Never retry into it.
+    const file = await open(join(path, 'payload.part'),
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+    try {
+      await file.chmod(0o600);
+      await file.writeFile(bytes);
+      await file.sync();
+    } finally { await file.close(); }
+    await dir.sync();
+  } finally { await dir.close(); }
+  return { jobId: row.jobId, generation: row.generation, directoryId: row.directoryId, ...pin };
+}
+
+export async function bindExportReservation(handle: DbHandle, root: string, pin: Pin) {
+  const run = await bindAttempt(handle, root, pin);
+  return (key: Request) => run(key);
+}
+
+// Synthetic staging only. Success confers no authority to publish, read or unlink.
+export async function bindExportStaging(handle: DbHandle, root: string, pin: Pin) {
+  const run = await bindAttempt(handle, root, pin);
+  return async (key: Request, payload: Uint8Array) => {
+    if (!(payload instanceof Uint8Array) || payload.byteLength < 1 || payload.byteLength > 65536) {
+      throw new RangeError('Invalid staging payload size');
+    }
+    return (await run(key, new Uint8Array(payload))) !== null;
+  };
+}
+
 /**
  * Trusted provisioning must establish one local inode across all participants.
  * Never derive root or slot identity from a request. Future writers and GC must
  * take this same slot first and independently revalidate DB authority. A receipt
- * only identifies an empty directory. Any failure burns an already created marker.
+ * only identifies a directory. Any failure burns an already created marker.
  */
-export async function bindExportReservation(
+async function bindAttempt(
   { pool }: DbHandle, root: string, { dev, ino }: Readonly<{ dev: bigint; ino: bigint }>,
 ) {
   const withSlot = await bindExportSlot(root);
@@ -46,7 +121,7 @@ export async function bindExportReservation(
     }
   }
   await verifySlot();
-  return ({ ownerId, jobId, generation, expectedReadyId }: Request) => withSlot(async () => {
+  return ({ ownerId, jobId, generation, expectedReadyId }: Request, bytes?: Uint8Array) => withSlot(async () => {
     const { users, accountExportJobs: jobs, accountExportAttempts: attempts } = schema;
     const receipt = await transaction(pool, async (tx) => {
       const [owner] = await tx.select({ id: users.id }).from(users).where(and(
@@ -74,17 +149,19 @@ export async function bindExportReservation(
       };
       await verifySlot();
       if (!await live()) return null;
+      if (bytes) {
+        const staged = await stageOnce(root, registration, bytes, live);
+        await verifySlot();
+        if (!await live()) throw new Error('Export lease expired during staging');
+        return staged;
+      }
       if (registration.directoryDev !== null) throw new Error('Occupied export directory');
       const result = await reserveExportDirectory(root, registration);
       await verifySlot();
       // Evidence of this one creation only. Inodes can be recycled. Never infer
       // ownership or permission to write/delete from a later stat or this pair.
-      const path = join(root, registration.directoryId);
-      const dir = await lstat(path, { bigint: true });
-      if (!dir.isDirectory() || dir.dev !== result.dev || dir.ino !== result.ino
-        || dir.dev !== dev || (dir.mode & 0o7777n) !== 0o700n || (await readdir(path)).length !== 0) {
-        throw new Error('Export directory changed');
-      }
+      if (result.dev !== dev) throw new Error('Export directory changed');
+      await namespace(root, registration.directoryId, result, true);
       if (!await live()) throw new Error('Export lease expired during reservation');
       const [saved] = await tx.update(attempts).set({
         directoryDev: result.dev.toString(), directoryIno: result.ino.toString(),

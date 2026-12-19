@@ -1,12 +1,13 @@
+import type * as FileSystem from 'node:fs/promises';
 import type * as Directory from '../src/auth/account-export-directory.js';
-import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile, readFile, unlink, link, open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blokum/db';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
-import { bindExportReservation } from '../src/auth/account-export-reservation.js';
+import { bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
 import { bindExportSlot } from '../src/auth/account-export-local-slot.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -43,15 +44,16 @@ afterAll(async () => {
   if (base) await rm(base, { recursive: true, force: true });
 });
 
-async function fixture() {
+async function fixture(replacing = false) {
   const [owner] = await t.db.insert(schema.users).values({ displayName: 'Тест' }).returning();
   const ownerId = owner!.id;
-  const { job } = await enqueueAccountExport(t.db, ownerId, null);
+  const [ready] = replacing ? await t.db.insert(jobs).values({ ownerId, status: 'READY', attempts: 1 }).returning() : [];
+  const { job } = await enqueueAccountExport(t.db, ownerId, ready?.id ?? null);
   const jobId = job!.id;
   const run = await claimAccountExport(t.db, ownerId, jobId);
-  const key = { ownerId, jobId, generation: run!.attempts, expectedReadyId: null };
+  const key = { ownerId, jobId, generation: run!.attempts, expectedReadyId: ready?.id ?? null };
   const [row] = await t.db.insert(schema.accountExportAttempts).values({ jobId, generation: key.generation }).returning();
-  return { key, row: row!, path: join(root, row!.directoryId) };
+  return { key, ready, row: row!, path: join(root, row!.directoryId) };
 }
 
 it('использует UUID реестра один раз и отклоняет неверные ключи', async () => {
@@ -66,7 +68,7 @@ it('использует UUID реестра один раз и отклоняе
   const dir = await stat(path, { bigint: true });
   const saved = { ...row, directoryDev: dir.dev.toString(), directoryIno: dir.ino.toString() };
   expect(await readFresh(key.jobId)).toEqual(saved);
-  expect(await readdir(path)).toEqual([]);
+  expect(await readdir(path)).toEqual(['.identity']);
   await rename(path, path + '.old');
   await mkdir(path, { mode: 0o700 });
   await expect(reserve(key)).rejects.toThrow('Occupied');
@@ -126,7 +128,7 @@ it('разрыв соединения после mkdir не возвращает
   expect(await readFresh(key.jobId)).toEqual(row);
   const dir = await stat(path, { bigint: true });
   expect(dir.mode & 0o777n).toBe(0o700n);
-  expect(await readdir(path)).toEqual([]);
+  expect(await readdir(path)).toEqual(['.identity']);
   expect((await stat(join(root, '.' + row.directoryId + '.reserved'))).isFile()).toBe(true);
   await expect(reserve(key)).rejects.toThrow('Occupied');
   expect((await stat(path, { bigint: true })).ino).toBe(dir.ino);
@@ -158,7 +160,7 @@ it('откат COMMIT оставляет каталог пустым и не в�
   } finally {
     await t.db.execute(sql`DROP TRIGGER reject_receipt ON account_export_attempts`);
   }
-  expect(await readdir(path)).toEqual([]);
+  expect(await readdir(path)).toEqual(['.identity']);
   expect((await stat(join(root, '.' + row.directoryId + '.reserved'))).isFile()).toBe(true);
   await expect(reserve(key)).rejects.toThrow('Occupied');
   expect(await readFresh(key.jobId)).toEqual(row);
@@ -204,4 +206,95 @@ it('после отзыва подтверждение остаётся толь
   await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
   expect(await reserve(key)).toBeNull();
   expect(await readFresh(key.jobId)).toEqual(saved);
+});
+
+vi.mock(import('node:fs/promises'), async (original) => {
+  const fs = await original();
+  return { ...fs, open: vi.fn(fs.open) };
+});
+
+const payload = Uint8Array.of(123, 125);
+const staging = async (db = handle) => bindExportStaging(db, root, await stat(join(root, '.slot-0'), { bigint: true }));
+
+it('новый сеанс пишет один раз в подтверждённый каталог и сохраняет READY', async () => {
+  const { key, ready, path, row } = await fixture(true);
+  await reserve(key);
+  const anchor = await stat(join(root, '.' + row.directoryId + '.reserved'), { bigint: true });
+  expect(anchor.nlink).toBe(2n);
+  expect((await stat(join(path, '.identity'), { bigint: true })).ino).toBe(anchor.ino);
+  const fresh = createDb(t.url);
+  try {
+    const stage = await staging(fresh);
+    await expect(stage(key, new Uint8Array(65537))).rejects.toThrow('size');
+    expect(await stage({ ...key, expectedReadyId: null }, payload)).toBe(false);
+    expect(await stage(key, payload)).toBe(true);
+    await expect(stage(key, Uint8Array.of(7))).rejects.toThrow('contents');
+    const file = join(path, 'payload.part');
+    expect((await stat(file)).mode & 0o7777).toBe(0o600);
+    expect([...await readFile(file)]).toEqual([...payload]);
+    expect(await t.db.select().from(jobs).where(eq(jobs.id, ready!.id))).toEqual([ready]);
+  } finally { await fresh.close(); }
+});
+
+it.each(['missing', 'copy', 'replacement', 'foreign'])('не принимает подмену %s', async (kind) => {
+  const { key, row, path } = await fixture();
+  await reserve(key);
+  const identity = join(path, '.identity');
+  if (kind === 'replacement') {
+    await rename(path, path + '.original');
+    await mkdir(path, { mode: 0o700 });
+  } else {
+    await unlink(identity);
+    if (kind === 'copy') await writeFile(identity, '', { mode: 0o600 });
+    if (kind === 'foreign') {
+      await link(join(root, '.' + row.directoryId + '.reserved'), path + '.extra');
+      await writeFile(identity, '', { mode: 0o600 });
+    }
+  }
+  const stage = await staging();
+  await expect(stage(key, payload)).rejects.toThrow();
+  await expect(stat(join(path, 'payload.part'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('нет записи до подтверждения, при неизвестном задании и после перехвата', async () => {
+  const { key, path } = await fixture();
+  const stage = await staging();
+  expect(await stage(key, payload)).toBe(false);
+  await reserve(key);
+  expect(await stage({ ...key, jobId: 'unknown' }, payload)).toBe(false);
+  await t.db.update(jobs).set({
+    createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
+  }).where(eq(jobs.id, key.jobId));
+  expect(await stage(key, payload)).toBe(false);
+  expect((await claimAccountExport(t.db, key.ownerId, key.jobId))?.attempts).toBe(2);
+  expect(await stage(key, payload)).toBe(false);
+  expect(await stage({ ...key, generation: 2 }, payload)).toBe(false);
+  expect(await readdir(path)).toEqual(['.identity']);
+});
+
+it.each(['partial', 'disconnect'])('не принимает оставшийся файл после %s', async (kind) => {
+  const { key, path } = await fixture();
+  await reserve(key);
+  const stage = await staging();
+  const file = join(path, 'payload.part');
+  const fs = await vi.importActual<typeof FileSystem>('node:fs/promises');
+  vi.mocked(open).mockImplementation(async (...args) => {
+    const fd = await fs.open(...args);
+    if (args[0] === file) {
+      vi.spyOn(fd, 'writeFile').mockImplementationOnce(async () => {
+        await fd.write(payload.subarray(0, 1));
+        if (kind === 'partial') throw new Error('synthetic interruption');
+        await fd.write(payload.subarray(1));
+        await t.db.execute(sql`select pg_terminate_backend(pid, 3000) from pg_stat_activity
+          where datname=current_database() and application_name='reservation-test' and state='idle in transaction'`);
+      });
+    }
+    return fd;
+  });
+  try {
+    await expect(stage(key, payload)).rejects.toThrow(kind === 'partial' ? /synthetic interruption/ : /client|query|connection/i);
+  } finally { vi.mocked(open).mockReset(); }
+  await expect(stage(key, payload)).rejects.toThrow('contents');
+  expect((await stat(file)).mode & 0o7777).toBe(0o600);
+  expect([...await readFile(file)]).toEqual(kind === 'partial' ? [123] : [123, 125]);
 });
