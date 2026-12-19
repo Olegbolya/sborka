@@ -1,5 +1,5 @@
 import { encodeExportJson } from './account-export-payload.js';
-import { claimAccountExport, registerAccountExportAttempt, schema, type DbHandle } from '@blokum/db';
+import { claimAccountExport, failAccountExportAttempt, registerAccountExportAttempt, schema, type DbHandle } from '@blokum/db';
 import { eq } from 'drizzle-orm';
 import type { AccountService } from './account.service.js';
 import { bindDurablePublication, bindExportReservation, bindExportStaging } from './account-export-reservation.js';
@@ -33,7 +33,7 @@ export async function bindSingleExportJob(
       return 'stale' as const;
     }
     const bytes = encodeExportJson(JSON.stringify(data, null, 2));
-    if (!bytes) return 'too-large' as const;
+    if (!bytes) return await failAccountExportAttempt(db, key) ? 'too-large' as const : 'stale' as const;
     if (!await reserve(key) || !await stage(key, bytes)) return 'stale' as const;
     return publish(key);
   };

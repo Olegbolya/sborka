@@ -802,11 +802,11 @@ it('одно задание даёт ровно JSON синхронного ко
   expect((await exportJob(job.id)).attempts).toBe(1);
 });
 
-it.each(['error', 'large', 'expired', 'handoff', 'revoked'])('ручная замена: %s', async kind => {
+it.each(['error', 'large', 'large-handoff', 'expired', 'handoff', 'revoked'])('ручная замена: %s', async kind => {
   const { account, run } = await manualJob();
   const { key, token, path } = await publishedSession();
   const job = (await enqueueAccountExport(t.db, key.ownerId, key.jobId)).job!;
-  if (kind === 'large') {
+  if (kind === 'large' || kind === 'large-handoff') {
     // UTF-8 exceeds the budget while JS string length still fits.
     await t.db.insert(schema.supportQuestions).values({ userId: key.ownerId, text: 'я'.repeat(EXPORT_PAYLOAD_BYTES / 2) });
   }
@@ -818,16 +818,19 @@ it.each(['error', 'large', 'expired', 'handoff', 'revoked'])('ручная за�
     expect(await readReady(token, key.jobId)).toEqual(payload);
     if (kind === 'error') throw new Error('synthetic selection failure');
     if (kind === 'revoked') expect(await revokeReadyExport(handle, token, key.jobId)).toBe(true);
-    if (kind === 'expired' || kind === 'handoff') {
+    if (kind === 'expired' || kind === 'handoff' || kind === 'large-handoff') {
       await t.db.update(jobs).set({
         createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
       }).where(eq(jobs.id, job.id));
-      if (kind === 'handoff') expect((await claimAccountExport(t.db, key.ownerId, job.id))?.attempts).toBe(2);
+      if (kind === 'handoff' || kind === 'large-handoff') {
+        expect((await claimAccountExport(t.db, key.ownerId, job.id))?.attempts).toBe(2);
+      }
     }
     return data;
   });
   if (kind === 'error') await expect(run(job.id)).rejects.toThrow('synthetic selection failure');
   else expect(await run(job.id)).toBe(kind === 'large' ? 'too-large' : 'stale');
+  if (kind === 'large-handoff') expect(await exportJob(job.id)).toMatchObject({ status: 'RUNNING', attempts: 2 });
   const row = (await readFresh(job.id))!;
   expect(row.generation).toBe(1);
   await expect(stat(join(root, row.directoryId))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -868,6 +871,8 @@ it('полный UTF-8 ровно на границе, лишний байт н�
   const next = (await enqueueAccountExport(t.db, ownerId, first.id)).job!;
   const before = await readdir(root);
   expect(await run(next.id)).toBe('too-large');
+  expect(await exportJob(next.id)).toMatchObject({ status: 'FAILED', attempts: 1, leaseUntil: null });
+  expect(await run(next.id)).toBe('not-claimed');
   expect(await readdir(root)).toEqual(before);
   expect((await readFresh(next.id))?.directoryIno).toBeNull();
   expect(new TextDecoder().decode(await readReady(token, first.id) ?? undefined)).toBe(expected);

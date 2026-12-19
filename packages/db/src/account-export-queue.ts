@@ -93,6 +93,25 @@ export function claimAccountExport(db: Db, ownerId: string, jobId: string) {
 }
 
 type Publication = Readonly<{ ownerId: string; jobId: string; generation: number; expectedReadyId: string | null }>;
+// Only deterministic failures are retired here. Transient/ambiguous errors
+// remain under the queue lease and are not arbitrarily marked failed.
+export function failAccountExportAttempt(
+  db: Db, { ownerId, jobId, generation, expectedReadyId }: Publication,
+) {
+  return db.transaction(async (tx) => {
+    const queue = await lockQueue(tx, ownerId);
+    if (!queue || queue.readyId !== expectedReadyId || queue.active?.id !== jobId
+      || queue.active.expectedReadyId !== expectedReadyId || queue.active.attempts !== generation) return false;
+    const [failed] = await tx.update(jobs).set({
+      status: 'FAILED', expectedReadyId: null, prepareUntil: null, leaseUntil: null,
+    }).where(and(
+      eq(jobs.ownerId, ownerId), eq(jobs.id, jobId), eq(jobs.status, 'RUNNING'), eq(jobs.attempts, generation),
+      sql`${jobs.leaseUntil} > clock_timestamp() AND ${jobs.prepareUntil} > clock_timestamp()`,
+    )).returning({ id: jobs.id });
+    return !!failed;
+  });
+}
+
 type DurableArtifact = Readonly<{ jobId: string; generation: number; durable: true }>;
 
 /**
