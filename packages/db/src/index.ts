@@ -8,4 +8,4 @@ export * as schema from './schema/index.js';
 export * from './alert-peers.js';
 export * from './room-rules.js';
 export * from './room-votes.js';
-export { claimAccountExport, enqueueAccountExport, publishAccountExport } from './account-export-queue.js';
+export { claimAccountExport, enqueueAccountExport, publishAccountExport, registerAccountExportAttempt } from './account-export-queue.js';

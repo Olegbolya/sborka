@@ -1,3 +1,7 @@
+import { AccountController } from '../src/auth/account.controller.js';
+import { AccountService } from '../src/auth/account.service.js';
+import { TotpService } from '../src/auth/totp.service.js';
+import { bindSingleExportJob } from '../src/auth/account-export-single-job.js';
 import { revokeReadyExport } from '../src/auth/account-export-revoke.js';
 import { AccountMergeService } from '../src/auth/account-merge.service.js';
 import { AuditLogService } from '../src/auth/audit-log.service.js';
@@ -751,3 +755,87 @@ it.each(['read', 'delete', 'logout'])('наблюдаемая очередь б�
     await reader.close();
   }
 }, 20000);
+
+async function manualJob() {
+  const db = handle.db;
+  const account = new AccountService(db, testConfig, null, new TotpService(db, testConfig), new AuditLogService(db));
+  const run = await bindSingleExportJob(handle, account, root, await stat(join(root, '.slot-0'), { bigint: true }));
+  return { account, run };
+}
+
+it('одно задание даёт ровно JSON синхронного контроллера, повтор не меняет файл', async () => {
+  const { account, run } = await manualJob();
+  const [owner, other] = await t.db.insert(schema.users).values([
+    { displayName: 'Владелец' }, { displayName: 'Другой' },
+  ]).returning();
+  await t.db.insert(schema.supportQuestions).values([
+    { userId: owner!.id, text: 'Личный вопрос' }, { userId: other!.id, text: 'Чужой вопрос' },
+  ]);
+  const sessions = new SessionService(handle.db);
+  const token = await sessions.create(owner!.id);
+  await sessions.create(other!.id);
+  const user = (await sessions.validate(token))!.user;
+  const job = (await enqueueAccountExport(t.db, user.id, null)).job!;
+  expect(await run('unknown')).toBe('not-claimed');
+  const controller = new AccountController(account, sessions, {} as never, {} as never, testConfig);
+  const send = vi.fn<(json: string) => void>();
+  // Freeze only the JSON timestamp. PostgreSQL still owns all lease clocks.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    await controller.exportData(user, { headers: { cookie: 'session=' + token } } as never,
+      { setHeader: vi.fn(), send } as never);
+    expect(await run(job.id)).toBe('published');
+  } finally { vi.useRealTimers(); }
+  const json = send.mock.calls[0]![0];
+  expect(json).toContain('Личный вопрос');
+  expect(json).not.toContain('Чужой вопрос');
+  expect(json).not.toContain(other!.id);
+  expect(json).not.toContain(token);
+  expect(await readReady(token, job.id)).toEqual(new TextEncoder().encode(json));
+  const row = (await readFresh(job.id))!;
+  const file = join(root, row.directoryId, 'payload.json');
+  const inode = await stat(file, { bigint: true });
+  expect(await run(job.id)).toBe('not-claimed');
+  expect((await stat(file, { bigint: true })).ino).toBe(inode.ino);
+  expect(await readFile(file, 'utf8')).toBe(json);
+  expect((await exportJob(job.id)).attempts).toBe(1);
+});
+
+it.each(['error', 'large', 'expired', 'handoff', 'revoked'])('ручная замена: %s', async kind => {
+  const { account, run } = await manualJob();
+  const { key, token, path } = await publishedSession();
+  const job = (await enqueueAccountExport(t.db, key.ownerId, key.jobId)).job!;
+  if (kind === 'large') {
+    // UTF-8 exceeds 64 KiB while JS string length still fits.
+    await t.db.insert(schema.supportQuestions).values({ userId: key.ownerId, text: 'я'.repeat(33000) });
+  }
+  const select = account.exportData.bind(account);
+  vi.spyOn(account, 'exportData').mockImplementationOnce(async (...args) => {
+    // Real selection can use the single-connection pool. Neither the slot
+    // nor the owner's row lock can be held across this seam.
+    const data = await select(...args);
+    expect(await readReady(token, key.jobId)).toEqual(payload);
+    if (kind === 'error') throw new Error('synthetic selection failure');
+    if (kind === 'revoked') expect(await revokeReadyExport(handle, token, key.jobId)).toBe(true);
+    if (kind === 'expired' || kind === 'handoff') {
+      await t.db.update(jobs).set({
+        createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
+      }).where(eq(jobs.id, job.id));
+      if (kind === 'handoff') expect((await claimAccountExport(t.db, key.ownerId, job.id))?.attempts).toBe(2);
+    }
+    return data;
+  });
+  if (kind === 'error') await expect(run(job.id)).rejects.toThrow('synthetic selection failure');
+  else expect(await run(job.id)).toBe(kind === 'large' ? 'too-large' : 'stale');
+  const row = (await readFresh(job.id))!;
+  expect(row.generation).toBe(1);
+  expect(await readdir(join(root, row.directoryId))).toEqual(['.identity']);
+  expect(await readReady(token, job.id)).toBeNull();
+  expect(await readReady(token, key.jobId)).toEqual(kind === 'revoked' ? null : payload);
+  expect([...await readFile(join(path, 'payload.json'))]).toEqual([...payload]);
+  if (kind === 'expired') {
+    expect(await run(job.id)).toBe('published');
+    expect((await exportJob(job.id)).attempts).toBe(2);
+    expect(await readdir(join(root, row.directoryId))).toEqual(['.identity']);
+  }
+});
