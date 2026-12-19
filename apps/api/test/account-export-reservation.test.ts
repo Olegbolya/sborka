@@ -1,3 +1,4 @@
+import { revokeReadyExport } from '../src/auth/account-export-revoke.js';
 import { AccountMergeService } from '../src/auth/account-merge.service.js';
 import { AuditLogService } from '../src/auth/audit-log.service.js';
 import type { OAuthService } from '../src/auth/oauth.service.js';
@@ -594,6 +595,7 @@ it('до замены доступен прежний READY, после толь
   expect(await readReady(token, key.jobId)).toEqual(payload);
   expect(await (await publication())(next.key)).toBe('published');
   expect(await readReady(token, key.jobId)).toBeNull();
+  expect(await revokeReadyExport(handle, token, key.jobId)).toBe(false);
   expect(await readReady(token, next.key.jobId)).toEqual(Uint8Array.of(42));
 });
 
@@ -628,3 +630,124 @@ it.each(['copy', 'symlink', 'identity'])('отказ чтения при под�
   else await writeFile(target, kind === 'copy' ? payload : '', { mode: 0o600 });
   await expect(readReady(token, key.jobId)).rejects.toThrow();
 });
+
+const exportJob = async (id: string) => (await t.db.select().from(jobs).where(eq(jobs.id, id)))[0]!;
+
+it('отзыв требует живой сеанс владельца и точный READY', async () => {
+  const { key, token, sessions } = await publishedSession();
+  const other = await publishedSession();
+  expect(await revokeReadyExport(handle, other.token, key.jobId)).toBe(false);
+  expect(await revokeReadyExport(handle, other.token, 'unknown')).toBe(false);
+  const current = (await sessions.validate(token))!;
+  await sessions.revoke(current.id, key.ownerId);
+  expect(await revokeReadyExport(handle, token, key.jobId)).toBe(false);
+  const fresh = await sessions.create(key.ownerId);
+  expect(await readReady(fresh, key.jobId)).toEqual(payload);
+  const queued = (await enqueueAccountExport(t.db, key.ownerId, key.jobId)).job!;
+  expect(await revokeReadyExport(handle, fresh, queued.id)).toBe(false);
+  expect(await revokeReadyExport(handle, fresh, key.jobId)).toBe(true);
+  expect((await exportJob(queued.id)).status).toBe('REVOKED');
+  expect(await claimAccountExport(t.db, key.ownerId, queued.id)).toBeNull();
+  const independent = (await enqueueAccountExport(t.db, key.ownerId, null)).job!;
+  expect(await revokeReadyExport(handle, fresh, key.jobId)).toBe(false);
+  expect(await exportJob(independent.id)).toEqual(independent);
+  expect(await readReady(other.token, other.key.jobId)).toEqual(payload);
+});
+
+it('откат сохраняет READY и замену, успешное удаление закрывает обе до отдельной уборки', async () => {
+  const { key, path, token } = await publishedSession();
+  const ready = await exportJob(key.jobId);
+  const next = await nextAttempt(key.ownerId, ready);
+  await reserve(next.key);
+  expect(await (await staging())(next.key, payload)).toBe(true);
+  const running = await exportJob(next.key.jobId);
+  await handle.pool.query(`
+    CREATE FUNCTION reject_revoke() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic revoke failure'; END; $$;
+    CREATE CONSTRAINT TRIGGER reject_revoke AFTER UPDATE ON account_export_jobs
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'REVOKED') EXECUTE FUNCTION reject_revoke();
+  `);
+  try {
+    await expect(revokeReadyExport(handle, token, key.jobId)).rejects.toMatchObject({
+      query: 'commit', cause: { message: 'synthetic revoke failure' },
+    });
+  } finally { await handle.pool.query('DROP TRIGGER reject_revoke ON account_export_jobs'); }
+  expect(await exportJob(key.jobId)).toEqual(ready);
+  expect(await exportJob(next.key.jobId)).toEqual(running);
+  expect(await readReady(token, key.jobId)).toEqual(payload);
+  expect(await revokeReadyExport(handle, token, key.jobId)).toBe(true);
+  expect(await readReady(token, key.jobId)).toBeNull();
+  expect(await (await publication())(next.key)).toBe('stale');
+  expect([...await readFile(join(path, 'payload.json'))]).toEqual([...payload]);
+  expect([...await readFile(join(next.path, '.sealed'))]).toEqual([...payload]);
+  for (const item of [key, next.key]) {
+    expect(await exportJob(item.jobId)).toMatchObject({
+      status: 'REVOKED', attempts: item.generation, leaseUntil: null, expectedReadyId: null, prepareUntil: null,
+    });
+    expect(await clean(item)).toBe('removed');
+    expect(await clean(item)).toBe('empty');
+  }
+});
+
+it.each(['read', 'delete', 'logout'])('наблюдаемая очередь блокировок, первым завершается %s', async first => {
+  const { token, key, sessions } = await publishedSession();
+  const reader = createDb(t.url, { applicationName: 'explicit-reader', max: 1 });
+  const read = await bindReadyExportRead(reader, root, await stat(join(root, '.slot-0'), { bigint: true }));
+  let reading: ReturnType<typeof read> | undefined;
+  let deleting: ReturnType<typeof revokeReadyExport> | undefined;
+  const startRead = () => {
+    reading = read(token, key.jobId);
+    void reading.catch(() => undefined);
+  };
+  const startDelete = () => {
+    deleting = revokeReadyExport(handle, token, key.jobId);
+    void deleting.catch(() => undefined);
+  };
+  try {
+    await t.db.transaction(async tx => {
+      // Hold the first operation *after* it locks the owner. The other
+      // operation must then wait on that owner, not on our test connection.
+      if (first === 'read') {
+        await tx.execute(sql`select job_id from account_export_attempts where job_id = ${key.jobId} for update`);
+      } else {
+        await tx.execute(sql`select id from account_export_jobs where id = ${key.jobId} for update`);
+      }
+      const waitForBlock = async (waiting: string, blocker?: string) => {
+        await expect.poll(async () => {
+          await tx.execute(sql`select pg_stat_clear_snapshot()`);
+          const result = await tx.execute<{ blocked: boolean }>(sql`
+            select exists(select from pg_stat_activity w join pg_stat_activity b on b.pid=any(pg_blocking_pids(w.pid))
+              where w.datname=current_database() and w.application_name=${waiting}
+              and ${blocker ? sql`b.application_name=${blocker}` : sql`b.pid=pg_backend_pid()`}) as blocked`);
+          return result.rows[0]?.blocked;
+        }, { timeout: 5000 }).toBe(true);
+      };
+      const r = 'explicit-reader';
+      const d = 'reservation-test';
+      if (first === 'read') {
+        startRead();
+        await waitForBlock(r);
+        startDelete();
+        await waitForBlock(d, r);
+      } else {
+        startDelete();
+        await waitForBlock(d);
+        if (first === 'logout') await sessions.revokeAll(key.ownerId);
+        else {
+          startRead();
+          await waitForBlock(r, d);
+        }
+      }
+    });
+    expect(await deleting).toBe(first !== 'logout');
+    if (first === 'logout') {
+      expect(await readReady(await sessions.create(key.ownerId), key.jobId)).toEqual(payload);
+    } else {
+      expect(await reading).toEqual(first === 'read' ? payload : null);
+      expect(await read(token, key.jobId)).toBeNull();
+    }
+  } finally {
+    await Promise.allSettled([reading, deleting]);
+    await reader.close();
+  }
+}, 20000);

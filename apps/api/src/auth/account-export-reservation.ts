@@ -1,4 +1,4 @@
-import { SESSION_MAX_MS, sessionTokenHash } from './session-policy.js';
+import { lockExportOwner } from './account-export-session.js';
 import { constants } from 'node:fs';
 import { link, lstat, open, readdir, statfs, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -377,18 +377,10 @@ async function readPublished(root: string, row: Attempt) {
 export async function bindReadyExportRead({ pool }: DbHandle, root: string, pin: Pin) {
   const { withSlot, verifySlot } = await verifiedSlot(root, pin);
   return async (token: string, jobId: string) => {
-    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token) || typeof jobId !== 'string') return null;
-    const hash = sessionTokenHash(token);
+    if (typeof jobId !== 'string') return null;
     return withSlot(() => transaction(pool, async tx => {
-      await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`);
       const { sessions, users, accountExportJobs: jobs, accountExportAttempts: attempts } = schema;
-      const live = and(eq(sessions.tokenHash, hash), isNull(sessions.revokedAt),
-        sql`${sessions.expiresAt} > clock_timestamp()`,
-        sql`${sessions.createdAt} + ${SESSION_MAX_MS} * interval '1 millisecond' > clock_timestamp()`);
-      const [session] = await tx.select({ id: sessions.id, owner: sessions.userId }).from(sessions).where(live);
-      if (!session) return null;
-      const active = and(eq(users.id, session.owner), eq(users.status, 'ACTIVE'), isNull(users.deletedAt));
-      const [owner] = await tx.select({ id: users.id }).from(users).where(active).for('share');
+      const owner = await lockExportOwner(tx, token, 'share');
       if (!owner) return null;
       const ready = and(eq(jobs.id, jobId), eq(jobs.ownerId, owner.id), eq(jobs.status, 'READY'));
       const [job] = await tx.select().from(jobs).where(ready).for('share');
@@ -400,7 +392,7 @@ export async function bindReadyExportRead({ pool }: DbHandle, root: string, pin:
       const authorized = async () => {
         const [match] = await tx.select({ id: sessions.id }).from(sessions)
           .innerJoin(users, eq(users.id, sessions.userId)).innerJoin(jobs, eq(jobs.ownerId, users.id))
-          .where(and(live, eq(sessions.id, session.id), active, ready, eq(jobs.attempts, row.generation)));
+          .where(and(owner.authorized, ready, eq(jobs.attempts, row.generation)));
         return !!match;
       };
       await verifySlot();
