@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { link, lstat, open, readdir, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { schema, type DbHandle, type Tx } from '@blokum/db';
+import { publishAccountExport, schema, type DbHandle, type Tx } from '@blokum/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { reserveExportDirectory } from './account-export-directory.js';
 import { bindExportSlot } from './account-export-local-slot.js';
@@ -34,7 +34,8 @@ const directoryFlags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_
 
 // The permanent root link pins the marker inode even if the directory inode
 // is recycled. Never repair or adopt a missing marker. All writers must cooperate.
-async function namespace(root: string, id: string, expected: Pin, initialize: boolean) {
+async function namespace(root: string, id: string, expected: Pin, phase: 'reserve' | 'stage' | 'publish') {
+  const initialize = phase === 'reserve';
   const path = join(root, id);
   const dir = await lstat(path, { bigint: true });
   if (!dir.isDirectory() || dir.dev !== expected.dev || dir.ino !== expected.ino
@@ -44,7 +45,8 @@ async function namespace(root: string, id: string, expected: Pin, initialize: bo
   const anchor = join(root, `.${id}.reserved`);
   const inside = join(path, '.identity');
   const names = await readdir(path);
-  if (initialize ? names.length !== 0 : names.length !== 1 || names[0] !== '.identity') {
+  const allowed = phase === 'publish' ? ['.identity', 'payload.part', '.sealed', 'payload.json'] : ['.identity'];
+  if (initialize ? names.length !== 0 : !names.includes('.identity') || names.some(name => !allowed.includes(name))) {
     throw new Error('Unexpected export directory contents');
   }
   const marker = await lstat(anchor, { bigint: true });
@@ -69,18 +71,27 @@ async function namespace(root: string, id: string, expected: Pin, initialize: bo
 async function stageOnce(root: string, row: Attempt, bytes: Uint8Array, live: () => Promise<boolean>) {
   if (row.directoryDev === null || row.directoryIno === null) return null;
   const pin = { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) };
-  const path = await namespace(root, row.directoryId, pin, false);
+  const path = await namespace(root, row.directoryId, pin, 'stage');
   if (!await live()) return null;
   const dir = await open(path, directoryFlags);
   try {
-    // On any failure leave a private, unconfirmed file. Never retry into it.
+    // Only this exclusive writer may seal. A lone part is never recoverable.
+    let written: Pin;
     const file = await open(join(path, 'payload.part'),
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       await file.chmod(0o600);
       await file.writeFile(bytes);
       await file.sync();
+      const info = await file.stat({ bigint: true });
+      if (info.size !== BigInt(bytes.length)) throw new Error('Incomplete export');
+      written = info;
     } finally { await file.close(); }
+    if (!await live()) throw new Error('Expired before sealing');
+    const part = join(path, 'payload.part');
+    await checkPayload(part, written, 1n);
+    await link(part, join(path, '.sealed'));
+    await checkPayload(join(path, '.sealed'), written, 2n);
     await dir.sync();
   } finally { await dir.close(); }
   return { jobId: row.jobId, generation: row.generation, directoryId: row.directoryId, ...pin };
@@ -108,9 +119,7 @@ export async function bindExportStaging(handle: DbHandle, root: string, pin: Pin
  * take this same slot first and independently revalidate DB authority. A receipt
  * only identifies a directory. Any failure burns an already created marker.
  */
-async function bindAttempt(
-  { pool }: DbHandle, root: string, { dev, ino }: Readonly<{ dev: bigint; ino: bigint }>,
-) {
+async function verifiedSlot(root: string, { dev, ino }: Pin) {
   const withSlot = await bindExportSlot(root);
   async function verifySlot() {
     const path = join(root, '.slot-0');
@@ -121,6 +130,14 @@ async function bindAttempt(
     }
   }
   await verifySlot();
+  return { withSlot, verifySlot };
+}
+
+async function bindAttempt(
+  { pool }: DbHandle, root: string, pin: Pin,
+) {
+  const { dev } = pin;
+  const { withSlot, verifySlot } = await verifiedSlot(root, pin);
   return ({ ownerId, jobId, generation, expectedReadyId }: Request, bytes?: Uint8Array) => withSlot(async () => {
     const { users, accountExportJobs: jobs, accountExportAttempts: attempts } = schema;
     const receipt = await transaction(pool, async (tx) => {
@@ -161,7 +178,7 @@ async function bindAttempt(
       // Evidence of this one creation only. Inodes can be recycled. Never infer
       // ownership or permission to write/delete from a later stat or this pair.
       if (result.dev !== dev) throw new Error('Export directory changed');
-      await namespace(root, registration.directoryId, result, true);
+      await namespace(root, registration.directoryId, result, 'reserve');
       if (!await live()) throw new Error('Export lease expired during reservation');
       const [saved] = await tx.update(attempts).set({
         directoryDev: result.dev.toString(), directoryIno: result.ino.toString(),
@@ -173,5 +190,61 @@ async function bindAttempt(
     });
     await verifySlot();
     return receipt;
+  });
+}
+
+async function checkPayload(name: string, pin: Pin, links: bigint) {
+  const file = await lstat(name, { bigint: true });
+  if (!file.isFile() || file.dev !== pin.dev || file.ino !== pin.ino || file.nlink !== links
+    || file.uid !== BigInt(process.geteuid!()) || (file.mode & 0o7777n) !== 0o600n
+    || file.size < 1n || file.size > 65536n) throw new Error('Unsafe export payload');
+}
+
+// Keep the seal and part as witnesses across an uncertain COMMIT. Never
+// reconstruct a seal from bytes. Only cooperating writers may access this root.
+async function promoteSealed(root: string, row: Attempt) {
+  if (row.directoryDev === null || row.directoryIno === null) throw new Error('Missing export receipt');
+  const pin = { dev: BigInt(row.directoryDev), ino: BigInt(row.directoryIno) };
+  const path = await namespace(root, row.directoryId, pin, 'publish');
+  const part = join(path, 'payload.part');
+  const seal = join(path, '.sealed');
+  const final = join(path, 'payload.json');
+  const dir = await open(path, directoryFlags);
+  try {
+    const inode = await lstat(seal, { bigint: true });
+    if (inode.dev !== pin.dev) throw new Error('Foreign export device');
+    const retry = (await readdir(path)).includes('payload.json');
+    await checkPayload(part, inode, retry ? 3n : 2n);
+    await checkPayload(seal, inode, retry ? 3n : 2n);
+    if (!retry) await link(seal, final);
+    // Also completes a retry after an interruption between link and fsync.
+    await dir.sync();
+    for (const name of [part, seal, final]) await checkPayload(name, inode, 3n);
+  } finally { await dir.close(); }
+}
+
+export async function bindDurablePublication({ pool }: DbHandle, root: string, pin: Pin) {
+  const { withSlot, verifySlot } = await verifiedSlot(root, pin);
+  return ({ ownerId, jobId, generation, expectedReadyId }: Request) => withSlot(async () => {
+    await verifySlot();
+    const key = { ownerId, jobId, generation, expectedReadyId };
+    // Drizzle nests the queue transaction as a savepoint on this same client.
+    // Queue locks owner and jobs first. Hold the slot through the outer COMMIT.
+    return transaction(pool, tx => publishAccountExport(tx, key, async locked => {
+      const { accountExportAttempts: attempts, accountExportJobs: jobs } = schema;
+      const [row] = await tx.select().from(attempts).where(and(
+        eq(attempts.jobId, locked.jobId), eq(attempts.generation, locked.generation),
+      )).for('update');
+      if (!row) throw new Error('Missing export registration');
+      await verifySlot();
+      const [live] = await tx.select({ id: jobs.id }).from(jobs).where(and(
+        eq(jobs.id, locked.jobId), eq(jobs.attempts, locked.generation), eq(jobs.status, 'RUNNING'),
+        sql`${jobs.leaseUntil} > clock_timestamp() AND ${jobs.prepareUntil} > clock_timestamp()`,
+      ));
+      if (!live) throw new Error('Expired before export promotion');
+      await promoteSealed(root, row);
+      await verifySlot();
+      return { ...locked, durable: true };
+    }));
   });
 }

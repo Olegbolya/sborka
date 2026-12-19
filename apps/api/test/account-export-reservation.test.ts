@@ -7,7 +7,7 @@ import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blo
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
-import { bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
+import { bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
 import { bindExportSlot } from '../src/auth/account-export-local-slot.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -48,6 +48,10 @@ async function fixture(replacing = false) {
   const [owner] = await t.db.insert(schema.users).values({ displayName: 'Тест' }).returning();
   const ownerId = owner!.id;
   const [ready] = replacing ? await t.db.insert(jobs).values({ ownerId, status: 'READY', attempts: 1 }).returning() : [];
+  return nextAttempt(ownerId, ready);
+}
+
+async function nextAttempt(ownerId: string, ready?: typeof jobs.$inferSelect) {
   const { job } = await enqueueAccountExport(t.db, ownerId, ready?.id ?? null);
   const jobId = job!.id;
   const run = await claimAccountExport(t.db, ownerId, jobId);
@@ -297,4 +301,80 @@ it.each(['partial', 'disconnect'])('не принимает оставшийся
   await expect(stage(key, payload)).rejects.toThrow('contents');
   expect((await stat(file)).mode & 0o7777).toBe(0o600);
   expect([...await readFile(file)]).toEqual(kind === 'partial' ? [123] : [123, 125]);
+  await expect((await publication())(key)).rejects.toThrow();
+  await expect(stat(join(path, "payload.json"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+const publication = async (db = handle) =>
+  bindDurablePublication(db, root, await stat(join(root, '.slot-0'), { bigint: true }));
+
+it.each(['occupied', 'copied seal', 'extra link', 'handoff'])('отказ публикации при %s', async kind => {
+  const { key, path, ready } = await fixture(true);
+  await reserve(key);
+  expect(await (await staging())(key, payload)).toBe(true);
+  const final = join(path, 'payload.json');
+  const seal = join(path, '.sealed');
+  const publish = await publication();
+  if (kind === 'occupied') await writeFile(final, 'foreign', { mode: 0o600 });
+  if (kind === 'copied seal') {
+    await unlink(seal);
+    await writeFile(seal, payload, { mode: 0o600 });
+  }
+  if (kind === 'extra link') await link(seal, path + '.extra');
+  if (kind === 'handoff') {
+    await t.db.update(jobs).set({
+      createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
+    }).where(eq(jobs.id, key.jobId));
+    expect((await claimAccountExport(t.db, key.ownerId, key.jobId))?.attempts).toBe(2);
+    expect(await publish(key)).toBe('stale');
+    await expect(publish({ ...key, generation: 2 })).rejects.toThrow('registration');
+  } else await expect(publish(key)).rejects.toThrow('Unsafe');
+  if (kind === 'occupied') expect(await readFile(final, 'utf8')).toBe('foreign');
+  else await expect(stat(final)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await t.db.select().from(jobs).where(eq(jobs.id, ready!.id))).toEqual([ready]);
+});
+
+it('после отказа COMMIT другой сеанс завершает замену без перезаписи', async () => {
+  const first = await fixture();
+  const stage = await staging();
+  const publish = await publication();
+  await reserve(first.key);
+  expect(await stage(first.key, Uint8Array.of(1))).toBe(true);
+  expect(await publish(first.key)).toBe('published');
+  const old = join(first.path, 'payload.json');
+  const get = async (id: string) => (await t.db.select().from(jobs).where(eq(jobs.id, id)))[0]!;
+  const ready = await get(first.key.jobId);
+  const { key, path } = await nextAttempt(first.key.ownerId, ready);
+  await reserve(key);
+  expect(await stage(key, payload)).toBe(true);
+  const final = join(path, 'payload.json');
+  const inode = (await stat(join(path, 'payload.part'), { bigint: true })).ino;
+  expect(await publish({ ...key, expectedReadyId: null })).toBe('stale');
+  await expect(stat(final)).rejects.toMatchObject({ code: 'ENOENT' });
+  await handle.pool.query(`
+    CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'synthetic commit failure'; END; $$;
+    CREATE CONSTRAINT TRIGGER fail_commit AFTER UPDATE ON account_export_jobs
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.status = 'READY') EXECUTE FUNCTION fail_commit();
+  `);
+  try {
+    await expect(publish(key)).rejects.toMatchObject({ query: 'commit', cause: { message: 'synthetic commit failure' } });
+  } finally {
+    await handle.pool.query('DROP TRIGGER fail_commit ON account_export_jobs');
+  }
+  expect(await get(ready.id)).toEqual(ready);
+  expect([...await readFile(old)]).toEqual([1]);
+  expect((await get(key.jobId)).status).toBe('RUNNING');
+  expect((await stat(final, { bigint: true })).ino).toBe(inode);
+  const fresh = createDb(t.url);
+  try {
+    const retry = await publication(fresh);
+    expect(await retry(key)).toBe('published');
+    expect(await retry(key)).toBe('already-ready');
+  } finally { await fresh.close(); }
+  expect((await get(ready.id)).status).toBe('REVOKED');
+  expect(await get(key.jobId)).toMatchObject({ status: 'READY', prepareUntil: null, leaseUntil: null });
+  expect(await stat(final, { bigint: true })).toMatchObject({ ino: inode, nlink: 3n });
+  expect([...await readFile(final)]).toEqual([...payload]);
+  expect([...await readFile(old)]).toEqual([1]);
 });
