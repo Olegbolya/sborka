@@ -1,3 +1,4 @@
+import { revokeAccountExports } from './account-export-revoke.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, or, notInArray } from 'drizzle-orm';
@@ -311,6 +312,7 @@ export class AccountService {
         .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)))
         .returning({ id: schema.users.id });
       if (!deleted) return;
+      await revokeAccountExports(tx, userId);
 
       // Close all published/draft projects immediately (A-05: сборки снимаются сразу).
       await tx
