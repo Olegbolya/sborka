@@ -1,3 +1,4 @@
+import { encodeExportJson } from './account-export-payload.js';
 import { claimAccountExport, registerAccountExportAttempt, schema, type DbHandle } from '@blokum/db';
 import { eq } from 'drizzle-orm';
 import type { AccountService } from './account.service.js';
@@ -23,7 +24,7 @@ export async function bindSingleExportJob(
     if (!job?.ownerId) return 'not-claimed' as const;
     const key = { ownerId: job.ownerId, jobId: job.id, generation: job.attempts, expectedReadyId: job.expectedReadyId };
     const registered = await registerAccountExportAttempt(db, key.ownerId, key.jobId, key.generation);
-    if (!registered || !await reserve(key)) return 'stale' as const;
+    if (!registered) return 'stale' as const;
 
     // Neither slot nor queue locks are held for selection or serialization.
     // No request session: exportData omits isCurrent for every session.
@@ -31,9 +32,9 @@ export async function bindSingleExportJob(
     if (data.profile.id !== key.ownerId || data.profile.status !== 'ACTIVE' || data.profile.deletedAt !== null) {
       return 'stale' as const;
     }
-    const bytes = new TextEncoder().encode(JSON.stringify(data, null, 2));
-    if (bytes.byteLength > 65536) return 'too-large' as const;
-    if (!await stage(key, bytes)) return 'stale' as const;
+    const bytes = encodeExportJson(JSON.stringify(data, null, 2));
+    if (!bytes) return 'too-large' as const;
+    if (!await reserve(key) || !await stage(key, bytes)) return 'stale' as const;
     return publish(key);
   };
 }

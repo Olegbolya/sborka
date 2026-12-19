@@ -1,3 +1,4 @@
+import { EXPORT_PAYLOAD_BYTES } from '../src/auth/account-export-payload.js';
 import { AccountController } from '../src/auth/account.controller.js';
 import { AccountService } from '../src/auth/account.service.js';
 import { TotpService } from '../src/auth/totp.service.js';
@@ -240,7 +241,7 @@ it('новый сеанс пишет один раз в подтверждённ
   const fresh = createDb(t.url);
   try {
     const stage = await staging(fresh);
-    await expect(stage(key, new Uint8Array(65537))).rejects.toThrow('size');
+    await expect(stage(key, new Uint8Array(EXPORT_PAYLOAD_BYTES + 1))).rejects.toThrow('size');
     expect(await stage({ ...key, expectedReadyId: null }, payload)).toBe(false);
     expect(await stage(key, payload)).toBe(true);
     await expect(stage(key, Uint8Array.of(7))).rejects.toThrow('contents');
@@ -806,8 +807,8 @@ it.each(['error', 'large', 'expired', 'handoff', 'revoked'])('ручная за�
   const { key, token, path } = await publishedSession();
   const job = (await enqueueAccountExport(t.db, key.ownerId, key.jobId)).job!;
   if (kind === 'large') {
-    // UTF-8 exceeds 64 KiB while JS string length still fits.
-    await t.db.insert(schema.supportQuestions).values({ userId: key.ownerId, text: 'я'.repeat(33000) });
+    // UTF-8 exceeds the budget while JS string length still fits.
+    await t.db.insert(schema.supportQuestions).values({ userId: key.ownerId, text: 'я'.repeat(EXPORT_PAYLOAD_BYTES / 2) });
   }
   const select = account.exportData.bind(account);
   vi.spyOn(account, 'exportData').mockImplementationOnce(async (...args) => {
@@ -829,13 +830,47 @@ it.each(['error', 'large', 'expired', 'handoff', 'revoked'])('ручная за�
   else expect(await run(job.id)).toBe(kind === 'large' ? 'too-large' : 'stale');
   const row = (await readFresh(job.id))!;
   expect(row.generation).toBe(1);
-  expect(await readdir(join(root, row.directoryId))).toEqual(['.identity']);
+  await expect(stat(join(root, row.directoryId))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await readReady(token, job.id)).toBeNull();
   expect(await readReady(token, key.jobId)).toEqual(kind === 'revoked' ? null : payload);
   expect([...await readFile(join(path, 'payload.json'))]).toEqual([...payload]);
   if (kind === 'expired') {
     expect(await run(job.id)).toBe('published');
     expect((await exportJob(job.id)).attempts).toBe(2);
-    expect(await readdir(join(root, row.directoryId))).toEqual(['.identity']);
+    await expect(stat(join(root, row.directoryId))).rejects.toMatchObject({ code: 'ENOENT' });
   }
+});
+
+it('полный UTF-8 ровно на границе, лишний байт не создаёт имён и не заменяет READY', async () => {
+  const { account, run } = await manualJob();
+  const [user] = await t.db.insert(schema.users).values({ displayName: 'Ёж' }).returning();
+  const ownerId = user!.id;
+  const token = await new SessionService(handle.db).create(ownerId);
+  const [item] = await t.db.insert(schema.savedElements).values({ ownerId, name: 'Тест', fragment: { text: '' } }).returning();
+  const json = async () => JSON.stringify(await account.exportData(ownerId, ''), null, 2);
+  const padding = EXPORT_PAYLOAD_BYTES - new TextEncoder().encode(await json()).length;
+  const text = 'я'.repeat(Math.floor(padding / 2)) + 'a'.repeat(padding % 2);
+  const set = (value: string) => t.db.update(schema.savedElements).set({ fragment: { text: value } })
+    .where(eq(schema.savedElements.id, item!.id));
+  await set(text);
+  const first = (await enqueueAccountExport(t.db, ownerId, null)).job!;
+  let expected: string;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    expected = await json();
+    expect(await run(first.id)).toBe('published');
+  } finally { vi.useRealTimers(); }
+  const original = await readReady(token, first.id);
+  expect(original?.byteLength).toBe(EXPORT_PAYLOAD_BYTES);
+  expect(new TextDecoder('utf-8', { fatal: true }).decode(original ?? undefined)).toBe(expected);
+  await set(text + 'x');
+  expect(new TextEncoder().encode(await json()).length).toBe(EXPORT_PAYLOAD_BYTES + 1);
+  const next = (await enqueueAccountExport(t.db, ownerId, first.id)).job!;
+  const before = await readdir(root);
+  expect(await run(next.id)).toBe('too-large');
+  expect(await readdir(root)).toEqual(before);
+  expect((await readFresh(next.id))?.directoryIno).toBeNull();
+  expect(new TextDecoder().decode(await readReady(token, first.id) ?? undefined)).toBe(expected);
+  const smaller = (await t.db.insert(schema.users).values({ displayName: 'Малый' }).returning())[0]!;
+  expect(await run((await enqueueAccountExport(t.db, smaller.id, null)).job!.id)).toBe('published');
 });

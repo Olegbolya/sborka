@@ -1,3 +1,4 @@
+import { EXPORT_PAYLOAD_BYTES } from './account-export-payload.js';
 import { lockExportOwner } from './account-export-session.js';
 import { constants } from 'node:fs';
 import { link, lstat, open, readdir, statfs, unlink } from 'node:fs/promises';
@@ -120,7 +121,7 @@ export async function bindExportReservation(handle: DbHandle, root: string, pin:
 export async function bindExportStaging(handle: DbHandle, root: string, pin: Pin) {
   const run = await bindAttempt(handle, root, pin);
   return async (key: Request, payload: Uint8Array) => {
-    if (!(payload instanceof Uint8Array) || payload.byteLength < 1 || payload.byteLength > 65536) {
+    if (!(payload instanceof Uint8Array) || payload.byteLength < 1 || payload.byteLength > EXPORT_PAYLOAD_BYTES) {
       throw new RangeError('Invalid staging payload size');
     }
     return (await run(key, new Uint8Array(payload))) !== null;
@@ -211,7 +212,7 @@ async function checkPayload(name: string, pin: Pin, links: bigint, allowEmpty = 
   const file = await lstat(name, { bigint: true });
   if (!file.isFile() || file.dev !== pin.dev || file.ino !== pin.ino || file.nlink !== links
     || file.uid !== BigInt(process.geteuid!()) || (file.mode & 0o7777n) !== 0o600n
-    || (!allowEmpty && file.size === 0n) || file.size > 65536n) throw new Error('Unsafe export payload');
+    || (!allowEmpty && file.size === 0n) || file.size > BigInt(EXPORT_PAYLOAD_BYTES)) throw new Error('Unsafe export payload');
 }
 
 // Keep the seal and part as witnesses across an uncertain COMMIT. Never
@@ -352,7 +353,7 @@ async function readPublished(root: string, row: Attempt) {
   try {
     const opened = await fd.stat({ bigint: true });
     if (!opened.isFile() || opened.dev !== inode.dev || opened.ino !== inode.ino || opened.nlink !== 4n
-      || opened.size !== inode.size || opened.size < 1n || opened.size > 65536n
+      || opened.size !== inode.size || opened.size < 1n || opened.size > BigInt(EXPORT_PAYLOAD_BYTES)
       || opened.uid !== BigInt(process.geteuid!()) || (opened.mode & 0o7777n) !== 0o600n) {
       throw new Error('Unexpected open export');
     }
