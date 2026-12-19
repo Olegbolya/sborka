@@ -1,0 +1,72 @@
+import { chmod, link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { AccountExportArtifacts } from '../src/auth/account-export-artifact.js';
+
+const first = { jobId: 'abcdefghjkmnpqrs', generation: 1 };
+const second = { ...first, generation: 2 };
+const bytes = Uint8Array.of(123, 125);
+let base: string;
+let root: string;
+let path: string;
+let store: AccountExportArtifacts;
+
+beforeEach(async () => {
+  base = await mkdtemp(join(await realpath(tmpdir()), 'export-test-'));
+  root = join(base, 'account-exports');
+  await mkdir(root, { mode: 0o700 });
+  path = join(root, `${first.jobId}.1.part`);
+  store = new AccountExportArtifacts(root);
+});
+afterEach(async () => { await rm(base, { recursive: true, force: true }); });
+
+it('изолирует попытки и удаляет только указанную запись', async () => {
+  await store.prepare(first, bytes);
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  await expect(store.prepare(first, Uint8Array.of(0))).rejects.toMatchObject({ code: 'EEXIST' });
+  expect([...await store.readPrepared(first)]).toEqual([...bytes]);
+  await store.prepare(second, Uint8Array.of(7));
+  await store.discard(first);
+  await store.discard(first);
+  await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect([...await store.readPrepared(second)]).toEqual([7]);
+});
+
+it('при конкурентной записи побеждает только один создатель', async () => {
+  const results = await Promise.allSettled([1, 2].map((n) => store.prepare(first, Uint8Array.of(n))));
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  expect([...await store.readPrepared(first)]).toEqual([results[0]?.status === 'fulfilled' ? 1 : 2]);
+});
+
+it('отклоняет выход за корень, неверный алфавит и поколения', async () => {
+  for (const jobId of ['../abcdefghjkmnp', first.jobId + '\n', 'a'.repeat(15), 'i'.repeat(16), '0'.repeat(16)]) {
+    await expect(store.prepare({ ...first, jobId }, bytes)).rejects.toThrow('Invalid export attempt');
+  }
+  for (const generation of [0, -1, 1.1, NaN, Infinity, 2 ** 31]) {
+    await expect(store.discard({ ...first, generation })).rejects.toThrow('Invalid export attempt');
+  }
+});
+
+it('отклоняет публичный путь, подменённый родитель и открытые права', async () => {
+  await symlink(base, join(base, 'alias'));
+  for (const parent of ['media', 'web', 'public', 'alias']) {
+    const other = new AccountExportArtifacts(join(base, parent, 'account-exports'));
+    await expect(other.prepare(first, bytes)).rejects.toThrow('Invalid export root');
+  }
+  await chmod(root, 0o755);
+  await expect(store.prepare(first, bytes)).rejects.toThrow('Unsafe export directory');
+});
+
+it('не читает, не заменяет и не удаляет ссылки', async () => {
+  const outside = join(base, 'outside');
+  await writeFile(outside, bytes, { mode: 0o600 });
+  for (const make of [symlink, link]) {
+    await make(outside, path);
+    await expect(store.readPrepared(first)).rejects.toThrow('Unsafe export file');
+    await expect(store.prepare(first, Uint8Array.of(0))).rejects.toMatchObject({ code: 'EEXIST' });
+    await expect(store.discard(first)).rejects.toThrow('Unsafe export file');
+    await unlink(path);
+    expect([...await readFile(outside)]).toEqual([...bytes]);
+  }
+});
