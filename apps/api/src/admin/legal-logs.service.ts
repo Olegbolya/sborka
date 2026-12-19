@@ -1,3 +1,4 @@
+import { revokeAccountExports } from '../auth/account-export-revoke.js';
 import { Inject, Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -302,7 +303,10 @@ export class LegalLogsService implements OnModuleInit, OnModuleDestroy {
     await this.confirmedFor(id, userId);
     if (user.deletedAt) throw fail(409, 'ALREADY', 'Аккаунт уже удалён.');
     await this.db.transaction(async (tx) => {
-      await tx.update(schema.users).set({ status: 'DELETED', deletedAt: now }).where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)));
+      const [deleted] = await tx.update(schema.users).set({ status: 'DELETED', deletedAt: now })
+        .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt))).returning({ id: schema.users.id });
+      if (!deleted) throw fail(409, 'ALREADY', 'Аккаунт уже удалён.');
+      await revokeAccountExports(tx, userId);
       await tx
         .update(schema.projects)
         .set({ status: 'CLOSED', deletedAt: now })
