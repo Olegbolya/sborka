@@ -1,12 +1,13 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath, unlink } from 'node:fs/promises';
+import { link, lstat, open, realpath, unlink } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { SAFE_ALPHABET } from '@blokum/schema';
 
+type Prepared = Attempt & Readonly<{ dev: bigint; ino: bigint }>;
 type Attempt = Readonly<{ jobId: string; generation: number }>;
 
 /**
- * POSIX staging only. Provision a dedicated non-served directory under trusted,
+ * Private POSIX storage. Provision a dedicated non-served directory under trusted,
  * stable parents. No untrusted writers (including same-uid path swaps).
  * The caller must serialize reads/removal with the writer and check DB ownership.
  * A leftover .part after a crash is never evidence of completion.
@@ -29,14 +30,17 @@ export class AccountExportArtifacts {
     return join(this.root, `${jobId}.${generation}.part`);
   }
 
-  async prepare(attempt: Attempt, bytes: Uint8Array): Promise<void> {
-    const path = await this.path(attempt);
+  async prepare(attempt: Attempt, bytes: Uint8Array): Promise<Prepared> {
+    const key = { ...attempt };
+    const path = await this.path(key);
     const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       try {
         await file.chmod(0o600);
         await file.writeFile(bytes);
         await file.sync();
+        const { dev, ino } = await file.stat({ bigint: true });
+        return { ...key, dev, ino };
       } finally {
         await file.close();
       }
@@ -46,12 +50,50 @@ export class AccountExportArtifacts {
     }
   }
 
-  private async check(path: string) {
+  private async check(path: string, links = 1) {
     const info = await lstat(path);
-    if (!info.isFile() || info.nlink !== 1 || info.uid !== process.geteuid?.() || (info.mode & 0o7777) !== 0o600) {
+    if (!info.isFile() || info.nlink !== links || info.uid !== process.geteuid?.() || (info.mode & 0o7777) !== 0o600) {
       throw new Error('Unsafe export file');
     }
     return info;
+  }
+
+  /**
+   * Under the caller's per-attempt lock, after prepare resolves. Never reuse an
+   * attempt or its receipt after cleanup (inode numbers can be recycled).
+   * link creates the private name atomically without replacement. Any failure
+   * leaves DB publication forbidden. Retry with the same receipt while retained.
+   */
+  async promote({ jobId, generation, dev, ino }: Prepared): Promise<void> {
+    const part = await this.path({ jobId, generation });
+    const final = part.replace(/\.part$/, '.json');
+    const verify = async (name: string, links: number) => {
+      await this.check(name, links);
+      const info = await lstat(name, { bigint: true });
+      if (info.dev !== dev || info.ino !== ino) throw new Error('Export inode mismatch');
+    };
+    const dir = await open(this.root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const source = await lstat(part).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (source) {
+        if (source.nlink === 1) {
+          await verify(part, 1);
+          await link(part, final);
+        }
+        // Also handles interruption after link. Neither name may point elsewhere.
+        await verify(part, 2);
+        await verify(final, 2);
+        await dir.sync();
+        await unlink(part);
+      }
+      await verify(final, 1);
+      await dir.sync();
+    } finally {
+      await dir.close();
+    }
   }
 
   async readPrepared(attempt: Attempt): Promise<Uint8Array> {

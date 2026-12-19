@@ -88,3 +88,55 @@ it('сохраняет режим 0600 при строгой маске отде
   `, root, path, first.jobId], { cwd: new URL('../', import.meta.url), env: {} });
   await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+const finalPath = (generation = 1) => join(root, `${first.jobId}.${generation}.json`);
+
+it('переносит закрытые попытки независимо и повторяет завершённый перенос', async () => {
+  const a = await store.prepare(first, bytes);
+  const b = await store.prepare(second, Uint8Array.of(7));
+  await Promise.all([store.promote(a), store.promote(b)]);
+  await store.promote(a);
+  await store.discard(first);
+  expect([...await readFile(finalPath())]).toEqual([...bytes]);
+  expect([...await readFile(finalPath(2))]).toEqual([7]);
+  expect((await stat(finalPath(), { bigint: true })).ino).toBe(a.ino);
+  await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('после прерывания между link и unlink снимает только проверенное временное имя', async () => {
+  const a = await store.prepare(first, bytes);
+  await link(path, finalPath());
+  await expect(store.discard(first)).rejects.toThrow('Unsafe export file');
+  await expect(store.promote({ ...a, ino: a.ino + 1n })).rejects.toThrow('inode mismatch');
+  expect((await stat(path)).nlink).toBe(2);
+  await store.promote(a);
+  await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await stat(finalPath())).nlink).toBe(1);
+  expect([...await readFile(finalPath())]).toEqual([...bytes]);
+});
+
+it('не заменяет занятое имя и не принимает чужой inode при повторе', async () => {
+  const a = await store.prepare(first, bytes);
+  await writeFile(finalPath(), Uint8Array.of(9), { mode: 0o600 });
+  await expect(store.promote(a)).rejects.toMatchObject({ code: 'EEXIST' });
+  await store.discard(first);
+  await expect(store.promote(a)).rejects.toThrow('inode mismatch');
+  expect([...await readFile(finalPath())]).toEqual([9]);
+});
+
+it('отклоняет постороннюю жёсткую или символическую ссылку', async () => {
+  const a = await store.prepare(first, bytes);
+  await symlink(path, finalPath());
+  await expect(store.promote(a)).rejects.toMatchObject({ code: 'EEXIST' });
+  await link(path, join(base, 'extra'));
+  await expect(store.promote(a)).rejects.toThrow('Unsafe export file');
+  expect((await stat(path)).nlink).toBe(2);
+});
+
+it('при гонке одного поколения сохраняет один файл и допускает повтор', async () => {
+  const a = await store.prepare(first, bytes);
+  const results = await Promise.allSettled([store.promote(a), store.promote(a)]);
+  expect(results.some((r) => r.status === 'fulfilled')).toBe(true);
+  await store.promote(a);
+  expect([...await readFile(finalPath())]).toEqual([...bytes]);
+});
