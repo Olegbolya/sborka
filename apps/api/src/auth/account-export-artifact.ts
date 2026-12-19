@@ -1,6 +1,8 @@
 import { constants } from 'node:fs';
 import { link, lstat, open, realpath, unlink } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
+import { schema, type DbHandle } from '@blokum/db';
+import { eq } from 'drizzle-orm';
 import { SAFE_ALPHABET } from '@blokum/schema';
 
 type Prepared = Attempt & Readonly<{ dev: bigint; ino: bigint }>;
@@ -107,6 +109,57 @@ export class AccountExportArtifacts {
     } finally {
       await file.close();
     }
+  }
+
+  /**
+   * Only a retained prepare receipt in the same private root, never a guessed inode.
+   * Use a top-level handle after commit: revocation in a caller's transaction could roll back.
+   * No job deletion or generation reuse. A false result leaves all names untouched.
+   */
+  async cleanupOrphan({ db }: DbHandle, { jobId, generation, dev, ino }: Prepared): Promise<boolean> {
+    const part = await this.path({ jobId, generation });
+    const final = part.replace(/\.part$/, '.json');
+    const jobs = schema.accountExportJobs;
+    return db.transaction(async (tx) => {
+      // Unlocked hint only. Recheck after locking owner -> job, as in publication.
+      const [hint] = await tx.select({ owner: jobs.ownerId }).from(jobs).where(eq(jobs.id, jobId));
+      if (!hint) return false;
+      if (hint.owner !== null) {
+        const [owner] = await tx.select({ id: schema.users.id }).from(schema.users)
+          .where(eq(schema.users.id, hint.owner)).for('update');
+        if (!owner) return false;
+      }
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+      if (!job || job.ownerId !== hint.owner || generation > job.attempts) return false;
+      // FK SET NULL is irreversible (0057). Never take an owner lock after this point.
+      if (job.ownerId === null && job.status !== 'REVOKED') return false;
+      if (generation === job.attempts && job.status !== 'REVOKED' && job.status !== 'FAILED') return false;
+
+      const inspect = (path: string) => lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      const staged = await inspect(part);
+      const saved = await inspect(final);
+      const links = staged && saved ? 2n : 1n;
+      // Validate both names before removing either. Two names are valid only for
+      // the exact link/unlink interruption of this attempt, with no third link.
+      for (const entry of [staged, saved]) {
+        if (entry && (!entry.isFile() || entry.dev !== dev || entry.ino !== ino || entry.nlink !== links
+          || entry.uid !== BigInt(process.geteuid!()) || (entry.mode & 0o7777n) !== 0o600n)) {
+          throw new Error('Unsafe export cleanup');
+        }
+      }
+      const dir = await open(this.root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      try {
+        if (staged) await unlink(part);
+        if (saved) await unlink(final);
+        await dir.sync();
+      } finally {
+        await dir.close();
+      }
+      return true;
+    });
   }
 
   async discard(attempt: Attempt): Promise<void> {

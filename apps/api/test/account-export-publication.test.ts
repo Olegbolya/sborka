@@ -1,11 +1,12 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import type * as FileSystem from 'node:fs/promises';
+import { link, mkdir, symlink, unlink, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimAccountExport, createDb, enqueueAccountExport, runMigrations, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
 import { eq, sql } from 'drizzle-orm';
 import pg from 'pg';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { AccountExportArtifacts } from '../src/auth/account-export-artifact.js';
 import { publishPreparedExport } from '../src/auth/account-export-publication.js';
 import { dropTestDatabase } from './drop-test-database.js';
@@ -120,4 +121,73 @@ it('после отказа COMMIT повторно использует сох�
   expect(await next.status()).toBe('READY');
   expect(await stat(next.path, { bigint: true })).toMatchObject({ ino: before.ino, mtimeNs: before.mtimeNs });
   expect([...await readFile(next.path)]).toEqual([2]);
+});
+
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof FileSystem>();
+  return { ...fs, unlink: vi.fn(fs.unlink) };
+});
+
+it('уборка сохраняет READY, действующую попытку и неизвестное задание', async () => {
+  const { first, next } = await setup();
+  const unknown = await store.prepare({ jobId: createId(), generation: 1 }, Uint8Array.of(9));
+  for (const receipt of [first.prepared, next.prepared, unknown]) {
+    expect(await store.cleanupOrphan(handle, receipt)).toBe(false);
+  }
+  expect([...await readFile(first.path)]).toEqual([1]);
+  expect([...await store.readPrepared(next.prepared)]).toEqual([2]);
+  expect([...await store.readPrepared(unknown)]).toEqual([9]);
+  await next.publish();
+  expect(await store.cleanupOrphan(handle, first.prepared)).toBe(true);
+  expect(await store.cleanupOrphan(handle, first.prepared)).toBe(true);
+  await expect(stat(first.path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect([...await readFile(next.path)]).toEqual([2]);
+  expect(await first.status()).toBe('REVOKED');
+});
+
+it('после перехвата убирает только прежнее поколение и повторяет частичный unlink', async () => {
+  const { first, next } = await setup();
+  const { jobId, ownerId } = next.key;
+  const part = join(root, jobId + '.1.part');
+  await link(part, next.path);
+  await handle.db.update(jobs).set({
+    createdAt: sql`now() - interval '2 minutes'`, leaseUntil: sql`now() - interval '1 second'`,
+  }).where(eq(jobs.id, jobId));
+  expect(await store.cleanupOrphan(handle, next.prepared)).toBe(false);
+  expect((await claimAccountExport(handle.db, ownerId, jobId))?.attempts).toBe(2);
+  const current = await store.prepare({ jobId, generation: 2 }, Uint8Array.of(4));
+  const fs = await vi.importActual<typeof FileSystem>('node:fs/promises');
+  vi.mocked(unlink).mockImplementationOnce(fs.unlink).mockRejectedValueOnce(new Error('unlink failed'));
+  await expect(store.cleanupOrphan(handle, next.prepared)).rejects.toThrow('unlink failed');
+  await expect(stat(part)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await stat(next.path)).nlink).toBe(1);
+  expect(await store.cleanupOrphan(handle, next.prepared)).toBe(true);
+  await expect(stat(next.path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect([...await store.readPrepared(current)]).toEqual([4]);
+  expect([...await readFile(first.path)]).toEqual([1]);
+});
+
+it('после удаления владельца отклоняет подмену, лишние ссылки и разные inode', async () => {
+  const { first, next } = await setup();
+  const part = join(root, next.key.jobId + '.1.part');
+  await handle.db.delete(schema.users).where(eq(schema.users.id, next.key.ownerId));
+  const cleanup = () => store.cleanupOrphan(handle, next.prepared);
+  await symlink(first.path, next.path);
+  await expect(cleanup()).rejects.toThrow('Unsafe export cleanup');
+  await unlink(next.path);
+  await writeFile(next.path, Uint8Array.of(8), { mode: 0o600, flag: 'wx' });
+  await expect(cleanup()).rejects.toThrow('Unsafe export cleanup');
+  expect([...await readFile(next.path)]).toEqual([8]);
+  await unlink(next.path);
+  await link(part, next.path);
+  const extra = join(base, 'extra');
+  await link(part, extra);
+  await expect(cleanup()).rejects.toThrow('Unsafe export cleanup');
+  expect((await stat(part)).nlink).toBe(3);
+  await unlink(extra);
+  expect(await cleanup()).toBe(true);
+  for (const path of [part, next.path]) await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await store.cleanupOrphan(handle, first.prepared)).toBe(true);
+  expect(await first.status()).toBe('REVOKED');
+  expect(await next.status()).toBe('REVOKED');
 });
