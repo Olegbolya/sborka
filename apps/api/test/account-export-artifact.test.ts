@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,4 +70,21 @@ it('не читает, не заменяет и не удаляет ссылки
     await unlink(path);
     expect([...await readFile(outside)]).toEqual([...bytes]);
   }
+});
+
+it('сохраняет режим 0600 при строгой маске отдельного процесса', async () => {
+  execFileSync(process.execPath, ['--experimental-transform-types', '--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { stat } from 'node:fs/promises';
+    import { AccountExportArtifacts } from './src/auth/account-export-artifact.ts';
+    const [, root, path, jobId] = process.argv;
+    const store = new AccountExportArtifacts(root);
+    const attempt = { jobId, generation: 1 };
+    process.umask(0o777);
+    await store.prepare(attempt, Uint8Array.of(42));
+    assert.equal((await stat(path)).mode & 0o7777, 0o600);
+    assert.deepEqual([...await store.readPrepared(attempt)], [42]);
+    await store.discard(attempt);
+  `, root, path, first.jobId], { cwd: new URL('../', import.meta.url), env: {} });
+  await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
 });

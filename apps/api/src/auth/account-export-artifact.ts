@@ -34,6 +34,7 @@ export class AccountExportArtifacts {
     const file = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       try {
+        await file.chmod(0o600);
         await file.writeFile(bytes);
         await file.sync();
       } finally {
