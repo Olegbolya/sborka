@@ -33,18 +33,24 @@ async function retire(tx: Tx, job: Active, readyId: string | null) {
   return !!failed;
 }
 
+// Trusted internal callers supply an authorization check that must run after
+// owner/job lock waits and before any queue mutation. Never use a nested transaction.
+export async function enqueueAccountExportInTransaction(
+  tx: Tx, ownerId: string, expectedReadyId: string | null, authorize: () => Promise<boolean>,
+) {
+  const queue = await lockQueue(tx, ownerId);
+  if (!queue || !await authorize()) return { kind: 'inactive' } as const;
+  const { active, readyId } = queue;
+  if (expectedReadyId !== readyId) return { kind: 'conflict' } as const;
+  if (active && !(await retire(tx, active, readyId))) return { kind: 'existing', job: active } as const;
+  const [job] = await tx.insert(jobs).values({
+    ownerId, expectedReadyId, createdAt: now, prepareUntil: sql`${now} + interval '10 minutes'`,
+  }).returning();
+  return { kind: 'created', job: job! } as const;
+}
+
 export function enqueueAccountExport(db: Db, ownerId: string, expectedReadyId: string | null) {
-  return db.transaction(async (tx) => {
-    const queue = await lockQueue(tx, ownerId);
-    if (!queue) return { kind: 'inactive' } as const;
-    const { active, readyId } = queue;
-    if (expectedReadyId !== readyId) return { kind: 'conflict' } as const;
-    if (active && !(await retire(tx, active, readyId))) return { kind: 'existing', job: active } as const;
-    const [job] = await tx.insert(jobs).values({
-      ownerId, expectedReadyId, createdAt: now, prepareUntil: sql`${now} + interval '10 minutes'`,
-    }).returning();
-    return { kind: 'created', job: job! } as const;
-  });
+  return db.transaction((tx) => enqueueAccountExportInTransaction(tx, ownerId, expectedReadyId, async () => true));
 }
 
 /**
