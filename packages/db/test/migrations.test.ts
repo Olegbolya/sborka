@@ -34,7 +34,7 @@ describe('миграции', () => {
     const expected = Object.values(schema)
       .filter((v) => isTable(v))
       .map((tbl) => getTableName(tbl));
-    expect(expected).toHaveLength(72);
+    expect(expected).toHaveLength(73);
     for (const name of expected) expect(actual, `нет таблицы ${name}`).toContain(name);
   }, 15_000);
 
