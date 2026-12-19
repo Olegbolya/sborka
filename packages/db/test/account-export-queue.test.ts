@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { claimAccountExport, enqueueAccountExport } from '../src/account-export-queue.js';
+import { claimAccountExport, enqueueAccountExport, publishAccountExport } from '../src/account-export-queue.js';
 import { accountExportJobs as jobs, users } from '../src/schema/index.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -78,5 +78,59 @@ describe('очередь выгрузки аккаунта', () => {
     await t.db.delete(users).where(eq(users.id, a));
     expect(await claimAccountExport(t.db, a, next.id)).toBeNull();
     expect(await read(next.id)).toMatchObject({ status: 'REVOKED', ownerId: null, attempts: 0 });
+  });
+
+  async function started(ownerId: string, expectedReadyId: string | null) {
+    const { job } = await enqueueAccountExport(t.db, ownerId, expectedReadyId);
+    const run = await claimAccountExport(t.db, ownerId, job!.id);
+    return { ownerId, expectedReadyId, jobId: job!.id, generation: run!.attempts };
+  }
+
+  it('подтверждает конкретный файл один раз и распознаёт повтор после потери ответа', async () => {
+    const a = await owner();
+    const first = await started(a, null);
+    let calls = 0;
+    const save = (key: { jobId: string; generation: number }) => {
+      calls++;
+      return Promise.resolve({ ...key, durable: true } as const);
+    };
+    const publish = () => publishAccountExport(t.db, first, save);
+    expect((await Promise.all([publish(), publish()])).sort()).toEqual(['already-ready', 'published']);
+    expect(await publish()).toBe('already-ready');
+    const next = await started(a, first.jobId);
+    for (const change of [{ ownerId: await owner() }, { generation: 2 }, { expectedReadyId: null }, { jobId: 'missing' }]) {
+      expect(await publishAccountExport(t.db, { ...next, ...change }, save)).toBe('stale');
+    }
+    expect(calls).toBe(1);
+    await expect(publishAccountExport(t.db, next, () => Promise.reject(new Error('sync')))).rejects.toThrow('sync');
+    await expect(publishAccountExport(t.db, next, () => save(first))).rejects.toThrow('Unconfirmed');
+    expect((await read(first.jobId))?.status).toBe('READY');
+    expect(await publishAccountExport(t.db, next, save)).toBe('published');
+    expect(await publish()).toBe('stale');
+    expect((await read(first.jobId))?.status).toBe('REVOKED');
+    expect(await read(next.jobId)).toMatchObject({
+      status: 'READY', prepareUntil: null, leaseUntil: null, expectedReadyId: null,
+    });
+  });
+
+  it('откатывает отзыв READY при истечении lease во время сохранения', async () => {
+    const a = await owner();
+    const first = await started(a, null);
+    await publishAccountExport(t.db, first, () => Promise.resolve({ ...first, durable: true as const }));
+    const next = await started(a, first.jobId);
+    await t.db.update(jobs).set({ leaseUntil: sql`clock_timestamp() + interval '1 second'` }).where(eq(jobs.id, next.jobId));
+    await expect(publishAccountExport(t.db, next, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      return { ...next, durable: true };
+    })).rejects.toThrow('lease expired');
+    expect((await read(first.jobId))?.status).toBe('READY');
+    expect((await read(next.jobId))?.status).toBe('RUNNING');
+    const forbidden = () => Promise.reject(new Error('late promotion'));
+    expect(await publishAccountExport(t.db, next, forbidden)).toBe('stale');
+    const retry = await claimAccountExport(t.db, a, next.jobId);
+    expect(retry?.attempts).toBe(2);
+    expect(await publishAccountExport(t.db, next, forbidden)).toBe('stale');
+    await t.db.update(users).set({ status: 'DELETED' }).where(eq(users.id, a));
+    expect(await publishAccountExport(t.db, { ...next, generation: 2 }, forbidden)).toBe('stale');
   });
 });
