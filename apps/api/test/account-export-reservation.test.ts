@@ -278,7 +278,7 @@ it('нет записи до подтверждения, при неизвест
   expect(await readdir(path)).toEqual(['.identity']);
 });
 
-it.each(['partial', 'disconnect'])('не принимает оставшийся файл после %s', async (kind) => {
+it.each(['before', 'partial', 'disconnect'])('не принимает оставшийся файл после %s', async (kind) => {
   const { key, path } = await fixture();
   await reserve(key);
   const stage = await staging();
@@ -288,6 +288,9 @@ it.each(['partial', 'disconnect'])('не принимает оставшийся
     const fd = await fs.open(...args);
     if (args[0] === file) {
       vi.spyOn(fd, 'writeFile').mockImplementationOnce(async () => {
+        const origin = await stat(join(path, '.origin'), { bigint: true });
+        expect(origin).toMatchObject({ ino: (await fd.stat({ bigint: true })).ino, nlink: 2n, size: 0n });
+        if (kind === 'before') throw new Error('synthetic interruption');
         await fd.write(payload.subarray(0, 1));
         if (kind === 'partial') throw new Error('synthetic interruption');
         await fd.write(payload.subarray(1));
@@ -298,16 +301,18 @@ it.each(['partial', 'disconnect'])('не принимает оставшийся
     return fd;
   });
   try {
-    await expect(stage(key, payload)).rejects.toThrow(kind === 'partial' ? /synthetic interruption/ : /client|query|connection/i);
+    await expect(stage(key, payload)).rejects.toThrow(kind !== 'disconnect' ? /synthetic interruption/ : /client|query|connection/i);
   } finally { vi.mocked(open).mockReset(); }
   await expect(stage(key, payload)).rejects.toThrow('contents');
   expect((await stat(file)).mode & 0o7777).toBe(0o600);
-  expect([...await readFile(file)]).toEqual(kind === 'partial' ? [123] : [123, 125]);
+  expect([...await readFile(file)]).toEqual(kind === 'before' ? [] : kind === 'partial' ? [123] : [123, 125]);
+  expect(await clean(key)).toBe('protected');
   await expect((await publication())(key)).rejects.toThrow();
   await expect(stat(join(path, "payload.json"))).rejects.toMatchObject({ code: "ENOENT" });
   await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
-  await expect(clean(key)).rejects.toThrow();
-  expect([...await readFile(file)]).toEqual(kind === "partial" ? [123] : [123, 125]);
+  expect(await clean(key)).toBe('removed');
+  expect(await readdir(path)).toEqual(['.identity']);
+  expect(await clean(key)).toBe('empty');
 });
 
 const publication = async (db = handle) =>
@@ -379,7 +384,7 @@ it('после отказа COMMIT другой сеанс завершает з
   } finally { await fresh.close(); }
   expect((await get(ready.id)).status).toBe('REVOKED');
   expect(await get(key.jobId)).toMatchObject({ status: 'READY', prepareUntil: null, leaseUntil: null });
-  expect(await stat(final, { bigint: true })).toMatchObject({ ino: inode, nlink: 3n });
+  expect(await stat(final, { bigint: true })).toMatchObject({ ino: inode, nlink: 4n });
   expect([...await readFile(final)]).toEqual([...payload]);
   expect([...await readFile(old)]).toEqual([1]);
 });
@@ -428,7 +433,7 @@ it('после перехвата удаляет sealed и не впускает
   expect(await readdir(path)).toEqual(['.identity']);
 });
 
-it.each([1, 2, 3])('после удаления владельца продолжает с %i unlink', async count => {
+it.each([1, 2, 3, 4])('после удаления владельца продолжает с %i unlink', async count => {
   const { key, path, row } = await sealedAttempt();
   expect(await (await publication())(key)).toBe('published');
   await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
@@ -452,7 +457,10 @@ it.each([1, 2, 3])('после удаления владельца продол�
 it.each(['partial', 'foreign', 'extra', 'link'])('оставляет сомнительный набор %s', async kind => {
   const { key, path } = await sealedAttempt();
   await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
-  if (kind === 'partial') await unlink(join(path, '.sealed'));
+  if (kind === 'partial') {
+    await unlink(join(path, '.sealed'));
+    await unlink(join(path, '.origin'));
+  }
   if (kind === 'foreign') await writeFile(join(path, 'payload.json'), 'foreign', { mode: 0o600 });
   if (kind === 'extra') await writeFile(join(path, 'unexpected'), 'other');
   if (kind === 'link') await link(join(path, '.sealed'), path + '.outside');
@@ -461,4 +469,43 @@ it.each(['partial', 'foreign', 'extra', 'link'])('оставляет сомни�
   expect(await readdir(path)).toEqual(before);
   expect([...await readFile(join(path, 'payload.part'))]).toEqual([...payload]);
   if (kind === 'foreign') expect(await readFile(join(path, 'payload.json'), 'utf8')).toBe('foreign');
+});
+
+it('не пишет байты при отказе fsync каталога с origin', async () => {
+  const { key, path } = await fixture();
+  await reserve(key);
+  const stage = await staging();
+  const fs = await vi.importActual<typeof FileSystem>('node:fs/promises');
+  vi.mocked(open).mockImplementation(async (...args) => {
+    const fd = await fs.open(...args);
+    if (args[0] === path) vi.spyOn(fd, 'sync').mockRejectedValueOnce(new Error('origin sync failed'));
+    return fd;
+  });
+  try {
+    await expect(stage(key, payload)).rejects.toThrow('origin sync failed');
+  } finally { vi.mocked(open).mockReset(); }
+  const file = await stat(join(path, 'payload.part'), { bigint: true });
+  expect(file.size).toBe(0n);
+  expect(await stat(join(path, '.origin'), { bigint: true })).toMatchObject({ ino: file.ino, nlink: 2n });
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  expect(await clean(key)).toBe('removed');
+});
+
+it('копия origin не доказывает принадлежность незавершённой записи', async () => {
+  const { key, path } = await sealedAttempt();
+  await unlink(join(path, '.sealed'));
+  await unlink(join(path, '.origin'));
+  await writeFile(join(path, '.origin'), payload, { mode: 0o600 });
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  await expect(clean(key)).rejects.toThrow('Unsafe');
+  for (const name of ['.origin', 'payload.part']) expect([...await readFile(join(path, name))]).toEqual([...payload]);
+});
+
+it('прежняя пара с seal допускает только уборку после отзыва', async () => {
+  const { key, path } = await sealedAttempt();
+  await unlink(join(path, '.origin'));
+  await expect((await publication())(key)).rejects.toThrow();
+  expect(await clean(key)).toBe('protected');
+  await t.db.delete(schema.users).where(eq(schema.users.id, key.ownerId));
+  expect(await clean(key)).toBe('removed');
 });

@@ -45,7 +45,7 @@ async function namespace(root: string, id: string, expected: Pin, phase: 'reserv
   const anchor = join(root, `.${id}.reserved`);
   const inside = join(path, '.identity');
   const names = await readdir(path);
-  const allowed = phase === 'publish' || phase === 'cleanup' ? ['.identity', 'payload.part', '.sealed', 'payload.json'] : ['.identity'];
+  const allowed = phase === 'publish' || phase === 'cleanup' ? ['.identity', '.origin', 'payload.part', '.sealed', 'payload.json'] : ['.identity'];
   if (phase === 'cleanup') allowed.push(...names.filter(name => name.startsWith('.discard-')));
   if (initialize ? names.length !== 0 : !names.includes('.identity') || names.some(name => !allowed.includes(name))) {
     throw new Error('Unexpected export directory contents');
@@ -78,10 +78,22 @@ async function stageOnce(root: string, row: Attempt, bytes: Uint8Array, live: ()
   try {
     // Only this exclusive writer may seal. A lone part is never recoverable.
     let written: Pin;
-    const file = await open(join(path, 'payload.part'),
+    const part = join(path, 'payload.part');
+    const origin = join(path, '.origin');
+    const file = await open(part,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
     try {
       await file.chmod(0o600);
+      // Persist both names of the empty inode before exposing even one byte.
+      // Origin proves creation only. Completion requires a separate seal.
+      const empty = await file.stat({ bigint: true });
+      if (empty.dev !== pin.dev || empty.size !== 0n) throw new Error('Unexpected staging inode');
+      await link(part, origin);
+      await file.sync();
+      await dir.sync();
+      await checkPayload(part, empty, 2n, true);
+      await checkPayload(origin, empty, 2n, true);
+      if (!await live()) throw new Error('Expired before writing');
       await file.writeFile(bytes);
       await file.sync();
       const info = await file.stat({ bigint: true });
@@ -89,10 +101,10 @@ async function stageOnce(root: string, row: Attempt, bytes: Uint8Array, live: ()
       written = info;
     } finally { await file.close(); }
     if (!await live()) throw new Error('Expired before sealing');
-    const part = join(path, 'payload.part');
-    await checkPayload(part, written, 1n);
+    await checkPayload(part, written, 2n);
+    await checkPayload(origin, written, 2n);
     await link(part, join(path, '.sealed'));
-    await checkPayload(join(path, '.sealed'), written, 2n);
+    await checkPayload(join(path, '.sealed'), written, 3n);
     await dir.sync();
   } finally { await dir.close(); }
   return { jobId: row.jobId, generation: row.generation, directoryId: row.directoryId, ...pin };
@@ -194,11 +206,11 @@ async function bindAttempt(
   });
 }
 
-async function checkPayload(name: string, pin: Pin, links: bigint) {
+async function checkPayload(name: string, pin: Pin, links: bigint, allowEmpty = false) {
   const file = await lstat(name, { bigint: true });
   if (!file.isFile() || file.dev !== pin.dev || file.ino !== pin.ino || file.nlink !== links
     || file.uid !== BigInt(process.geteuid!()) || (file.mode & 0o7777n) !== 0o600n
-    || file.size < 1n || file.size > 65536n) throw new Error('Unsafe export payload');
+    || (!allowEmpty && file.size === 0n) || file.size > 65536n) throw new Error('Unsafe export payload');
 }
 
 // Keep the seal and part as witnesses across an uncertain COMMIT. Never
@@ -215,12 +227,12 @@ async function promoteSealed(root: string, row: Attempt) {
     const inode = await lstat(seal, { bigint: true });
     if (inode.dev !== pin.dev) throw new Error('Foreign export device');
     const retry = (await readdir(path)).includes('payload.json');
-    await checkPayload(part, inode, retry ? 3n : 2n);
-    await checkPayload(seal, inode, retry ? 3n : 2n);
+    const origin = join(path, '.origin');
+    for (const name of [part, origin, seal]) await checkPayload(name, inode, retry ? 4n : 3n);
     if (!retry) await link(seal, final);
     // Also completes a retry after an interruption between link and fsync.
     await dir.sync();
-    for (const name of [part, seal, final]) await checkPayload(name, inode, 3n);
+    for (const name of [part, origin, seal, final]) await checkPayload(name, inode, 4n);
   } finally { await dir.close(); }
 }
 
@@ -251,7 +263,7 @@ export async function bindDurablePublication({ pool }: DbHandle, root: string, p
 }
 
 // Only the cleaner can create a discard link in this cooperative private root.
-// Persist it before removing any witness. Remove final, part, seal in order,
+// Persist it before removing any witness. Remove names in reverse creation order,
 // syncing every prefix so recovery never has to adopt a lone part or seal.
 async function removeContent(root: string, row: Attempt, pin: Pin) {
   const path = await namespace(root, row.directoryId, pin, 'cleanup');
@@ -263,22 +275,30 @@ async function removeContent(root: string, row: Attempt, pin: Pin) {
       return 'empty' as const;
     }
     const pending = names.find(name => name.startsWith('.discard-'));
-    const inode = await lstat(join(path, pending ?? '.sealed'), { bigint: true });
+    // New forms have 2 (partial), 3 (sealed) or 4 (promoted) links.
+    // Preserve cleanup of legacy sealed pairs/triples and their old unlink order.
+    // With a discard witness only an exact suffix plus that one link is valid.
+    const hasOrigin = names.includes('.origin');
+    const source = join(path, hasOrigin ? '.origin' : '.sealed');
+    const inode = await lstat(pending ? join(path, pending) : source, { bigint: true });
     const discard = `.discard-${row.directoryId}-${inode.dev}-${inode.ino}`;
-    const order = ['payload.json', 'payload.part', '.sealed'];
+    const order = hasOrigin
+      ? ['payload.json', '.sealed', 'payload.part', '.origin']
+      : ['payload.json', 'payload.part', '.sealed'];
+    const allowEmpty = !names.includes('.sealed') && (hasOrigin || names.length === 1);
     const remaining = order.filter(name => names.includes(name));
     const suffix = order.slice(order.length - remaining.length);
     if (inode.dev !== pin.dev || (pending ? pending !== discard : remaining.length < 2)
       || names.length !== remaining.length + Number(!!pending)
       || remaining.some((name, i) => name !== suffix[i])) throw new Error('Ambiguous export contents');
-    for (const name of names) await checkPayload(join(path, name), inode, BigInt(names.length));
+    for (const name of names) await checkPayload(join(path, name), inode, BigInt(names.length), allowEmpty);
     const witness = join(path, discard);
-    if (!pending) await link(join(path, '.sealed'), witness);
+    if (!pending) await link(source, witness);
     await dir.sync();
     let links = BigInt(remaining.length + 1);
     for (const name of [...remaining, discard]) {
-      await checkPayload(witness, inode, links);
-      await checkPayload(join(path, name), inode, links);
+      await checkPayload(witness, inode, links, allowEmpty);
+      await checkPayload(join(path, name), inode, links, allowEmpty);
       await unlink(join(path, name));
       await dir.sync();
       links--;
