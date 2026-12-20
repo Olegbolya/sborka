@@ -1,6 +1,6 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { claimAccountExport, enqueueAccountExport, listAccountExportCandidates, publishAccountExport, registerAccountExportAttempt } from '../src/account-export-queue.js';
+import { claimAccountExport, enqueueAccountExport, listAccountExportCandidates, listAccountExportCleanupCandidates, publishAccountExport, registerAccountExportAttempt } from '../src/account-export-queue.js';
 import { accountExportAttempts as registry, accountExportJobs as jobs, users } from '../src/schema/index.js';
 import { createTestDb, TEST_BASE_URL, type TestDb } from './helpers.js';
 
@@ -45,6 +45,36 @@ describe('очередь выгрузки аккаунта', () => {
     expect(await claimAccountExport(db, queued, old!.id)).toBeNull();
     expect((await read(old!.id))?.status).toBe('FAILED');
     expect((await claimAccountExport(db, expired, lost!.id))?.attempts).toBe(2);
+  });
+
+  it('находит кандидатов уборки по страницам, не затрагивая READY и текущую попытку', async () => {
+    const db = t.db;
+    const user = await owner();
+    const [ready, revoked, failed, running] = [1, 2, 3, 4].map((n) => 'cleanup-job-000' + n);
+    const until = sql`now() + interval '10 minutes'`;
+    await db.insert(jobs).values([
+      { id: ready!, ownerId: user, status: 'READY', attempts: 2 },
+      { id: revoked!, ownerId: null, status: 'REVOKED', attempts: 2 },
+      { id: failed!, ownerId: user, status: 'FAILED', attempts: 1 },
+      { id: running!, ownerId: user, status: 'RUNNING', attempts: 2, leaseUntil: until, prepareUntil: until },
+    ]);
+    const pairs = [[ready!, 1], [ready!, 2], [revoked!, 1], [revoked!, 2], [failed!, 1], [running!, 1], [running!, 2]] as const;
+    for (const [jobId, generation] of pairs) {
+      await db.insert(registry).values({ jobId, generation });
+      if (jobId !== failed) {
+        await db.update(registry).set({ directoryDev: '1', directoryIno: '2' })
+          .where(and(eq(registry.jobId, jobId), eq(registry.generation, generation)));
+      }
+    }
+    const before = await Promise.all([ready!, revoked!, failed!, running!].map(read));
+    const first = await listAccountExportCleanupCandidates(db, 2);
+    expect(first).toEqual([{ jobId: ready, generation: 1 }, { jobId: revoked, generation: 1 }]);
+    const second = await listAccountExportCleanupCandidates(db, 2, first[1]);
+    expect(second).toEqual([{ jobId: revoked, generation: 2 }, { jobId: running, generation: 1 }]);
+    expect(await listAccountExportCleanupCandidates(db, 2, second[1])).toEqual([]);
+    await expect(listAccountExportCleanupCandidates(db, 33)).rejects.toThrow(RangeError);
+    await expect(listAccountExportCleanupCandidates(db, 2, { jobId: ready!, generation: 0 })).rejects.toThrow(RangeError);
+    expect(await Promise.all([ready!, revoked!, failed!, running!].map(read))).toEqual(before);
   });
 
   it('подтверждает конкретный READY, сериализует дубли и ограничивает перехваты', async () => {

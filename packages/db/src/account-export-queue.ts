@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from './client.js';
 import { accountExportAttempts as registry, accountExportJobs as jobs, users } from './schema/index.js';
 
@@ -70,6 +70,38 @@ export async function listAccountExportCandidates(db: Db, limit: number) {
       sql`(${jobs.status} = 'QUEUED' OR (${jobs.status} = 'RUNNING' AND ${jobs.leaseUntil} <= ${now}))`,
     ))
     .orderBy(jobs.createdAt, jobs.id)
+    .limit(limit);
+}
+
+type CleanupCursor = Readonly<{ jobId: string; generation: number }>;
+
+// Hints only: the filesystem cleaner must independently re-read state and
+// the immutable receipt under its slot and DB locks before touching any bytes.
+export async function listAccountExportCleanupCandidates(db: Db, limit: number, after?: CleanupCursor) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 32) {
+    throw new RangeError('Account export cleanup limit must be between 1 and 32');
+  }
+  if (after && (!/^[A-Za-z0-9_-]{16}$/.test(after.jobId)
+    || !Number.isInteger(after.generation) || after.generation < 1 || after.generation > 2_147_483_647)) {
+    throw new RangeError('Invalid account export cleanup cursor');
+  }
+  return db.select({ jobId: registry.jobId, generation: registry.generation })
+    .from(registry)
+    .innerJoin(jobs, eq(jobs.id, registry.jobId))
+    .where(and(
+      isNotNull(registry.directoryDev),
+      isNotNull(registry.directoryIno),
+      or(isNotNull(jobs.ownerId), eq(jobs.status, 'REVOKED')),
+      or(
+        lt(registry.generation, jobs.attempts),
+        and(eq(registry.generation, jobs.attempts), inArray(jobs.status, ['REVOKED', 'FAILED'])),
+      ),
+      after ? or(
+        gt(registry.jobId, after.jobId),
+        and(eq(registry.jobId, after.jobId), gt(registry.generation, after.generation)),
+      ) : undefined,
+    ))
+    .orderBy(registry.jobId, registry.generation)
     .limit(limit);
 }
 
