@@ -25,7 +25,7 @@ test('P2.5 · кабинет готовит, скачивает и отзыва�
   const otherSession = await browser.newContext({ baseURL: new URL(page.url()).origin });
   try {
     const relogin = await otherSession.newPage();
-    await loginViaEmulator(relogin, user);
+    await loginAndOnboard(relogin, user);
     await relogin.goto('/account');
     await expect(relogin.getByRole('link', { name: 'Скачать готовый файл' })).toHaveAttribute('href', href!);
     const same = await relogin.request.get(new URL(href!, relogin.url()).href);

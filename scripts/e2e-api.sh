@@ -114,7 +114,7 @@ fi
 pnpm --filter @blokum/worker start &
 WORKER_PID=$!
 if [[ "${E2E_ACCOUNT_EXPORT:-0}" == 1 ]]; then
-  NODE_ENV=test pnpm --filter @blokum/api start
+  NODE_ENV='test' pnpm --filter @blokum/api start
 else
   pnpm --filter @blokum/api start
 fi
