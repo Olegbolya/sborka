@@ -17,7 +17,8 @@ function expectedId(body: unknown): string | null | undefined {
   return expectedReadyId === null || isJobId(expectedReadyId) ? expectedReadyId : undefined;
 }
 
-// Not registered in the application. Test modules inject the closed runtime.
+// Registered only for an explicitly configured isolated application.
+// The production module rejects activation before this controller is installed.
 @Controller('auth/account/background-export')
 export class AccountExportController {
   constructor(

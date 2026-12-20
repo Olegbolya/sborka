@@ -5,7 +5,6 @@ import { createDb, schema } from '@blokum/db';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { API_PREFIX } from '../src/app.js';
-import { ACCOUNT_EXPORT_RESPONSES, AccountExportController } from '../src/auth/account-export.controller.js';
 import { bindAccountExportRuntime } from '../src/auth/account-export-runtime.js';
 import { AccountService } from '../src/auth/account.service.js';
 import { AuditLogService } from '../src/auth/audit-log.service.js';
@@ -26,16 +25,21 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
     await writeFile(slot, '', { flag: 'wx', mode: 0o600 });
     const account = new AccountService(handle.db, testConfig, null, new TotpService(handle.db, testConfig), new AuditLogService(handle.db));
     const stop = new AbortController();
-    const { responses, run } = await bindAccountExportRuntime(handle, account, {
+    const { run } = await bindAccountExportRuntime(handle, account, {
       root, pin: await stat(slot, { bigint: true }),
     }, { wait: () => { stop.abort(); return Promise.resolve(); } });
-    app = await startTestApp({
-      db: db.db,
-      extraControllers: [AccountExportController],
-      extraProviders: [{ provide: ACCOUNT_EXPORT_RESPONSES, useValue: responses }],
-    });
-    const http = request(app.http());
     const route = `/${API_PREFIX}/auth/account/background-export`;
+    app = await startTestApp({ db: handle.db, accountExportHandle: handle });
+    await request(app.http()).get(route).expect(404);
+    await app.app.close();
+    app = undefined;
+
+    const pinned = await stat(slot, { bigint: true });
+    const accountExport = { root, slotDev: String(pinned.dev), slotIno: String(pinned.ino) };
+    await expect(startTestApp({ db: db.db, accountExportHandle: handle }, { accountExport }))
+      .rejects.toThrow('requires the application database handle');
+    app = await startTestApp({ db: handle.db, accountExportHandle: handle }, { accountExport });
+    const http = request(app.http());
     const [owner, other] = await db.db.insert(schema.users).values([
       { displayName: 'Владелец' }, { displayName: 'Другой аккаунт' },
     ]).returning({ id: schema.users.id });
