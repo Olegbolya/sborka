@@ -214,3 +214,57 @@ test('P2.5 · личный кабинет сохраняет доступ к с�
   await page.reload();
   await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${newId}/download`);
 });
+
+test('P2.5 · конфликт замены и отзыв не оставляют устаревшую ссылку', async ({ page }) => {
+  await loginAndOnboard(page, freshUser('Лада'));
+  const apiPath = '**/api/v1/auth/account/background-export';
+  const oldId = 'ready-old-000001';
+  const newId = 'ready-new-000001';
+  const pendingId = 'running-00000001';
+  let currentId: string | null = oldId;
+  let deleteCalls = 0;
+  let replaceCalls = 0;
+  await page.route('**/api/v1/auth/account', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+    return route.fulfill({ json: { ...real, backgroundExportAvailable: true } });
+  });
+  const replyStatus = () => ({
+    readyId: currentId,
+    job: currentId === newId ? { id: pendingId, status: 'RUNNING' } : null,
+  });
+  await page.route(apiPath, async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: replyStatus() });
+    replaceCalls += 1;
+    expect(route.request().postDataJSON()).toEqual({ expectedReadyId: oldId });
+    currentId = newId;
+    return route.fulfill({ status: 409, json: { code: 'EXPORT_READY_CHANGED' } });
+  });
+  await page.route(`${apiPath}/${pendingId}`, (route) => route.fulfill({ json: replyStatus() }));
+  await page.route(`${apiPath}/${newId}`, async (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    deleteCalls += 1;
+    currentId = null;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/account');
+  const section = page.getByRole('group', { name: 'Фоновая выгрузка данных' });
+  const download = section.getByRole('link', { name: 'Скачать готовый файл' });
+  const remove = section.getByRole('button', { name: 'Удалить сохранённый файл' });
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${oldId}/download`);
+  await section.getByRole('button', { name: 'Подготовить новую версию' }).click();
+  await expect(section.getByRole('alert')).toContainText('выгрузка изменилась в другом сеансе');
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${newId}/download`);
+  await expect(section.getByRole('status')).toHaveText('Готовим файл…');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await remove.click();
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${newId}/download`);
+  expect(deleteCalls).toBe(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await remove.click();
+  await expect(section.getByRole('button', { name: 'Подготовить файл', exact: true })).toBeVisible();
+  await expect(download).toHaveCount(0);
+  await expect(section.getByText('Готовим файл…')).toHaveCount(0);
+  expect(deleteCalls).toBe(1);
+  expect(replaceCalls).toBe(1);
+});
