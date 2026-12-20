@@ -1,3 +1,9 @@
+import { Controller, Get, Param, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import request from 'supertest';
+import { API_PREFIX } from '../src/app.js';
+import { writeAccountExportReply } from '../src/auth/account-export-http.js';
+import { makeAccountExportResponses } from '../src/auth/account-export-responses.js';
 import { EXPORT_PAYLOAD_BYTES } from '../src/auth/account-export-payload.js';
 import { AccountController } from '../src/auth/account.controller.js';
 import { AccountService } from '../src/auth/account.service.js';
@@ -7,7 +13,7 @@ import { revokeReadyExport } from '../src/auth/account-export-revoke.js';
 import { AccountMergeService } from '../src/auth/account-merge.service.js';
 import { AuditLogService } from '../src/auth/audit-log.service.js';
 import type { OAuthService } from '../src/auth/oauth.service.js';
-import { SessionService } from '../src/auth/session.service.js';
+import { parseSessionCookie, SessionService } from '../src/auth/session.service.js';
 import type * as FileSystem from 'node:fs/promises';
 import type * as Directory from '../src/auth/account-export-directory.js';
 import { symlink, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile, readFile, unlink, link, open } from 'node:fs/promises';
@@ -19,7 +25,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
 import { bindReadyExportRead, bindExportContentCleanup, bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
 import { bindExportSlot } from '../src/auth/account-export-local-slot.js';
-import { createTestDb, TEST_BASE_URL, testConfig, type TestDb } from './helpers.js';
+import { createTestDb, startTestApp, TEST_BASE_URL, testConfig, type TestDb } from './helpers.js';
 
 vi.mock(import('../src/auth/account-export-directory.js'), async (original) => {
   const actual = await original();
@@ -548,6 +554,44 @@ it('READY доступен новому входу владельца незав
   await sessions.revoke(session.id, key.ownerId);
   expect(await readReady(token, key.jobId)).toBeNull();
   expect(await readReady(await sessions.create(key.ownerId), key.jobId)).toEqual(payload);
+});
+
+it('выдаёт старый READY по HTTP после повторного входа только его владельцу', async () => {
+  const { key, sessions, token } = await publishedSession();
+  const other = await publishedSession();
+  await t.db.update(jobs).set({ createdAt: sql`now() - interval '2 years'` }).where(eq(jobs.id, key.jobId));
+
+  const policy = makeAccountExportResponses({
+    request: () => Promise.resolve({ kind: 'inactive' }),
+    status: () => Promise.resolve(null),
+    read: readReady,
+    revoke: () => Promise.resolve(false),
+  });
+
+  @Controller('auth/account/export-test-only')
+  class DownloadFixtureController {
+    @Get(':id/download')
+    async download(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
+      writeAccountExportReply(res, await policy.download(parseSessionCookie(req.headers.cookie), id));
+    }
+  }
+
+  const app = await startTestApp({ db: t.db, extraControllers: [DownloadFixtureController] });
+  try {
+    const route = `/${API_PREFIX}/auth/account/export-test-only/${key.jobId}/download`;
+    const get = (sessionToken: string) => request(app.http()).get(route).set('Cookie', `session=${sessionToken}`);
+    const first = await get(token).expect(200).expect('Cache-Control', 'no-store');
+    expect(first.text).toBe(new TextDecoder().decode(payload));
+    await get(other.token).expect(404).expect('Cache-Control', 'no-store').expect('');
+    const session = (await sessions.validate(token))!;
+    await sessions.revoke(session.id, key.ownerId);
+    await get(token).expect(401);
+
+    const renewed = await sessions.create(key.ownerId);
+    const later = await get(renewed).expect(200).expect('Cache-Control', 'no-store')
+      .expect('Content-Disposition', 'attachment; filename="blokum-export.json"');
+    expect(later.text).toBe(first.text);
+  } finally { await app.app.close(); }
 });
 
 it.each(['expired', 'absolute', 'blocked', 'deleted'])('не выдаёт байты при %s', async kind => {
