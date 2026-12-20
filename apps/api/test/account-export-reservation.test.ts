@@ -1,3 +1,4 @@
+import { bindAccountExportRunner } from '../src/auth/account-export-runner.js';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
@@ -77,6 +78,30 @@ async function nextAttempt(ownerId: string, ready?: typeof jobs.$inferSelect) {
   const [row] = await t.db.insert(schema.accountExportAttempts).values({ jobId, generation: key.generation }).returning();
   return { key, ready, row: row!, path: join(root, row!.directoryId) };
 }
+
+it('обработчик сам находит задание и после повторного запуска не переписывает результат', async () => {
+  const db = handle.db;
+  const [owner] = await db.insert(schema.users).values({ displayName: 'Владелец очереди' }).returning();
+  const ownerId = owner!.id;
+  const job = (await enqueueAccountExport(db, ownerId, null)).job!;
+  const account = new AccountService(db, testConfig, null, new TotpService(db, testConfig), new AuditLogService(db));
+  let stop = new AbortController();
+  const run = await bindAccountExportRunner(handle, account, root, await stat(join(root, '.slot-0'), { bigint: true }), {
+    limit: 1,
+    wait: () => { stop.abort(); return Promise.resolve(); },
+  });
+  expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
+  const token = await new SessionService(db).create(ownerId);
+  const first = await readReady(token, job.id);
+  expect(first).not.toBeNull();
+  const parsed = JSON.parse(new TextDecoder().decode(first!)) as { profile: { id: string } };
+  expect(parsed.profile.id).toBe(ownerId);
+  stop = new AbortController();
+  expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
+  expect(await readReady(token, job.id)).toEqual(first);
+  const [row] = await db.select({ attempts: jobs.attempts, status: jobs.status }).from(jobs).where(eq(jobs.id, job.id));
+  expect(row).toEqual({ attempts: 1, status: 'READY' });
+});
 
 it('использует UUID реестра один раз и отклоняет неверные ключи', async () => {
   const { key, row, path } = await fixture();
