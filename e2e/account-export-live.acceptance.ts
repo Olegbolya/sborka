@@ -3,7 +3,6 @@ import { expect, test } from '@playwright/test';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 
 test('P2.5 · кабинет готовит, скачивает и отзывает файл через реальный API', async ({ page, browser }) => {
-  test.skip(process.env.E2E_ACCOUNT_EXPORT !== '1', 'Requires a disposable API and private export directory');
   test.setTimeout(60_000);
   const user = freshUser('Тая');
   await loginAndOnboard(page, user);

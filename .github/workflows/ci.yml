@@ -92,7 +92,7 @@ jobs:
         run: bash infra/ci/run.sh 'pnpm e2e ${{ matrix.projects }} --grep-invert "P-01:"'
       - name: Фоновая выгрузка через кабинет (локальный API)
         if: matrix.perf
-        run: bash infra/ci/run.sh 'E2E_ACCOUNT_EXPORT=1 pnpm e2e e2e/account-export-live.spec.ts --project=desktop-1440 --workers=1 --output=test-results-export'
+        run: bash infra/ci/run.sh 'E2E_ACCOUNT_EXPORT=1 pnpm e2e --project=export-acceptance --workers=1 --output=test-results-export'
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-export
       - name: Замеры частиц (без параллельных тестов)

@@ -55,6 +55,10 @@ export default defineConfig({
   projects: [
     { name: 'mobile-390', testIgnore: 'perf/**', use: mobile },
     { name: 'desktop-1440', testIgnore: 'perf/**', use: desktop },
+    // This project starts a separate API with private temporary storage.
+    ...(process.env.E2E_ACCOUNT_EXPORT === '1'
+      ? [{ name: 'export-acceptance', testMatch: '**/account-export-live.acceptance.ts', use: desktop }]
+      : []),
     // Frame-rate budgets of the player (SC-05: «на среднем телефоне, эмуляция CPU ×4»): the phone profile, after
     // all other tests and one at a time, so nothing else competes for the processor while frames are counted (ADR-028).
     // Safari on a phone: WebKit with the iPhone profile at the site's narrow width (without touch: the gestures of the behaviour tests are sent as touch through CDP, which only Chromium has, so here they go by mouse); Firefox on a desktop.
