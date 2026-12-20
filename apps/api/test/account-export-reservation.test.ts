@@ -93,8 +93,8 @@ it('обработчик сам находит задание и после по
   expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
   const token = await new SessionService(db).create(ownerId);
   const first = await readReady(token, job.id);
-  expect(first).not.toBeNull();
-  const parsed = JSON.parse(new TextDecoder().decode(first!)) as { profile: { id: string } };
+  if (!first) throw new Error('Expected the runner to publish a readable export');
+  const parsed = JSON.parse(new TextDecoder().decode(first)) as { profile: { id: string } };
   expect(parsed.profile.id).toBe(ownerId);
   stop = new AbortController();
   expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
