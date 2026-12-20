@@ -12,6 +12,7 @@ test.describe('A-03, A-04, A-05, D-10 · Аккаунт работает чер�
     await page.goto('/account');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('аккаунт');
     await expect(page.getByLabel('Отображаемое имя')).toHaveValue(user.name);
+    await expect(page.getByRole('group', { name: 'Фоновая выгрузка данных' })).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Активные сеансы' }).getByRole('listitem')).toHaveCount(1);
     const history = page.getByRole('list', { name: 'История согласий' });
     await expect(history.getByRole('listitem')).toHaveCount(2);
@@ -176,4 +177,40 @@ test.describe('A-03, A-04, A-05, D-10 · Аккаунт работает чер�
     await expect(page.getByRole('button', { name: 'Удалить аккаунт' })).toBeVisible();
     expect((await (await page.request.get('/api/v1/auth/account')).json()).status).toBe('ACTIVE');
   });
+});
+
+test('P2.5 · личный кабинет сохраняет доступ к старому файлу во время замены', async ({ page }) => {
+  await loginAndOnboard(page, freshUser('Рая'));
+  const apiPath = '**/api/v1/auth/account/background-export';
+  const oldId = 'ready-old-000001';
+  const newId = 'ready-new-000001';
+  let preparing = false;
+  let completed = false;
+  await page.route('**/api/v1/auth/account', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const real = (await (await route.fetch()).json()) as Record<string, unknown>;
+    return route.fulfill({ json: { ...real, backgroundExportAvailable: true } });
+  });
+  const replyStatus = () => ({
+    readyId: completed ? newId : oldId,
+    job: preparing ? { id: newId, status: completed ? 'READY' : 'RUNNING' } : null,
+  });
+  await page.route(apiPath, async (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: replyStatus() });
+    expect(route.request().postDataJSON()).toEqual({ expectedReadyId: oldId });
+    preparing = true;
+    return route.fulfill({ status: 202, json: { id: newId, status: 'QUEUED' } });
+  });
+  await page.route(`${apiPath}/${newId}`, (route) => route.fulfill({ json: replyStatus() }));
+  await page.goto('/account');
+  const section = page.getByRole('group', { name: 'Фоновая выгрузка данных' });
+  const download = section.getByRole('link', { name: 'Скачать готовый файл' });
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${oldId}/download`);
+  await section.getByRole('button', { name: 'Подготовить новую версию' }).click();
+  await expect(section.getByRole('status')).toHaveText('Готовим файл…');
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${oldId}/download`);
+  completed = true;
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${newId}/download`, { timeout: 8000 });
+  await page.reload();
+  await expect(download).toHaveAttribute('href', `/api/v1/auth/account/background-export/${newId}/download`);
 });

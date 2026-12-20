@@ -2,6 +2,7 @@
 import { clearClipboard } from '../../lib/editor/clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { api, apiRaw, errorText, isApiError } from '../../lib/api-browser';
+import { BackgroundExport } from '../../components/account/BackgroundExport';
 import { VkSettings } from '../../components/account/VkSettings';
 import { PlanStatus } from '../../components/account/PlanStatus';
 import { ThemeSetting } from '../../components/account/ThemeSetting';
@@ -32,6 +33,7 @@ const s = {
 interface Profile {
   id: string;
   emailAvailable: boolean;
+  backgroundExportAvailable?: true;
   displayName: string;
   email: string | null;
   emailVerifiedAt: string | null;
@@ -327,6 +329,9 @@ export default function AccountPage() {
           Выгрузить данные
         </button>
         <p style={s.notice}>Скачайте все свои данные в формате JSON.</p>
+        {!deleted && profile.backgroundExportAvailable === true && (
+          <BackgroundExport key={profile.id} buttonStyle={s.btnSecondary} rowStyle={s.row} />
+        )}
       </section>
 
       {!deleted && (

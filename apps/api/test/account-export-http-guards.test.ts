@@ -20,8 +20,14 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
     const slot = join(root, '.slot-0');
     await writeFile(slot, '', { flag: 'wx', mode: 0o600 });
     const route = `/${API_PREFIX}/auth/account/background-export`;
+    const [owner, other] = await db.db.insert(schema.users).values([
+      { displayName: 'Владелец' }, { displayName: 'Другой аккаунт' },
+    ]).returning({ id: schema.users.id });
     app = await startTestApp({ db: handle.db, accountExportHandle: handle });
-    await request(app.http()).get(route).expect(404);
+    const disabledCookie = `session=${await app.app.get(SessionService).create(owner!.id)}`;
+    await request(app.http()).get(route).set('Cookie', disabledCookie).expect(404);
+    const disabledProfile = await request(app.http()).get(`/${API_PREFIX}/auth/account`).set('Cookie', disabledCookie).expect(200);
+    expect(disabledProfile.body).not.toHaveProperty('backgroundExportAvailable');
     await app.app.close();
     app = undefined;
 
@@ -31,13 +37,12 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
       .rejects.toThrow('requires the application database handle');
     app = await startTestApp({ db: handle.db, accountExportHandle: handle }, { accountExport });
     const http = request(app.http());
-    const [owner, other] = await db.db.insert(schema.users).values([
-      { displayName: 'Владелец' }, { displayName: 'Другой аккаунт' },
-    ]).returning({ id: schema.users.id });
     const sessions = app.app.get(SessionService);
     const ownerCookie = `session=${await sessions.create(owner!.id)}`;
     const otherCookie = `session=${await sessions.create(other!.id)}`;
     const origin = testConfig.allowedOrigins[0]!;
+    const enabledProfile = await http.get(`/${API_PREFIX}/auth/account`).set('Cookie', ownerCookie).expect(200);
+    expect(enabledProfile.body).toHaveProperty('backgroundExportAvailable', true);
 
     await http.post(route).set('Origin', origin).send({ expectedReadyId: null }).expect(401);
     await http.post(route).set('Cookie', ownerCookie).send({ expectedReadyId: null }).expect(403);
