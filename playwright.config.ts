@@ -72,7 +72,7 @@ export default defineConfig({
       // A-01 (ADR-034): login is tested through the development provider emulator, so the real API and its database run.
       command: 'bash scripts/e2e-api.sh',
       url: `http://127.0.0.1:${apiPort}/api/v1/health`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !process.env.CI && process.env.E2E_ACCOUNT_EXPORT !== '1',
       timeout: 180_000,
       env: {
         DATABASE_URL: e2eDatabaseUrl,
