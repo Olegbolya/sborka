@@ -3,13 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDb, schema } from '@blokum/db';
 import request from 'supertest';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { API_PREFIX } from '../src/app.js';
-import { bindAccountExportRuntime } from '../src/auth/account-export-runtime.js';
-import { AccountService } from '../src/auth/account.service.js';
-import { AuditLogService } from '../src/auth/audit-log.service.js';
 import { SessionService } from '../src/auth/session.service.js';
-import { TotpService } from '../src/auth/totp.service.js';
 import { createTestDb, startTestApp, testConfig, type TestApp } from './helpers.js';
 
 it('проверяет закрытые HTTP-маршруты выгрузки, защиту и прежнее скачивание', async () => {
@@ -23,11 +19,6 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
     await mkdir(root, { mode: 0o700 });
     const slot = join(root, '.slot-0');
     await writeFile(slot, '', { flag: 'wx', mode: 0o600 });
-    const account = new AccountService(handle.db, testConfig, null, new TotpService(handle.db, testConfig), new AuditLogService(handle.db));
-    const stop = new AbortController();
-    const { run } = await bindAccountExportRuntime(handle, account, {
-      root, pin: await stat(slot, { bigint: true }),
-    }, { wait: () => { stop.abort(); return Promise.resolve(); } });
     const route = `/${API_PREFIX}/auth/account/background-export`;
     app = await startTestApp({ db: handle.db, accountExportHandle: handle });
     await request(app.http()).get(route).expect(404);
@@ -58,12 +49,16 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
       .send({ expectedReadyId: null }).expect(202).expect('Cache-Control', 'no-store');
     const { id } = queued.body as { id: string };
     expect(id).toMatch(/^[A-Za-z0-9_-]{16}$/);
-    await http.get(route).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store')
-      .expect({ readyId: null, job: { id, status: 'QUEUED' } });
+    const latest = await http.get(route).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store');
+    const state = latest.body as { readyId: string | null; job: { id: string } | null };
+    expect(state.job?.id ?? state.readyId).toBe(id);
     await http.get(`${route}/${id}`).set('Cookie', otherCookie).expect(200).expect('Cache-Control', 'no-store')
       .expect({ readyId: null, job: null });
 
-    expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
+    await vi.waitFor(async () => {
+      const status = await http.get(`${route}/${id}`).set('Cookie', ownerCookie).expect(200);
+      expect(status.body).toEqual({ readyId: id, job: { id, status: 'READY' } });
+    }, { timeout: 20_000, interval: 200 });
     const download = `${route}/${id}/download`;
     await http.get(download).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store')
       .expect('Content-Disposition', 'attachment; filename="blokum-export.json"');
@@ -81,4 +76,4 @@ it('проверяет закрытые HTTP-маршруты выгрузки, 
       }
     }
   }
-});
+}, 30_000);

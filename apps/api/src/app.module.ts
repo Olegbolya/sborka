@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { type Alerts, type Logger } from '@blokum/observability';
 import { type Db, type DbHandle } from '@blokum/db';
 import { ACCOUNT_EXPORT_RESPONSES, AccountExportController } from './auth/account-export.controller.js';
+import { ACCOUNT_EXPORT_RUNTIME, AccountExportLifecycle, type AccountExportRuntime } from './auth/account-export-lifecycle.js';
 import { bindAccountExportRuntime } from './auth/account-export-runtime.js';
 import { type ApiConfig } from './config.js';
 import { HealthController, type HealthProbes } from './health/health.controller.js';
@@ -126,14 +127,22 @@ export class AppModule {
         LegalDocumentService,
         ConsentService,
         AccountService,
-        ...(exportSettings && exportHandle ? [{
-          provide: ACCOUNT_EXPORT_RESPONSES,
-          inject: [AccountService],
-          useFactory: async (account: AccountService) => (await bindAccountExportRuntime(exportHandle, account, {
-            root: exportSettings.root,
-            pin: { dev: BigInt(exportSettings.slotDev), ino: BigInt(exportSettings.slotIno) },
-          })).responses,
-        }] : []),
+        ...(exportSettings && exportHandle ? [
+          {
+            provide: ACCOUNT_EXPORT_RUNTIME,
+            inject: [AccountService],
+            useFactory: (account: AccountService) => bindAccountExportRuntime(exportHandle, account, {
+              root: exportSettings.root,
+              pin: { dev: BigInt(exportSettings.slotDev), ino: BigInt(exportSettings.slotIno) },
+            }),
+          },
+          {
+            provide: ACCOUNT_EXPORT_RESPONSES,
+            inject: [ACCOUNT_EXPORT_RUNTIME],
+            useFactory: (runtime: AccountExportRuntime) => runtime.responses,
+          },
+          AccountExportLifecycle,
+        ] : []),
         AccountMergeService,
         TotpService,
         AuditLogService,
