@@ -3,12 +3,12 @@ import { makeAccountExportPass } from '../src/auth/account-export-pass.js';
 
 describe('ограниченный проход очереди выгрузок', () => {
   it('обрабатывает уникальные ID по одному, после ошибки продолжает без повтора', async () => {
-    const list = vi.fn(async () => ['a', 'a', 'b', 'c', 'd', 'outside'].map((id) => ({ id })));
-    const processOne = vi.fn(async (id: string) => {
-      if (id === 'a') throw new Error('synthetic ambiguous commit');
-      if (id === 'b') return 'published' as const;
-      if (id === 'c') return 'too-large' as const;
-      return 'stale' as const;
+    const list = vi.fn(() => Promise.resolve(['a', 'a', 'b', 'c', 'd', 'outside'].map((id) => ({ id }))));
+    const processOne = vi.fn((id: string) => {
+      if (id === 'a') return Promise.reject(new Error('synthetic ambiguous commit'));
+      if (id === 'b') return Promise.resolve('published' as const);
+      if (id === 'c') return Promise.resolve('too-large' as const);
+      return Promise.resolve('stale' as const);
     });
     const pass = makeAccountExportPass(list, processOne, 5);
     expect(await pass()).toEqual({ considered: 4, published: 1, skipped: 1, failed: 2 });
@@ -22,7 +22,7 @@ describe('ограниченный проход очереди выгрузок'
     const pending = new Promise<Array<{ id: string }>>((_, r) => { reject = r; });
     const list = vi.fn<() => Promise<Array<{ id: string }>>>()
       .mockImplementationOnce(() => pending).mockResolvedValue([]);
-    const run = vi.fn(async () => 'published' as const);
+    const run = vi.fn(() => Promise.resolve('published' as const));
     const pass = makeAccountExportPass(list, run);
     const first = pass();
     expect(await pass()).toBeNull();

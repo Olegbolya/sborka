@@ -2,9 +2,9 @@ import { expect, it, vi } from 'vitest';
 import { makeAccountExportResponses } from '../src/auth/account-export-responses.js';
 
 it('не вызывает мутации без сессии и подтверждения CSRF, не раскрывает детали отказа', async () => {
-  const request = vi.fn(async () => ({ kind: 'created' as const, job: { id: 'opaque', status: 'QUEUED' as const } }));
-  const revoke = vi.fn(async () => false);
-  const api = makeAccountExportResponses({ request, revoke, status: async () => null, read: async () => null });
+  const request = vi.fn(() => Promise.resolve({ kind: 'created' as const, job: { id: 'opaque', status: 'QUEUED' as const } }));
+  const revoke = vi.fn(() => Promise.resolve(false));
+  const api = makeAccountExportResponses({ request, revoke, status: () => Promise.resolve(null), read: () => Promise.resolve(null) });
   expect((await api.request(null, null, true)).status).toBe(401);
   expect((await api.request('session', null, false)).status).toBe(403);
   expect((await api.remove('session', 'opaque', false)).status).toBe(403);
@@ -20,11 +20,11 @@ it('не вызывает мутации без сессии и подтверж
 it('скачивает исходные байты, не кеширует и не раскрывает внутреннюю ошибку', async () => {
   const bytes = new TextEncoder().encode('{"пример":1}');
   const api = makeAccountExportResponses({
-    request: async () => ({ kind: 'conflict' }), revoke: async () => true,
-    status: async () => ({ readyId: 'private-id', job: null }),
-    read: async (_token, id) => {
-      if (id === 'broken') throw new Error('synthetic internal path and credentials');
-      return bytes;
+    request: () => Promise.resolve({ kind: 'conflict' as const }), revoke: () => Promise.resolve(true),
+    status: () => Promise.resolve({ readyId: 'private-id', job: null }),
+    read: (_token, id) => {
+      if (id === 'broken') return Promise.reject(new Error('synthetic internal path and credentials'));
+      return Promise.resolve(bytes);
     },
   });
   const result = await api.download('session', 'private-id');
@@ -41,11 +41,11 @@ it('скачивает исходные байты, не кеширует и н�
 });
 
 it('явно ограничивает поля статуса и требует строгое подтверждение CSRF', async () => {
-  const request = vi.fn(async () => ({ kind: 'created' as const, job: { id: 'opaque', status: 'QUEUED' as const } }));
-  const revoke = vi.fn(async () => true);
+  const request = vi.fn(() => Promise.resolve({ kind: 'created' as const, job: { id: 'opaque', status: 'QUEUED' as const } }));
+  const revoke = vi.fn(() => Promise.resolve(true));
   const api = makeAccountExportResponses({
-    request, revoke, read: async () => null,
-    status: async () => ({
+    request, revoke, read: () => Promise.resolve(null),
+    status: () => Promise.resolve({
       readyId: 'old', ownerId: 'not-for-response',
       job: { id: 'opaque', status: 'QUEUED' as const, path: 'not-for-response' },
     }),
