@@ -1,3 +1,5 @@
+import { accountExportStartup, type AccountExportStartup } from './auth/account-export-config.js';
+
 export interface ApiConfig {
   port: number;
   host: string;
@@ -18,6 +20,7 @@ export interface ApiConfig {
   oauthLive: boolean;
   /** Release gate: reject account merges while prefix-aware workers roll out. */
   accountMergePaused?: boolean;
+  accountExport?: AccountExportStartup;
   oauthBaseUrl: string;
   /** Frontend URL for post-login redirect. */
   webUrl: string;
@@ -102,6 +105,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (production && !env.TOTP_SECRET_KEY) throw new Error('Не задан TOTP_SECRET_KEY (в рабочей среде он обязателен)');
   if (env.TOTP_SECRET_KEY && !/^[0-9a-f]{64}$/i.test(env.TOTP_SECRET_KEY)) throw new Error('TOTP_SECRET_KEY — 64 шестнадцатеричных символа');
   const apiPort = env.API_PORT ?? env.PORT ?? '3100';
+  const accountExport = accountExportStartup(env);
   const selfBaseUrl = `http://${env.API_HOST ?? '127.0.0.1'}:${apiPort}`;
   return {
     port: parsed,
@@ -122,6 +126,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...vkConfig(env),
     phoneLogin: env.PHONE_LOGIN === '1',
     accountMergePaused: mergePause === '1',
+    ...(accountExport ? { accountExport } : {}),
     adminPhone: env.ADMIN_PHONE ?? '',
     adminAccounts: (env.ADMIN_ACCOUNTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
     ...(env.ADMIN_LOGIN?.trim() && env.ADMIN_PASSWORD ? { adminBootstrap: { login: env.ADMIN_LOGIN.trim().toLowerCase(), password: env.ADMIN_PASSWORD } } : {}),
