@@ -1,45 +1,41 @@
-import { Controller, Get, Param, Post, Req, Res } from '@nestjs/common';
-import type { Request, Response } from 'express';
-import { schema } from '@blokum/db';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createDb, schema } from '@blokum/db';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { API_PREFIX } from '../src/app.js';
-import { writeAccountExportReply } from '../src/auth/account-export-http.js';
-import { requestAccountExport } from '../src/auth/account-export-request.js';
-import { makeAccountExportResponses } from '../src/auth/account-export-responses.js';
-import { getAccountExportStatus } from '../src/auth/account-export-status.js';
-import { parseSessionCookie, SessionService } from '../src/auth/session.service.js';
+import { ACCOUNT_EXPORT_RESPONSES, AccountExportController } from '../src/auth/account-export.controller.js';
+import { bindAccountExportRuntime } from '../src/auth/account-export-runtime.js';
+import { AccountService } from '../src/auth/account.service.js';
+import { AuditLogService } from '../src/auth/audit-log.service.js';
+import { SessionService } from '../src/auth/session.service.js';
+import { TotpService } from '../src/auth/totp.service.js';
 import { createTestDb, startTestApp, testConfig, type TestApp } from './helpers.js';
 
-it('проверяет сессию, CSRF и владельца на тестовом HTTP-маршруте выгрузки', async () => {
+it('проверяет закрытые HTTP-маршруты выгрузки, защиту и прежнее скачивание', async () => {
   const db = await createTestDb();
+  const handle = createDb(db.url);
   let app: TestApp | undefined;
+  let temp: string | undefined;
   try {
-    const policy = makeAccountExportResponses({
-      request: (token, expected) => requestAccountExport(db, token, expected),
-      status: (token, id) => getAccountExportStatus(db, token, id),
-      read: () => Promise.resolve(null),
-      revoke: () => Promise.resolve(false),
+    temp = await mkdtemp(join(await realpath(tmpdir()), 'export-http-'));
+    const root = join(temp, 'account-exports');
+    await mkdir(root, { mode: 0o700 });
+    const slot = join(root, '.slot-0');
+    await writeFile(slot, '', { flag: 'wx', mode: 0o600 });
+    const account = new AccountService(handle.db, testConfig, null, new TotpService(handle.db, testConfig), new AuditLogService(handle.db));
+    const stop = new AbortController();
+    const { responses, run } = await bindAccountExportRuntime(handle, account, {
+      root, pin: await stat(slot, { bigint: true }),
+    }, { wait: () => { stop.abort(); return Promise.resolve(); } });
+    app = await startTestApp({
+      db: db.db,
+      extraControllers: [AccountExportController],
+      extraProviders: [{ provide: ACCOUNT_EXPORT_RESPONSES, useValue: responses }],
     });
-
-    // This controller exists only here. The real application installs the
-    // global guards before reaching it, just as on the existing account route.
-    @Controller('auth/account/export-test-only')
-    class FixtureController {
-      @Post()
-      async enqueue(@Req() req: Request, @Res() res: Response): Promise<void> {
-        writeAccountExportReply(res, await policy.request(parseSessionCookie(req.headers.cookie), null, true));
-      }
-
-      @Get(':id')
-      async state(@Param('id') id: string, @Req() req: Request, @Res() res: Response): Promise<void> {
-        writeAccountExportReply(res, await policy.status(parseSessionCookie(req.headers.cookie), id));
-      }
-    }
-
-    app = await startTestApp({ db: db.db, extraControllers: [FixtureController] });
     const http = request(app.http());
-    const route = `/${API_PREFIX}/auth/account/export-test-only`;
+    const route = `/${API_PREFIX}/auth/account/background-export`;
     const [owner, other] = await db.db.insert(schema.users).values([
       { displayName: 'Владелец' }, { displayName: 'Другой аккаунт' },
     ]).returning({ id: schema.users.id });
@@ -48,22 +44,37 @@ it('проверяет сессию, CSRF и владельца на тесто�
     const otherCookie = `session=${await sessions.create(other!.id)}`;
     const origin = testConfig.allowedOrigins[0]!;
 
-    await http.post(route).set('Origin', origin).expect(401);
-    await http.post(route).set('Cookie', ownerCookie).expect(403);
+    await http.post(route).set('Origin', origin).send({ expectedReadyId: null }).expect(401);
+    await http.post(route).set('Cookie', ownerCookie).send({ expectedReadyId: null }).expect(403);
+    await http.post(route).set('Cookie', ownerCookie).set('Origin', origin).send({})
+      .expect(400).expect('Cache-Control', 'no-store');
     expect(await db.db.select({ id: schema.accountExportJobs.id }).from(schema.accountExportJobs)).toEqual([]);
 
     const queued = await http.post(route).set('Cookie', ownerCookie).set('Origin', origin)
-      .expect(202).expect('Cache-Control', 'no-store');
+      .send({ expectedReadyId: null }).expect(202).expect('Cache-Control', 'no-store');
     const { id } = queued.body as { id: string };
     expect(id).toMatch(/^[A-Za-z0-9_-]{16}$/);
-    await http.get(`${route}/${id}`).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store')
+    await http.get(route).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store')
       .expect({ readyId: null, job: { id, status: 'QUEUED' } });
     await http.get(`${route}/${id}`).set('Cookie', otherCookie).expect(200).expect('Cache-Control', 'no-store')
       .expect({ readyId: null, job: null });
 
+    expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
+    const download = `${route}/${id}/download`;
+    await http.get(download).set('Cookie', ownerCookie).expect(200).expect('Cache-Control', 'no-store')
+      .expect('Content-Disposition', 'attachment; filename="blokum-export.json"');
+    await http.get(download).set('Cookie', otherCookie).expect(404);
+    await http.delete(`${route}/${id}`).set('Cookie', ownerCookie).expect(403);
+    await http.delete(`${route}/${id}`).set('Cookie', otherCookie).set('Origin', origin).expect(404);
+    await http.delete(`${route}/${id}`).set('Cookie', ownerCookie).set('Origin', origin).expect(204);
+    await http.get(download).set('Cookie', ownerCookie).expect(404);
     await http.post(`/${API_PREFIX}/auth/account/export`).set('Cookie', ownerCookie).set('Origin', origin)
       .expect(200).expect('Content-Disposition', /attachment; filename="blokum-export-/);
   } finally {
-    try { await app?.app.close(); } finally { await db.drop(); }
+    try { await app?.app.close(); } finally {
+      try { await handle.close(); } finally {
+        try { await db.drop(); } finally { if (temp) await rm(temp, { recursive: true, force: true }); }
+      }
+    }
   }
 });
