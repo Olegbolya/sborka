@@ -1,4 +1,4 @@
-import { bindAccountExportRunner } from '../src/auth/account-export-runner.js';
+import { bindAccountExportRuntime } from '../src/auth/account-export-runtime.js';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
@@ -79,29 +79,42 @@ async function nextAttempt(ownerId: string, ready?: typeof jobs.$inferSelect) {
   return { key, ready, row: row!, path: join(root, row!.directoryId) };
 }
 
-it('обработчик сам находит задание и после повторного запуска не переписывает результат', async () => {
+it('обработчик публикует своё задание, повтор не меняет байты, отзыв закрывает скачивание', async () => {
   const db = handle.db;
   const [owner] = await db.insert(schema.users).values({ displayName: 'Владелец очереди' }).returning();
   const ownerId = owner!.id;
-  const job = (await enqueueAccountExport(db, ownerId, null)).job!;
+  const token = await new SessionService(db).create(ownerId);
   const account = new AccountService(db, testConfig, null, new TotpService(db, testConfig), new AuditLogService(db));
   let stop = new AbortController();
-  const run = await bindAccountExportRunner(handle, account, root, await stat(join(root, '.slot-0'), { bigint: true }), {
+  const pin = await stat(join(root, '.slot-0'), { bigint: true });
+  await expect(bindAccountExportRuntime(handle, account, { root, pin: { dev: pin.dev, ino: pin.ino + 1n } }))
+    .rejects.toThrow('Unverified local export slot');
+  const { run, responses } = await bindAccountExportRuntime(handle, account, { root, pin }, {
     limit: 1,
     wait: () => { stop.abort(); return Promise.resolve(); },
   });
+  expect((await responses.request(token, null, false)).status).toBe(403);
+  const queued = await responses.request(token, null, true);
+  expect(queued.status).toBe(202);
+  const { id } = queued.body as { id: string };
+  expect((await responses.download(token, id)).status).toBe(404);
+
   expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
-  const token = await new SessionService(db).create(ownerId);
-  const first = await readReady(token, job.id);
-  if (!first) throw new Error('Expected the runner to publish a readable export');
-  const parsed = JSON.parse(new TextDecoder().decode(first)) as { profile: { id: string } };
+  expect((await responses.status(token, id)).body).toEqual({ readyId: id, job: { id, status: 'READY' } });
+  const first = await responses.download(token, id);
+  expect(first.status).toBe(200);
+  if (!(first.body instanceof Uint8Array)) throw new Error('Expected export bytes');
+  const parsed = JSON.parse(new TextDecoder().decode(first.body)) as { profile: { id: string } };
   expect(parsed.profile.id).toBe(ownerId);
   stop = new AbortController();
   expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
-  expect(await readReady(token, job.id)).toEqual(first);
-  const [row] = await db.select({ attempts: jobs.attempts, status: jobs.status }).from(jobs).where(eq(jobs.id, job.id));
+  expect((await responses.download(token, id)).body).toEqual(first.body);
+  const [row] = await db.select({ attempts: jobs.attempts, status: jobs.status }).from(jobs).where(eq(jobs.id, id));
   expect(row).toEqual({ attempts: 1, status: 'READY' });
+  expect((await responses.remove(token, id, true)).status).toBe(204);
+  expect((await responses.download(token, id)).status).toBe(404);
 });
+
 
 it('использует UUID реестра один раз и отклоняет неверные ключи', async () => {
   const { key, row, path } = await fixture();
