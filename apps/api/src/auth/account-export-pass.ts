@@ -8,14 +8,15 @@ export function makeAccountExportPass(list: ListCandidates, processOne: ProcessO
   if (!Number.isInteger(limit) || limit < 1 || limit > 8) throw new RangeError('Invalid export pass limit');
   let running = false;
 
-  return async () => {
-    if (running) return null;
+  return async (signal?: AbortSignal) => {
+    if (running || signal?.aborted) return null;
     running = true;
     try {
       const summary = { considered: 0, published: 0, skipped: 0, failed: 0 };
       const candidates = await list(limit);
       const seen = new Set<string>();
       for (const { id } of candidates.slice(0, limit)) {
+        if (signal?.aborted) break;
         if (seen.has(id)) continue;
         seen.add(id);
         summary.considered++;
