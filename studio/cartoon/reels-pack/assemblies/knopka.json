@@ -1,0 +1,754 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Заявление на пятницу: нажми «ДА»",
+    "description": "Интерактивная ловушка с убегающей кнопкой — проверь реакцию и отправь коллеге."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [],
+  "rules": [],
+  "screens": [
+    {
+      "id": "5fgdhc9v2s6s49vy",
+      "name": "Заявление",
+      "kind": "content",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "juqsx9mszbwub6gh",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 92,
+            "w": 342,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ЗАЯВЛЕНИЕ НА ПЯТНИЦУ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "ufsfsd8fepgk55y2",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 162,
+            "w": 342,
+            "h": 108,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Отпустить вас домой в 14:00 с сохранением премии?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "a2bw7mrt79w27yky",
+          "name": "ДА, ИДУ ДОМОЙ!",
+          "frame": {
+            "x": 65,
+            "y": 318,
+            "w": 260,
+            "h": 66,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ДА, ИДУ ДОМОЙ!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [
+            {
+              "kind": "flee",
+              "distance": 135,
+              "speed": 1.6,
+              "times": 5
+            }
+          ],
+          "rules": [
+            {
+              "id": "sgxyvkqtvr4cmvb3",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "a2bw7mrt79w27yky"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "screen",
+                  "screenId": "58wysyzdpm65skbh"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        },
+        {
+          "id": "jzzkedf8caxy5keh",
+          "name": "Я обожаю работать в выходные",
+          "frame": {
+            "x": 35,
+            "y": 520,
+            "w": 320,
+            "h": 62,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Я обожаю работать в выходные"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "tekpbv9tnt5spwnr",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "jzzkedf8caxy5keh"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "screen",
+                  "screenId": "t49ag6cydfmunecq"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "t49ag6cydfmunecq",
+      "name": "Ловушка",
+      "kind": "content",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "f367j46f98qdsewv",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 140,
+            "w": 342,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ПОПАЛИСЬ!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "h9wt4wmzmmsdmw44",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 230,
+            "w": 342,
+            "h": 130,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Отдел кадров записал: вы добровольно вызвались дежурить в субботу и поливать фикус."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "ykk53yupxs4qga45",
+          "name": "Отменить! Поймать «ДА»",
+          "frame": {
+            "x": 45,
+            "y": 420,
+            "w": 300,
+            "h": 66,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Отменить! Поймать «ДА»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "25x8n3de4xa4zjwz",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "ykk53yupxs4qga45"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "screen",
+                  "screenId": "5fgdhc9v2s6s49vy"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "58wysyzdpm65skbh",
+      "name": "Поймали!",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "xwwsvyycwmu85kmw",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 140,
+            "w": 342,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "РЕАКЦИЯ МАНГУСТА!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "yhg4xjvphu99qpm2",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 230,
+            "w": 342,
+            "h": 130,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Вы всё-таки поймали кнопку «ДА»! Официально разрешаем закрыть ноутбук в пятницу."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "pjbvmy4m5rf23vep",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 390,
+            "w": 342,
+            "h": 120,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Собрано из одного поведения «Убегает» в Блоккере. Отправьте ловушку коллеге — или соберите свою на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "s3prd4cnb6fmbdf7",
+          "name": "Сыграть заново",
+          "frame": {
+            "x": 55,
+            "y": 545,
+            "w": 280,
+            "h": 62,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сыграть заново"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "hamew93kvt9nrutq",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "s3prd4cnb6fmbdf7"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "screen",
+                  "screenId": "5fgdhc9v2s6s49vy"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}

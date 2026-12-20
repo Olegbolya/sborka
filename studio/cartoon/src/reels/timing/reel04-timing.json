@@ -1,0 +1,638 @@
+{
+  "id": "reel04",
+  "engine": "windows-sapi",
+  "voice": "Microsoft Irina Desktop",
+  "fps": 30,
+  "durationInFrames": 1224,
+  "durationSec": 40.8,
+  "segments": [
+    {
+      "id": "01",
+      "file": "reels-gen/voice/reel04/01.mp3",
+      "text": "В каждой компании есть друг, который берёт стейк и три коктейля — а потом предлагает поделить счёт поровну.",
+      "from": 0,
+      "durationInFrames": 190,
+      "end": 190
+    },
+    {
+      "id": "02",
+      "file": "reels-gen/voice/reel04/02.mp3",
+      "text": "Дэн пил один чай за двести рублей. Общий чек — двенадцать тысяч четыреста.",
+      "from": 200,
+      "durationInFrames": 162,
+      "end": 362
+    },
+    {
+      "id": "03",
+      "file": "reels-gen/voice/reel04/03.mp3",
+      "text": "Мишаня улыбается: по-братски, по три сто с носа! У Дэна дёргается глаз, а Лёха уже прячет салфетки.",
+      "from": 372,
+      "durationInFrames": 220,
+      "end": 592
+    },
+    {
+      "id": "04",
+      "file": "reels-gen/voice/reel04/04.mp3",
+      "text": "Жека молча достаёт телефон и кидает в чат ссылку на сборку в Блоккере.",
+      "from": 604,
+      "durationInFrames": 132,
+      "end": 736
+    },
+    {
+      "id": "05",
+      "file": "reels-gen/voice/reel04/05.mp3",
+      "text": "Три вопроса со свайпом — и у каждого на экране свой честный «индекс чайки»!",
+      "from": 746,
+      "durationInFrames": 150,
+      "end": 896
+    },
+    {
+      "id": "06",
+      "file": "reels-gen/voice/reel04/06.mp3",
+      "text": "Сканируй код на паузе или бери ссылку в профиле — проверь свой чат друзей прямо сегодня!",
+      "from": 906,
+      "durationInFrames": 163,
+      "end": 1069
+    },
+    {
+      "id": "07",
+      "file": "reels-gen/voice/reel04/07.mp3",
+      "text": "Дружба дружбой — а счёт любит сборку. Особенно когда",
+      "from": 1087,
+      "durationInFrames": 127,
+      "end": 1214
+    }
+  ],
+  "words": [
+    {
+      "word": "в",
+      "from": 3,
+      "to": 6,
+      "accent": false
+    },
+    {
+      "word": "каждой",
+      "from": 6,
+      "to": 20,
+      "accent": false
+    },
+    {
+      "word": "компании",
+      "from": 20,
+      "to": 42,
+      "accent": false
+    },
+    {
+      "word": "есть",
+      "from": 42,
+      "to": 51,
+      "accent": false
+    },
+    {
+      "word": "друг",
+      "from": 51,
+      "to": 73,
+      "accent": false
+    },
+    {
+      "word": "который",
+      "from": 73,
+      "to": 90,
+      "accent": false
+    },
+    {
+      "word": "берёт",
+      "from": 90,
+      "to": 101,
+      "accent": false
+    },
+    {
+      "word": "стейк",
+      "from": 101,
+      "to": 114,
+      "accent": true
+    },
+    {
+      "word": "и",
+      "from": 114,
+      "to": 117,
+      "accent": false
+    },
+    {
+      "word": "три",
+      "from": 117,
+      "to": 124,
+      "accent": false
+    },
+    {
+      "word": "коктейля",
+      "from": 124,
+      "to": 153,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 153,
+      "to": 156,
+      "accent": false
+    },
+    {
+      "word": "потом",
+      "from": 156,
+      "to": 169,
+      "accent": false
+    },
+    {
+      "word": "предлагает",
+      "from": 169,
+      "to": 192,
+      "accent": false
+    },
+    {
+      "word": "поделить",
+      "from": 192,
+      "to": 208,
+      "accent": false
+    },
+    {
+      "word": "счёт",
+      "from": 208,
+      "to": 217,
+      "accent": false
+    },
+    {
+      "word": "поровну",
+      "from": 217,
+      "to": 220,
+      "accent": true
+    },
+    {
+      "word": "дэн",
+      "from": 203,
+      "to": 211,
+      "accent": false
+    },
+    {
+      "word": "пил",
+      "from": 211,
+      "to": 219,
+      "accent": false
+    },
+    {
+      "word": "один",
+      "from": 219,
+      "to": 229,
+      "accent": false
+    },
+    {
+      "word": "чай",
+      "from": 229,
+      "to": 238,
+      "accent": false
+    },
+    {
+      "word": "за",
+      "from": 238,
+      "to": 245,
+      "accent": false
+    },
+    {
+      "word": "двести",
+      "from": 245,
+      "to": 259,
+      "accent": true
+    },
+    {
+      "word": "рублей",
+      "from": 259,
+      "to": 302,
+      "accent": false
+    },
+    {
+      "word": "общий",
+      "from": 302,
+      "to": 315,
+      "accent": false
+    },
+    {
+      "word": "чек",
+      "from": 315,
+      "to": 336,
+      "accent": false
+    },
+    {
+      "word": "двенадцать",
+      "from": 336,
+      "to": 357,
+      "accent": true
+    },
+    {
+      "word": "тысяч",
+      "from": 357,
+      "to": 373,
+      "accent": false
+    },
+    {
+      "word": "четыреста",
+      "from": 373,
+      "to": 376,
+      "accent": false
+    },
+    {
+      "word": "мишаня",
+      "from": 375,
+      "to": 391,
+      "accent": false
+    },
+    {
+      "word": "улыбается",
+      "from": 391,
+      "to": 425,
+      "accent": false
+    },
+    {
+      "word": "по-братски",
+      "from": 425,
+      "to": 459,
+      "accent": true
+    },
+    {
+      "word": "по",
+      "from": 459,
+      "to": 465,
+      "accent": false
+    },
+    {
+      "word": "три",
+      "from": 465,
+      "to": 473,
+      "accent": false
+    },
+    {
+      "word": "сто",
+      "from": 473,
+      "to": 481,
+      "accent": false
+    },
+    {
+      "word": "с",
+      "from": 481,
+      "to": 485,
+      "accent": false
+    },
+    {
+      "word": "носа",
+      "from": 485,
+      "to": 526,
+      "accent": false
+    },
+    {
+      "word": "у",
+      "from": 526,
+      "to": 529,
+      "accent": false
+    },
+    {
+      "word": "дэна",
+      "from": 529,
+      "to": 539,
+      "accent": false
+    },
+    {
+      "word": "дёргается",
+      "from": 539,
+      "to": 562,
+      "accent": true
+    },
+    {
+      "word": "глаз",
+      "from": 562,
+      "to": 585,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 585,
+      "to": 588,
+      "accent": false
+    },
+    {
+      "word": "лёха",
+      "from": 588,
+      "to": 598,
+      "accent": false
+    },
+    {
+      "word": "уже",
+      "from": 598,
+      "to": 606,
+      "accent": false
+    },
+    {
+      "word": "прячет",
+      "from": 606,
+      "to": 622,
+      "accent": false
+    },
+    {
+      "word": "салфетки",
+      "from": 622,
+      "to": 625,
+      "accent": false
+    },
+    {
+      "word": "жека",
+      "from": 607,
+      "to": 619,
+      "accent": true
+    },
+    {
+      "word": "молча",
+      "from": 619,
+      "to": 633,
+      "accent": false
+    },
+    {
+      "word": "достаёт",
+      "from": 633,
+      "to": 650,
+      "accent": false
+    },
+    {
+      "word": "телефон",
+      "from": 650,
+      "to": 668,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 668,
+      "to": 671,
+      "accent": false
+    },
+    {
+      "word": "кидает",
+      "from": 671,
+      "to": 687,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 687,
+      "to": 690,
+      "accent": false
+    },
+    {
+      "word": "чат",
+      "from": 690,
+      "to": 699,
+      "accent": false
+    },
+    {
+      "word": "ссылку",
+      "from": 699,
+      "to": 716,
+      "accent": false
+    },
+    {
+      "word": "на",
+      "from": 716,
+      "to": 721,
+      "accent": false
+    },
+    {
+      "word": "сборку",
+      "from": 721,
+      "to": 736,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 736,
+      "to": 739,
+      "accent": false
+    },
+    {
+      "word": "Блоккере",
+      "from": 739,
+      "to": 742,
+      "accent": true
+    },
+    {
+      "word": "три",
+      "from": 749,
+      "to": 759,
+      "accent": false
+    },
+    {
+      "word": "вопроса",
+      "from": 759,
+      "to": 777,
+      "accent": false
+    },
+    {
+      "word": "со",
+      "from": 777,
+      "to": 784,
+      "accent": false
+    },
+    {
+      "word": "свайпом",
+      "from": 784,
+      "to": 813,
+      "accent": true
+    },
+    {
+      "word": "и",
+      "from": 813,
+      "to": 816,
+      "accent": false
+    },
+    {
+      "word": "у",
+      "from": 816,
+      "to": 819,
+      "accent": false
+    },
+    {
+      "word": "каждого",
+      "from": 819,
+      "to": 837,
+      "accent": false
+    },
+    {
+      "word": "на",
+      "from": 837,
+      "to": 842,
+      "accent": false
+    },
+    {
+      "word": "экране",
+      "from": 842,
+      "to": 857,
+      "accent": false
+    },
+    {
+      "word": "свой",
+      "from": 857,
+      "to": 867,
+      "accent": false
+    },
+    {
+      "word": "честный",
+      "from": 867,
+      "to": 894,
+      "accent": false
+    },
+    {
+      "word": "индекс",
+      "from": 894,
+      "to": 908,
+      "accent": false
+    },
+    {
+      "word": "чайки",
+      "from": 908,
+      "to": 911,
+      "accent": true
+    },
+    {
+      "word": "сканируй",
+      "from": 909,
+      "to": 929,
+      "accent": false
+    },
+    {
+      "word": "код",
+      "from": 929,
+      "to": 938,
+      "accent": true
+    },
+    {
+      "word": "на",
+      "from": 938,
+      "to": 943,
+      "accent": false
+    },
+    {
+      "word": "паузе",
+      "from": 943,
+      "to": 957,
+      "accent": false
+    },
+    {
+      "word": "или",
+      "from": 957,
+      "to": 964,
+      "accent": false
+    },
+    {
+      "word": "бери",
+      "from": 964,
+      "to": 973,
+      "accent": false
+    },
+    {
+      "word": "ссылку",
+      "from": 973,
+      "to": 990,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 990,
+      "to": 993,
+      "accent": false
+    },
+    {
+      "word": "профиле",
+      "from": 993,
+      "to": 1021,
+      "accent": false
+    },
+    {
+      "word": "проверь",
+      "from": 1021,
+      "to": 1036,
+      "accent": false
+    },
+    {
+      "word": "свой",
+      "from": 1036,
+      "to": 1047,
+      "accent": false
+    },
+    {
+      "word": "чат",
+      "from": 1047,
+      "to": 1057,
+      "accent": false
+    },
+    {
+      "word": "друзей",
+      "from": 1057,
+      "to": 1071,
+      "accent": true
+    },
+    {
+      "word": "прямо",
+      "from": 1071,
+      "to": 1083,
+      "accent": false
+    },
+    {
+      "word": "сегодня",
+      "from": 1083,
+      "to": 1086,
+      "accent": false
+    },
+    {
+      "word": "дружба",
+      "from": 1090,
+      "to": 1105,
+      "accent": false
+    },
+    {
+      "word": "дружбой",
+      "from": 1105,
+      "to": 1133,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 1133,
+      "to": 1135,
+      "accent": false
+    },
+    {
+      "word": "счёт",
+      "from": 1135,
+      "to": 1147,
+      "accent": false
+    },
+    {
+      "word": "любит",
+      "from": 1147,
+      "to": 1158,
+      "accent": false
+    },
+    {
+      "word": "сборку",
+      "from": 1158,
+      "to": 1202,
+      "accent": true
+    },
+    {
+      "word": "особенно",
+      "from": 1202,
+      "to": 1222,
+      "accent": false
+    },
+    {
+      "word": "когда",
+      "from": 1222,
+      "to": 1225,
+      "accent": false
+    }
+  ]
+}

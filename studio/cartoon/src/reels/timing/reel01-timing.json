@@ -1,0 +1,482 @@
+{
+  "id": "reel01",
+  "engine": "windows-sapi",
+  "voice": "Microsoft Irina Desktop",
+  "fps": 30,
+  "durationInFrames": 1095,
+  "durationSec": 36.5,
+  "segments": [
+    {
+      "id": "01",
+      "file": "reels-gen/voice/reel01/01.mp3",
+      "text": "Назови цвет букв, а не слово — за одну секунду!",
+      "from": 0,
+      "durationInFrames": 106,
+      "end": 106
+    },
+    {
+      "id": "02",
+      "file": "reels-gen/voice/reel01/02.mp3",
+      "text": "Раз — красный. Два — жёлтый. Легко, да?",
+      "from": 116,
+      "durationInFrames": 142,
+      "end": 258
+    },
+    {
+      "id": "03",
+      "file": "reels-gen/voice/reel01/03.mp3",
+      "text": "Три! Слово синее, а цвет — зелёный. Стоп! Девяносто два процента сбиваются именно тут.",
+      "from": 270,
+      "durationInFrames": 232,
+      "end": 502
+    },
+    {
+      "id": "04",
+      "file": "reels-gen/voice/reel01/04.mp3",
+      "text": "Мозг читает быстрее, чем различает краски — это эффект Струпа.",
+      "from": 514,
+      "durationInFrames": 135,
+      "end": 649
+    },
+    {
+      "id": "05",
+      "file": "reels-gen/voice/reel01/05.mp3",
+      "text": "В Блоккере мы собрали полный тест на пять раундов с таймером, без регистрации.",
+      "from": 659,
+      "durationInFrames": 150,
+      "end": 809
+    },
+    {
+      "id": "06",
+      "file": "reels-gen/voice/reel01/06.mp3",
+      "text": "Зажми экран и сканируй код — или жми ссылку в профиле. Проверим твой результат!",
+      "from": 819,
+      "durationInFrames": 168,
+      "end": 987
+    },
+    {
+      "id": "07",
+      "file": "reels-gen/voice/reel01/07.mp3",
+      "text": "И если не поверил — попробуй снова:",
+      "from": 1005,
+      "durationInFrames": 80,
+      "end": 1085
+    }
+  ],
+  "words": [
+    {
+      "word": "назови",
+      "from": 3,
+      "to": 17,
+      "accent": false
+    },
+    {
+      "word": "цвет",
+      "from": 17,
+      "to": 28,
+      "accent": true
+    },
+    {
+      "word": "букв",
+      "from": 28,
+      "to": 50,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 50,
+      "to": 52,
+      "accent": false
+    },
+    {
+      "word": "не",
+      "from": 52,
+      "to": 57,
+      "accent": false
+    },
+    {
+      "word": "слово",
+      "from": 57,
+      "to": 82,
+      "accent": false
+    },
+    {
+      "word": "за",
+      "from": 82,
+      "to": 88,
+      "accent": false
+    },
+    {
+      "word": "одну",
+      "from": 88,
+      "to": 97,
+      "accent": false
+    },
+    {
+      "word": "секунду",
+      "from": 97,
+      "to": 105,
+      "accent": true
+    },
+    {
+      "word": "раз",
+      "from": 119,
+      "to": 139,
+      "accent": false
+    },
+    {
+      "word": "красный",
+      "from": 139,
+      "to": 187,
+      "accent": true
+    },
+    {
+      "word": "два",
+      "from": 187,
+      "to": 208,
+      "accent": false
+    },
+    {
+      "word": "жёлтый",
+      "from": 208,
+      "to": 252,
+      "accent": true
+    },
+    {
+      "word": "легко",
+      "from": 252,
+      "to": 276,
+      "accent": false
+    },
+    {
+      "word": "да",
+      "from": 276,
+      "to": 279,
+      "accent": false
+    },
+    {
+      "word": "три",
+      "from": 273,
+      "to": 311,
+      "accent": true
+    },
+    {
+      "word": "слово",
+      "from": 311,
+      "to": 325,
+      "accent": false
+    },
+    {
+      "word": "синее",
+      "from": 325,
+      "to": 351,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 351,
+      "to": 354,
+      "accent": false
+    },
+    {
+      "word": "цвет",
+      "from": 354,
+      "to": 377,
+      "accent": false
+    },
+    {
+      "word": "зелёный",
+      "from": 377,
+      "to": 423,
+      "accent": false
+    },
+    {
+      "word": "стоп",
+      "from": 423,
+      "to": 466,
+      "accent": false
+    },
+    {
+      "word": "девяносто",
+      "from": 466,
+      "to": 487,
+      "accent": true
+    },
+    {
+      "word": "два",
+      "from": 487,
+      "to": 496,
+      "accent": true
+    },
+    {
+      "word": "процента",
+      "from": 496,
+      "to": 518,
+      "accent": false
+    },
+    {
+      "word": "сбиваются",
+      "from": 518,
+      "to": 540,
+      "accent": false
+    },
+    {
+      "word": "именно",
+      "from": 540,
+      "to": 553,
+      "accent": false
+    },
+    {
+      "word": "тут",
+      "from": 553,
+      "to": 556,
+      "accent": false
+    },
+    {
+      "word": "мозг",
+      "from": 517,
+      "to": 529,
+      "accent": false
+    },
+    {
+      "word": "читает",
+      "from": 529,
+      "to": 545,
+      "accent": false
+    },
+    {
+      "word": "быстрее",
+      "from": 545,
+      "to": 575,
+      "accent": true
+    },
+    {
+      "word": "чем",
+      "from": 575,
+      "to": 584,
+      "accent": false
+    },
+    {
+      "word": "различает",
+      "from": 584,
+      "to": 607,
+      "accent": false
+    },
+    {
+      "word": "краски",
+      "from": 607,
+      "to": 634,
+      "accent": false
+    },
+    {
+      "word": "это",
+      "from": 634,
+      "to": 642,
+      "accent": false
+    },
+    {
+      "word": "эффект",
+      "from": 642,
+      "to": 656,
+      "accent": false
+    },
+    {
+      "word": "струпа",
+      "from": 656,
+      "to": 659,
+      "accent": true
+    },
+    {
+      "word": "в",
+      "from": 662,
+      "to": 665,
+      "accent": false
+    },
+    {
+      "word": "Блоккере",
+      "from": 665,
+      "to": 683,
+      "accent": true
+    },
+    {
+      "word": "мы",
+      "from": 683,
+      "to": 687,
+      "accent": false
+    },
+    {
+      "word": "собрали",
+      "from": 687,
+      "to": 706,
+      "accent": false
+    },
+    {
+      "word": "полный",
+      "from": 706,
+      "to": 719,
+      "accent": false
+    },
+    {
+      "word": "тест",
+      "from": 719,
+      "to": 733,
+      "accent": false
+    },
+    {
+      "word": "на",
+      "from": 733,
+      "to": 738,
+      "accent": false
+    },
+    {
+      "word": "пять",
+      "from": 738,
+      "to": 749,
+      "accent": true
+    },
+    {
+      "word": "раундов",
+      "from": 749,
+      "to": 767,
+      "accent": false
+    },
+    {
+      "word": "с",
+      "from": 767,
+      "to": 770,
+      "accent": false
+    },
+    {
+      "word": "таймером",
+      "from": 770,
+      "to": 798,
+      "accent": false
+    },
+    {
+      "word": "без",
+      "from": 798,
+      "to": 808,
+      "accent": false
+    },
+    {
+      "word": "регистрации",
+      "from": 808,
+      "to": 811,
+      "accent": false
+    },
+    {
+      "word": "зажми",
+      "from": 822,
+      "to": 836,
+      "accent": false
+    },
+    {
+      "word": "экран",
+      "from": 836,
+      "to": 849,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 849,
+      "to": 852,
+      "accent": false
+    },
+    {
+      "word": "сканируй",
+      "from": 852,
+      "to": 871,
+      "accent": true
+    },
+    {
+      "word": "код",
+      "from": 871,
+      "to": 891,
+      "accent": true
+    },
+    {
+      "word": "или",
+      "from": 891,
+      "to": 898,
+      "accent": false
+    },
+    {
+      "word": "жми",
+      "from": 898,
+      "to": 907,
+      "accent": false
+    },
+    {
+      "word": "ссылку",
+      "from": 907,
+      "to": 923,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 923,
+      "to": 926,
+      "accent": false
+    },
+    {
+      "word": "профиле",
+      "from": 926,
+      "to": 972,
+      "accent": false
+    },
+    {
+      "word": "проверим",
+      "from": 972,
+      "to": 992,
+      "accent": false
+    },
+    {
+      "word": "твой",
+      "from": 992,
+      "to": 1002,
+      "accent": false
+    },
+    {
+      "word": "результат",
+      "from": 1002,
+      "to": 1005,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 1008,
+      "to": 1010,
+      "accent": false
+    },
+    {
+      "word": "если",
+      "from": 1010,
+      "to": 1023,
+      "accent": false
+    },
+    {
+      "word": "не",
+      "from": 1023,
+      "to": 1027,
+      "accent": false
+    },
+    {
+      "word": "поверил",
+      "from": 1027,
+      "to": 1054,
+      "accent": false
+    },
+    {
+      "word": "попробуй",
+      "from": 1054,
+      "to": 1073,
+      "accent": false
+    },
+    {
+      "word": "снова",
+      "from": 1073,
+      "to": 1085,
+      "accent": true
+    }
+  ]
+}

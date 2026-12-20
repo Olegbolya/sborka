@@ -1,0 +1,62 @@
+[
+  {
+    "slug": "mozg",
+    "reelId": "reel01",
+    "name": "Тест мозга: скорость против цвета",
+    "category": "Игры и тесты",
+    "accessPoints": [
+      "qr-reel01",
+      "ig-reel01",
+      "yt-reel01"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/mozg?p=qr-reel01",
+    "screensCount": 7,
+    "blocksCount": 24,
+    "documentFile": "assemblies/mozg.json"
+  },
+  {
+    "slug": "knopka",
+    "reelId": "reel02",
+    "name": "Заявление на пятницу: нажми «ДА»",
+    "category": "Юмор и приколы",
+    "accessPoints": [
+      "qr-reel02",
+      "ig-reel02",
+      "yt-reel02"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/knopka?p=qr-reel02",
+    "screensCount": 3,
+    "blocksCount": 11,
+    "documentFile": "assemblies/knopka.json"
+  },
+  {
+    "slug": "detektor",
+    "reelId": "reel03",
+    "name": "Детектор решений: кто ты в деньгах",
+    "category": "Психология",
+    "accessPoints": [
+      "qr-reel03",
+      "ig-reel03",
+      "yt-reel03"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/detektor?p=qr-reel03",
+    "screensCount": 4,
+    "blocksCount": 14,
+    "documentFile": "assemblies/detektor.json"
+  },
+  {
+    "slug": "schet",
+    "reelId": "reel04",
+    "name": "Счёт в кафе: кто в компании чайка?",
+    "category": "Для чата друзей",
+    "accessPoints": [
+      "qr-reel04",
+      "ig-reel04",
+      "yt-reel04"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/schet?p=qr-reel04",
+    "screensCount": 4,
+    "blocksCount": 15,
+    "documentFile": "assemblies/schet.json"
+  }
+]
