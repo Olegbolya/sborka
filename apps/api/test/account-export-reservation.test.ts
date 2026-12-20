@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import request from 'supertest';
@@ -20,7 +22,7 @@ import { symlink, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimAccountExport, createDb, enqueueAccountExport, schema } from '@blokum/db';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { reserveExportDirectory } from '../src/auth/account-export-directory.js';
 import { bindReadyExportRead, bindExportContentCleanup, bindDurablePublication, bindExportReservation, bindExportStaging } from '../src/auth/account-export-reservation.js';
@@ -593,6 +595,58 @@ it('выдаёт старый READY по HTTP после повторного в
     expect(later.text).toBe(first.text);
   } finally { await app.app.close(); }
 });
+
+it('после остановки отдельного процесса новый исполнитель не теряет прежний READY', async () => {
+  const { key: old, token } = await publishedSession();
+  const next = (await enqueueAccountExport(t.db, old.ownerId, old.jobId)).job!;
+  const start = (hold: boolean) => {
+    const child = fork(new URL('./experiments/account-export-recovery.mjs', import.meta.url), [], {
+      execArgv: ['--experimental-strip-types'],
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      timeout: 15_000,
+      killSignal: 'SIGKILL',
+    });
+    const exited = once(child, 'exit');
+    const result = Promise.race([
+      once(child, 'message').then(([message]) => message as { outcome: string; generation?: number }),
+      exited.then(() => { throw new Error('Export child exited without a result'); }),
+    ]);
+    child.send({ url: t.url, root, ownerId: old.ownerId, jobId: next.id, hold });
+    return { child, exited, result };
+  };
+
+  const interrupted = start(true);
+  try {
+    expect(await interrupted.result).toEqual({ outcome: 'staged', generation: 1 });
+  } finally {
+    interrupted.child.kill('SIGKILL');
+    await interrupted.exited;
+  }
+
+  expect(await readReady(token, old.jobId)).toEqual(payload);
+  expect(await readReady(token, next.id)).toBeNull();
+
+  const blocked = start(false);
+  try {
+    expect(await blocked.result).toEqual({ outcome: 'not-claimed' });
+  } finally { await blocked.exited; }
+  expect(await readReady(token, old.jobId)).toEqual(payload);
+  expect(await readReady(token, next.id)).toBeNull();
+
+  await t.db.update(jobs).set({
+    createdAt: sql`now() - interval '2 minutes'`,
+    leaseUntil: sql`now() - interval '1 second'`,
+  }).where(eq(jobs.id, next.id));
+  const recovered = start(false);
+  try {
+    expect(await recovered.result).toEqual({ outcome: 'published', generation: 2 });
+  } finally { await recovered.exited; }
+  expect(await readReady(token, old.jobId)).toBeNull();
+  expect(await readReady(token, next.id)).toEqual(new TextEncoder().encode('{"recovered":true}'));
+  const ready = await t.db.select({ id: jobs.id }).from(jobs)
+    .where(and(eq(jobs.ownerId, old.ownerId), eq(jobs.status, 'READY')));
+  expect(ready).toEqual([{ id: next.id }]);
+}, 60_000);
 
 it.each(['expired', 'absolute', 'blocked', 'deleted'])('не выдаёт байты при %s', async kind => {
   const { key, token } = await publishedSession();
