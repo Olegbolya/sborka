@@ -29,12 +29,12 @@ describe('очередь выгрузки аккаунта', () => {
     const due = new Date('2001-01-02T00:00:00Z');
     const future = sql`statement_timestamp() + interval '10 minutes'`;
     const [old, lost, held, removed] = await db.insert(jobs).values([
-      { ownerId: queued!, createdAt: created, prepareUntil: due },
-      { ownerId: expired!, status: 'RUNNING', attempts: 1, createdAt: due, leaseUntil: new Date('2001-01-03T00:00:00Z'), prepareUntil: future },
-      { ownerId: live!, status: 'RUNNING', attempts: 1, createdAt: created, leaseUntil: future, prepareUntil: future },
-      { ownerId: inactive!, createdAt: created, prepareUntil: future },
+      { ownerId: queued, createdAt: created, prepareUntil: due },
+      { ownerId: expired, status: 'RUNNING', attempts: 1, createdAt: due, leaseUntil: new Date('2001-01-03T00:00:00Z'), prepareUntil: future },
+      { ownerId: live, status: 'RUNNING', attempts: 1, createdAt: created, leaseUntil: future, prepareUntil: future },
+      { ownerId: inactive, createdAt: created, prepareUntil: future },
     ]).returning();
-    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, inactive!));
+    await db.update(users).set({ deletedAt: new Date() }).where(eq(users.id, inactive));
 
     for (const limit of [0, 33, 1.5, Number.NaN]) {
       await expect(listAccountExportCandidates(db, limit)).rejects.toThrow(RangeError);
@@ -42,9 +42,9 @@ describe('очередь выгрузки аккаунта', () => {
     expect(await listAccountExportCandidates(db, 1)).toEqual([{ id: old!.id }]);
     expect(await listAccountExportCandidates(db, 2)).toEqual([{ id: old!.id }, { id: lost!.id }]);
     for (const row of [old!, lost!, held!, removed!]) expect(await read(row.id)).toEqual(row);
-    expect(await claimAccountExport(db, queued!, old!.id)).toBeNull();
+    expect(await claimAccountExport(db, queued, old!.id)).toBeNull();
     expect((await read(old!.id))?.status).toBe('FAILED');
-    expect((await claimAccountExport(db, expired!, lost!.id))?.attempts).toBe(2);
+    expect((await claimAccountExport(db, expired, lost!.id))?.attempts).toBe(2);
   });
 
   it('подтверждает конкретный READY, сериализует дубли и ограничивает перехваты', async () => {

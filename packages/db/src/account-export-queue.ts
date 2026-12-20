@@ -50,7 +50,7 @@ export async function enqueueAccountExportInTransaction(
 }
 
 export function enqueueAccountExport(db: Db, ownerId: string, expectedReadyId: string | null) {
-  return db.transaction((tx) => enqueueAccountExportInTransaction(tx, ownerId, expectedReadyId, async () => true));
+  return db.transaction((tx) => enqueueAccountExportInTransaction(tx, ownerId, expectedReadyId, () => Promise.resolve(true)));
 }
 
 /**
