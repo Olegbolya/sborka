@@ -24,13 +24,11 @@ describe('Явное включение конфигурации фоновой 
     expect(() => loadApiConfig({ ...valid, ACCOUNT_EXPORT_ENABLED: flag })).toThrow('ACCOUNT_EXPORT_ENABLED');
   });
 
-  it.each(['account-exports', '/srv/../account-exports', '/srv/account-exports/', '/srv/public', '/srv/\n/account-exports'])
-  ('отклоняет неверный путь %j', root => {
+  it.each(['account-exports', '/srv/../account-exports', '/srv/account-exports/', '/srv/public', '/srv/\n/account-exports'])('отклоняет неверный путь %j', root => {
     expect(() => loadApiConfig({ ...valid, ACCOUNT_EXPORT_ROOT: root })).toThrow('ACCOUNT_EXPORT_ROOT');
   });
 
-  it.each([undefined, '0', '01', '-1', '18446744073709551616', '1e3'])
-  ('отклоняет неверный inode %j', inode => {
+  it.each([undefined, '0', '01', '-1', '18446744073709551616', '1e3'])('отклоняет неверный inode %j', inode => {
     expect(() => loadApiConfig({ ...valid, ACCOUNT_EXPORT_SLOT_INO: inode })).toThrow('ACCOUNT_EXPORT_SLOT_INO');
   });
 });
