@@ -321,6 +321,46 @@ describe('D-13…D-21 · табло: итоги прохождений на бо
     expect(typeof (await publicBoard(code)).theme).toBe('object');
   });
 
+  it('D-20 · 50 зрителей делят расчёт, выключение сбрасывает незавершённый результат', async () => {
+    const g = await game();
+    await settings(g, {}).expect(200);
+    const code = await codeOf(g);
+    const service = t.app.get(BoardService);
+    const internal = service as unknown as { compute(code: string): ReturnType<BoardService['publicBoard']> };
+    const compute = internal.compute.bind(internal);
+    const observe = vi.spyOn(internal, 'compute');
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let delayed: ReturnType<BoardService['publicBoard']> | undefined;
+    try {
+      const results = await Promise.all(Array.from({ length: 50 }, () => service.publicBoard(code)));
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(results).toHaveLength(50);
+      expect(results[0]).toMatchObject({ title: 'Корпоратив', rows: [] });
+      expect(results.every(result => result === results[0])).toBe(true);
+
+      await settings(g, {}).expect(200);
+      let captured = false;
+      observe.mockImplementationOnce(async id => {
+        const value = await compute(id);
+        captured = true;
+        await hold;
+        return value;
+      });
+      delayed = service.publicBoard(code);
+      await vi.waitFor(() => expect(captured).toBe(true), { timeout: 5000 });
+      await settings(g, { enabled: false }).expect(200);
+      expect(await service.publicBoard(code)).toBeNull();
+      release();
+      expect(await delayed).toBeNull();
+      expect(await service.publicBoard(code)).toBeNull();
+    } finally {
+      release();
+      await delayed?.catch(() => undefined);
+      observe.mockRestore();
+    }
+  }, 15_000);
+
   it('D-17 · {{место}} в конце прохождения совпадает с позицией на табло; кнопка «Открыть табло» приходит вместе со сборкой', async () => {
     const g = await game();
     await settings(g, { nickBlockId: g.nickId, consentBlockId: g.consentId }).expect(200);

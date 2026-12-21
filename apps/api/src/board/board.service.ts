@@ -96,6 +96,7 @@ export interface BoardCandidates {
 @Injectable()
 export class BoardService {
   private readonly cache = new Map<string, { at: number; value: PublicBoard | null }>();
+  private readonly inFlight = new Map<string, Promise<PublicBoard | null>>();
   private readonly scoresCache = new Map<string, { at: number; value: RoomScores | null }>();
   private dictionary: { at: number; terms: ReturnType<typeof compileTerms> } | null = null;
 
@@ -282,7 +283,9 @@ export class BoardService {
 
   /** A change of the creator is seen at once, not after the three seconds of the cache. */
   private forget(code?: string): void {
-    if (code) this.cache.delete(code);
+    if (!code) return;
+    this.cache.delete(code);
+    this.inFlight.delete(code);
   }
 
   private async stopTerms(): Promise<ReturnType<typeof compileTerms>> {
@@ -451,10 +454,22 @@ export class BoardService {
     const now = Date.now();
     const hit = this.cache.get(code);
     if (hit && now - hit.at < CACHE_MS) return hit.value;
-    const value = await this.compute(code);
-    if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
-    this.cache.set(code, { at: now, value });
-    return value;
+    const existing = this.inFlight.get(code);
+    if (existing) return existing;
+    // Keep the number of tracked computations bounded. Saturated requests
+    // still work, but cannot publish a late result into the shared cache.
+    if (this.inFlight.size >= CACHE_MAX) return this.compute(code);
+    const pending: Promise<PublicBoard | null> = this.compute(code).then(value => {
+      // A settings change invalidates both the cache and any older result.
+      if (this.inFlight.get(code) !== pending) return null;
+      if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
+      this.cache.set(code, { at: now, value });
+      return value;
+    }).finally(() => {
+      if (this.inFlight.get(code) === pending) this.inFlight.delete(code);
+    });
+    this.inFlight.set(code, pending);
+    return pending;
   }
 
   private async compute(code: string): Promise<PublicBoard | null> {
