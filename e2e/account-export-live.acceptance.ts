@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 
-test('P2.5 · кабинет готовит, скачивает и отзывает файл через реальный API', async ({ page, browser }) => {
+test('P2.5 · кабинет готовит, скачивает и отзывает файл через реальный API', async ({ page }) => {
   test.setTimeout(60_000);
   const user = freshUser('Тая');
   await loginAndOnboard(page, user);
@@ -21,22 +21,24 @@ test('P2.5 · кабинет готовит, скачивает и отзыва�
   const data = JSON.parse(bytes.toString('utf8')) as { profile: { displayName: string } };
   expect(data.profile.displayName).toBe(user.name);
 
-  const otherSession = await browser.newContext({ baseURL: new URL(page.url()).origin });
-  try {
-    const relogin = await otherSession.newPage();
-    await loginAndOnboard(relogin, user);
-    await relogin.goto('/account');
-    await expect(relogin.getByRole('link', { name: 'Скачать готовый файл' })).toHaveAttribute('href', href!);
-    const same = await relogin.request.get(new URL(href!, relogin.url()).href);
-    expect(same.ok()).toBe(true);
-    expect((await same.body()).equals(bytes)).toBe(true);
-  } finally {
-    await otherSession.close();
-  }
+  await test.step('войти заново и сравнить скачанные файлы', async () => {
+    const session = async () => (await page.context().cookies()).find(({ name }) => name === 'session')?.value;
+    const before = await session();
+    expect(Boolean(before)).toBe(true);
+    await page.context().clearCookies({ name: 'session' });
+    await loginAndOnboard(page, user);
+    const after = await session();
+    expect(Boolean(after && before !== after)).toBe(true);
+    await page.goto('/account');
+    await expect(link).toHaveAttribute('href', href!, { timeout: 10_000 });
+    const retry = page.waitForEvent('download', { timeout: 10_000 });
+    await link.click();
+    expect((await readFile(await (await retry).path())).equals(bytes)).toBe(true);
+  });
 
   page.once('dialog', (dialog) => dialog.accept());
   await section.getByRole('button', { name: 'Удалить сохранённый файл' }).click();
   await expect(section.getByRole('button', { name: 'Подготовить файл', exact: true })).toBeVisible();
   await expect(link).toHaveCount(0);
-  expect((await page.request.get(href!)).status()).toBe(404);
+  expect((await page.request.get(href!, { timeout: 8_000 })).status()).toBe(404);
 });
