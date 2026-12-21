@@ -1,0 +1,518 @@
+{
+  "id": "reel02",
+  "engine": "windows-sapi",
+  "voice": "Microsoft Irina Desktop",
+  "fps": 30,
+  "durationInFrames": 1094,
+  "durationSec": 36.47,
+  "segments": [
+    {
+      "id": "01",
+      "file": "reels-gen/voice/reel02/01.mp3",
+      "text": "Шеф разрешил уйти в пятницу в два часа — если нажмёшь кнопку «да».",
+      "from": 0,
+      "durationInFrames": 140,
+      "end": 140
+    },
+    {
+      "id": "02",
+      "file": "reels-gen/voice/reel02/02.mp3",
+      "text": "Костя тянется пальцем — а кнопка улетает в угол!",
+      "from": 150,
+      "durationInFrames": 102,
+      "end": 252
+    },
+    {
+      "id": "03",
+      "file": "reels-gen/voice/reel02/03.mp3",
+      "text": "Вторая попытка — мимо. Четвёртая — снова мимо! А Мишаня случайно нажал «дежурю в субботу».",
+      "from": 262,
+      "durationInFrames": 218,
+      "end": 480
+    },
+    {
+      "id": "04",
+      "file": "reels-gen/voice/reel02/04.mp3",
+      "text": "Оказалось, на кнопке стоит одно поведение — «убегает».",
+      "from": 492,
+      "durationInFrames": 119,
+      "end": 611
+    },
+    {
+      "id": "05",
+      "file": "reels-gen/voice/reel02/05.mp3",
+      "text": "В Блоккере такая ловушка собирается за минуту из блоков и сценария.",
+      "from": 621,
+      "durationInFrames": 128,
+      "end": 749
+    },
+    {
+      "id": "06",
+      "file": "reels-gen/voice/reel02/06.mp3",
+      "text": "Сканируй код на паузе или открой ссылку в профиле — попробуй поймать её сам!",
+      "from": 759,
+      "durationInFrames": 147,
+      "end": 906
+    },
+    {
+      "id": "07",
+      "file": "reels-gen/voice/reel02/07.mp3",
+      "text": "Весь отдел пытался собраться домой — но шеф собрал быстрее. Потому что",
+      "from": 924,
+      "durationInFrames": 160,
+      "end": 1084
+    }
+  ],
+  "words": [
+    {
+      "word": "шеф",
+      "from": 3,
+      "to": 14,
+      "accent": false
+    },
+    {
+      "word": "разрешил",
+      "from": 14,
+      "to": 33,
+      "accent": false
+    },
+    {
+      "word": "уйти",
+      "from": 33,
+      "to": 43,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 43,
+      "to": 46,
+      "accent": false
+    },
+    {
+      "word": "пятницу",
+      "from": 46,
+      "to": 66,
+      "accent": true
+    },
+    {
+      "word": "в",
+      "from": 66,
+      "to": 68,
+      "accent": false
+    },
+    {
+      "word": "два",
+      "from": 68,
+      "to": 77,
+      "accent": false
+    },
+    {
+      "word": "часа",
+      "from": 77,
+      "to": 102,
+      "accent": false
+    },
+    {
+      "word": "если",
+      "from": 102,
+      "to": 116,
+      "accent": false
+    },
+    {
+      "word": "нажмёшь",
+      "from": 116,
+      "to": 132,
+      "accent": false
+    },
+    {
+      "word": "кнопку",
+      "from": 132,
+      "to": 159,
+      "accent": false
+    },
+    {
+      "word": "да",
+      "from": 159,
+      "to": 162,
+      "accent": true
+    },
+    {
+      "word": "костя",
+      "from": 153,
+      "to": 168,
+      "accent": false
+    },
+    {
+      "word": "тянется",
+      "from": 168,
+      "to": 184,
+      "accent": false
+    },
+    {
+      "word": "пальцем",
+      "from": 184,
+      "to": 212,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 212,
+      "to": 214,
+      "accent": false
+    },
+    {
+      "word": "кнопка",
+      "from": 214,
+      "to": 231,
+      "accent": false
+    },
+    {
+      "word": "улетает",
+      "from": 231,
+      "to": 249,
+      "accent": true
+    },
+    {
+      "word": "в",
+      "from": 249,
+      "to": 252,
+      "accent": false
+    },
+    {
+      "word": "угол",
+      "from": 252,
+      "to": 255,
+      "accent": false
+    },
+    {
+      "word": "вторая",
+      "from": 265,
+      "to": 281,
+      "accent": false
+    },
+    {
+      "word": "попытка",
+      "from": 281,
+      "to": 309,
+      "accent": false
+    },
+    {
+      "word": "мимо",
+      "from": 309,
+      "to": 349,
+      "accent": true
+    },
+    {
+      "word": "четвёртая",
+      "from": 349,
+      "to": 384,
+      "accent": false
+    },
+    {
+      "word": "снова",
+      "from": 384,
+      "to": 397,
+      "accent": false
+    },
+    {
+      "word": "мимо",
+      "from": 397,
+      "to": 437,
+      "accent": true
+    },
+    {
+      "word": "а",
+      "from": 437,
+      "to": 439,
+      "accent": false
+    },
+    {
+      "word": "мишаня",
+      "from": 439,
+      "to": 455,
+      "accent": false
+    },
+    {
+      "word": "случайно",
+      "from": 455,
+      "to": 475,
+      "accent": false
+    },
+    {
+      "word": "нажал",
+      "from": 475,
+      "to": 500,
+      "accent": false
+    },
+    {
+      "word": "дежурю",
+      "from": 500,
+      "to": 513,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 513,
+      "to": 515,
+      "accent": false
+    },
+    {
+      "word": "субботу",
+      "from": 515,
+      "to": 518,
+      "accent": true
+    },
+    {
+      "word": "оказалось",
+      "from": 495,
+      "to": 527,
+      "accent": false
+    },
+    {
+      "word": "на",
+      "from": 527,
+      "to": 533,
+      "accent": false
+    },
+    {
+      "word": "кнопке",
+      "from": 533,
+      "to": 549,
+      "accent": false
+    },
+    {
+      "word": "стоит",
+      "from": 549,
+      "to": 563,
+      "accent": false
+    },
+    {
+      "word": "одно",
+      "from": 563,
+      "to": 573,
+      "accent": true
+    },
+    {
+      "word": "поведение",
+      "from": 573,
+      "to": 607,
+      "accent": false
+    },
+    {
+      "word": "убегает",
+      "from": 607,
+      "to": 610,
+      "accent": true
+    },
+    {
+      "word": "в",
+      "from": 624,
+      "to": 627,
+      "accent": false
+    },
+    {
+      "word": "Блоккере",
+      "from": 627,
+      "to": 645,
+      "accent": true
+    },
+    {
+      "word": "такая",
+      "from": 645,
+      "to": 660,
+      "accent": false
+    },
+    {
+      "word": "ловушка",
+      "from": 660,
+      "to": 678,
+      "accent": false
+    },
+    {
+      "word": "собирается",
+      "from": 678,
+      "to": 702,
+      "accent": false
+    },
+    {
+      "word": "за",
+      "from": 702,
+      "to": 707,
+      "accent": false
+    },
+    {
+      "word": "минуту",
+      "from": 707,
+      "to": 722,
+      "accent": true
+    },
+    {
+      "word": "из",
+      "from": 722,
+      "to": 728,
+      "accent": false
+    },
+    {
+      "word": "блоков",
+      "from": 728,
+      "to": 745,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 745,
+      "to": 748,
+      "accent": false
+    },
+    {
+      "word": "сценария",
+      "from": 748,
+      "to": 751,
+      "accent": false
+    },
+    {
+      "word": "сканируй",
+      "from": 762,
+      "to": 782,
+      "accent": true
+    },
+    {
+      "word": "код",
+      "from": 782,
+      "to": 791,
+      "accent": true
+    },
+    {
+      "word": "на",
+      "from": 791,
+      "to": 796,
+      "accent": false
+    },
+    {
+      "word": "паузе",
+      "from": 796,
+      "to": 810,
+      "accent": false
+    },
+    {
+      "word": "или",
+      "from": 810,
+      "to": 817,
+      "accent": false
+    },
+    {
+      "word": "открой",
+      "from": 817,
+      "to": 830,
+      "accent": false
+    },
+    {
+      "word": "ссылку",
+      "from": 830,
+      "to": 847,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 847,
+      "to": 850,
+      "accent": false
+    },
+    {
+      "word": "профиле",
+      "from": 850,
+      "to": 878,
+      "accent": false
+    },
+    {
+      "word": "попробуй",
+      "from": 878,
+      "to": 897,
+      "accent": false
+    },
+    {
+      "word": "поймать",
+      "from": 897,
+      "to": 914,
+      "accent": false
+    },
+    {
+      "word": "её",
+      "from": 914,
+      "to": 924,
+      "accent": false
+    },
+    {
+      "word": "сам",
+      "from": 924,
+      "to": 927,
+      "accent": false
+    },
+    {
+      "word": "весь",
+      "from": 927,
+      "to": 936,
+      "accent": false
+    },
+    {
+      "word": "отдел",
+      "from": 936,
+      "to": 949,
+      "accent": false
+    },
+    {
+      "word": "пытался",
+      "from": 949,
+      "to": 967,
+      "accent": false
+    },
+    {
+      "word": "собраться",
+      "from": 967,
+      "to": 986,
+      "accent": false
+    },
+    {
+      "word": "домой",
+      "from": 986,
+      "to": 1011,
+      "accent": false
+    },
+    {
+      "word": "но",
+      "from": 1011,
+      "to": 1016,
+      "accent": false
+    },
+    {
+      "word": "шеф",
+      "from": 1016,
+      "to": 1027,
+      "accent": false
+    },
+    {
+      "word": "собрал",
+      "from": 1027,
+      "to": 1043,
+      "accent": true
+    },
+    {
+      "word": "быстрее",
+      "from": 1043,
+      "to": 1091,
+      "accent": true
+    },
+    {
+      "word": "потому",
+      "from": 1091,
+      "to": 1109,
+      "accent": false
+    },
+    {
+      "word": "что",
+      "from": 1109,
+      "to": 1112,
+      "accent": false
+    }
+  ]
+}

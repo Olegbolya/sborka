@@ -1,0 +1,70 @@
+name: Озвучка и сборка рилсов (ElevenLabs)
+
+# Ручной запуск после добавления ELEVENLABS_API_KEY в Settings → Secrets and variables → Actions.
+# Собирает озвучку с пословными таймингами, рендерит 4 MP4 (1080x1920, 30 fps) и проверяет их через qa-check.py.
+on:
+  workflow_dispatch:
+    inputs:
+      model_id:
+        description: 'Модель ElevenLabs'
+        type: choice
+        options: [eleven_multilingual_v2, eleven_v3]
+        default: eleven_multilingual_v2
+      voice_id:
+        description: 'ID голоса ElevenLabs (пусто — секрет ELEVENLABS_VOICE_ID или автопоиск Makos)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reels-voice-render
+  cancel-in-progress: false
+
+jobs:
+  build-reels:
+    name: Озвучка ElevenLabs, рендер 4 MP4 и QA
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
+    steps:
+      - name: Вернуть права рабочей папки (после прерванного запуска)
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Подготовить .env.local из секретов GitHub
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ inputs.voice_id || secrets.ELEVENLABS_VOICE_ID }}
+          ELEVENLABS_MODEL_ID: ${{ inputs.model_id }}
+        run: |
+          if [ -z "$ELEVENLABS_API_KEY" ]; then
+            echo "::error title=Нет секрета ELEVENLABS_API_KEY::Добавьте секрет ELEVENLABS_API_KEY в Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+          umask 077
+          {
+            printf 'ELEVENLABS_API_KEY=%s\n' "$ELEVENLABS_API_KEY"
+            printf 'ELEVENLABS_VOICE_ID=%s\n' "$ELEVENLABS_VOICE_ID"
+            printf 'ELEVENLABS_MODEL_ID=%s\n' "$ELEVENLABS_MODEL_ID"
+            printf 'BLOKKER_BASE_URL=https://blokker.ru\n'
+          } > studio/cartoon/.env.local
+          chmod 600 studio/cartoon/.env.local
+      - name: Генерация ресурсов ElevenLabs, рендер и QA
+        run: |
+          bash infra/ci/run.sh 'apt-get update && apt-get install -y --no-install-recommends python3-opencv python3-qrcode python3-pil && cd studio/cartoon && npm ci && python3 reels-pack/tools/build-reels-assets.py --require-elevenlabs && npm run check && rm -rf out/reels && npm run reels:render && npm run reels:qa'
+      - name: Загрузить готовые MP4, обложки и тайминги
+        uses: actions/upload-artifact@v4
+        with:
+          name: reels-pack-01-elevenlabs-${{ github.run_number }}
+          path: |
+            studio/cartoon/out/reels/*.mp4
+            studio/cartoon/out/reels/*-cover.png
+            studio/cartoon/src/reels/timing/*-timing.json
+          retention-days: 14
+          if-no-files-found: error
+      - name: Удалить .env.local
+        if: always()
+        run: rm -f studio/cartoon/.env.local

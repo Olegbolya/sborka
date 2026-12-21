@@ -1,3 +1,7 @@
 .production*
 node_modules/
 out/
+public/reels-gen/
+.env
+.env.local
+__pycache__/

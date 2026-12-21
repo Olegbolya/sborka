@@ -1,0 +1,1149 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Счёт в кафе: кто в компании чайка?",
+    "description": "Шуточный интерактивный тест для чата друзей про делёжку счёта поровну."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [
+    {
+      "id": "w328ky8yjhd29e9p",
+      "name": "Индекс_чайки",
+      "type": "number",
+      "initial": 0,
+      "saveToAnswers": false
+    }
+  ],
+  "rules": [],
+  "screens": [
+    {
+      "id": "36jvxy5xd8wmccjg",
+      "name": "Вопрос 1",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "52u3xf29zwbryx6r",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "КТО В КОМПАНИИ ЧАЙКА?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "abu53jp7j79uyfv9",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 138,
+            "w": 342,
+            "h": 110,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Счёт 12 400 ₽. Твой заказ — чай за 200 ₽. Сосед брал рибай и три коктейля."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "rzr5bk2uu8yfp97g",
+          "name": "Счёт поровну",
+          "frame": {
+            "x": 32,
+            "y": 278,
+            "w": 326,
+            "h": 300,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "y8bbugqjfw3vxu9x",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "op": "selected",
+                "value": "m36936bw3b8wywbg"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "w328ky8yjhd29e9p",
+                  "op": "add",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "id": "k99p2aavecjdmy3k",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "op": "selected",
+                "value": "bar49dcbzgjkxf8m"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "w328ky8yjhd29e9p",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "id": "xq24p6b3x6rjek6d",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "op": "selected",
+                "value": "tkauzxgcpwvmyzjc"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "w328ky8yjhd29e9p",
+                  "op": "add",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "id": "8c68u7edgnwxsez3",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "op": "selected",
+                "value": "4dxrqj32js97fctu"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "w328ky8yjhd29e9p",
+                  "op": "add",
+                  "value": 5
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "m36936bw3b8wywbg",
+                "blockId": "s4wa4xesd2yc75bt",
+                "correct": false,
+                "score": 0,
+                "resultTags": [
+                  "адекват"
+                ]
+              },
+              {
+                "id": "bar49dcbzgjkxf8m",
+                "blockId": "zd2x9cgh3pfh9r88",
+                "correct": false,
+                "score": 1,
+                "resultTags": [
+                  "спонсор"
+                ]
+              },
+              {
+                "id": "tkauzxgcpwvmyzjc",
+                "blockId": "wjk2ym6fn53ssa6s",
+                "correct": false,
+                "score": 3,
+                "resultTags": [
+                  "чайка"
+                ]
+              },
+              {
+                "id": "4dxrqj32js97fctu",
+                "blockId": "yrwyzmem7tfg2nub",
+                "correct": false,
+                "score": 5,
+                "resultTags": [
+                  "мегачайка"
+                ]
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "s4wa4xesd2yc75bt",
+              "name": "Беру чай и плачу за свой чай",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Беру чай и плачу за свой чай"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "zd2x9cgh3pfh9r88",
+              "name": "Делим поровну — ладно, проехали",
+              "frame": {
+                "x": 0,
+                "y": 72,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Делим поровну — ладно, проехали"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "wjk2ym6fn53ssa6s",
+              "name": "«Ой, а давай скинемся по-братски!»",
+              "frame": {
+                "x": 0,
+                "y": 144,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "«Ой, а давай скинемся по-братски!»"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "yrwyzmem7tfg2nub",
+              "name": "Выхожу в туалет, когда несут чек",
+              "frame": {
+                "x": 0,
+                "y": 216,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Выхожу в туалет, когда несут чек"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "c8dzs8ugw935qnhe",
+      "name": "Свайп",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "dcu35bfdmaga9pmp",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 80,
+            "w": 342,
+            "h": 44,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ВОПРОС 2 · БЫСТРЫЙ СВАЙП"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "jzm4ppnrxd2zcmqw",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 146,
+            "w": 342,
+            "h": 96,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Как правильно закрывать общий счёт в кафе?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "vtggjywdu2jxhynz",
+          "name": "Способ оплаты",
+          "frame": {
+            "x": 32,
+            "y": 278,
+            "w": 326,
+            "h": 180,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "n8gv8htncmbqwjnj",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "swipe",
+                "direction": "left",
+                "on": {
+                  "kind": "block",
+                  "blockId": "vtggjywdu2jxhynz"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "w328ky8yjhd29e9p",
+                  "op": "add",
+                  "value": 2
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "swipe",
+          "props": {
+            "leftLabel": "Поровну!",
+            "rightLabel": "Каждый за своё",
+            "buttons": true,
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "awr87qfjvxfms9j5",
+          "name": "Дальше",
+          "frame": {
+            "x": 65,
+            "y": 500,
+            "w": 260,
+            "h": 62,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Дальше"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "6atmtw8c23j5xvdw",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "awr87qfjvxfms9j5"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "66ms7fkc2yakt6na",
+      "name": "Шкала",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "mh3uvy8bv9r5fapq",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 92,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ОЦЕНИ НАГЛОСТЬ ДРУГА"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "usvyxs7tkvuqdzmv",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 162,
+            "w": 342,
+            "h": 96,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Как часто он говорит «Потом переведу на карту»?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "3s89sct58d5nnknz",
+          "name": "Шкала наглости",
+          "frame": {
+            "x": 32,
+            "y": 300,
+            "w": 326,
+            "h": 110,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "scale",
+          "props": {
+            "variant": "emoji",
+            "min": 1,
+            "max": 5,
+            "step": 1,
+            "labels": {},
+            "icons": [],
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "pm95zp9b66ykva46",
+          "name": "Посчитать индекс чайки",
+          "frame": {
+            "x": 45,
+            "y": 468,
+            "w": 300,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Посчитать индекс чайки"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "tmxpff69zqmhjzyp",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "pm95zp9b66ykva46"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "3grf62aqxw54vnak",
+      "name": "Вердикт",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "jfu9mrg6xp5uk8s9",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 96,
+            "w": 342,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ИНДЕКС ЧАЙКИ В ЧАТЕ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "qx5ec2e6ka6wgz5g",
+          "name": "Балл чайки",
+          "frame": {
+            "x": 95,
+            "y": 170,
+            "w": 200,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "value",
+          "props": {
+            "variableId": "w328ky8yjhd29e9p",
+            "format": "number"
+          },
+          "children": []
+        },
+        {
+          "id": "62sy74bwyf9wekpe",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 300,
+            "w": 342,
+            "h": 110,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "0: Святой казначей · 1–3: Тихий спонсор · 4+: Опасная чайка с рибаем."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "8zw98d3j34rc3geg",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 446,
+            "w": 342,
+            "h": 92,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Скинь ссылку в чат компании — и проверьте всех! Собрано на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}

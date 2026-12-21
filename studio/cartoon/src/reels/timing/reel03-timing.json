@@ -1,0 +1,584 @@
+{
+  "id": "reel03",
+  "engine": "windows-sapi",
+  "voice": "Microsoft Irina Desktop",
+  "fps": 30,
+  "durationInFrames": 1272,
+  "durationSec": 42.4,
+  "segments": [
+    {
+      "id": "01",
+      "file": "reels-gen/voice/reel03/01.mp3",
+      "text": "Как отвечают одиннадцать процентов холодных стратегов — и восемьдесят девять процентов удобных людей?",
+      "from": 0,
+      "durationInFrames": 185,
+      "end": 185
+    },
+    {
+      "id": "02",
+      "file": "reels-gen/voice/reel03/02.mp3",
+      "text": "Вопрос первый: знакомый просит тридцать тысяч до пятницы. Удобный скинет молча. Стратег назовёт срок и расписку.",
+      "from": 195,
+      "durationInFrames": 247,
+      "end": 442
+    },
+    {
+      "id": "03",
+      "file": "reels-gen/voice/reel03/03.mp3",
+      "text": "Вопрос второй: в шесть вечера кидают срочную правку. Удобный остаётся. Стратег просит отгул.",
+      "from": 452,
+      "durationInFrames": 214,
+      "end": 666
+    },
+    {
+      "id": "04",
+      "file": "reels-gen/voice/reel03/04.mp3",
+      "text": "А третий решающий вопрос мы закрыли — он и определяет твой настоящий архетип.",
+      "from": 676,
+      "durationInFrames": 152,
+      "end": 828
+    },
+    {
+      "id": "05",
+      "file": "reels-gen/voice/reel03/05.mp3",
+      "text": "Тест уже собран в Блоккере: три экрана, ноль регистрации, ответ за пятнадцать секунд.",
+      "from": 838,
+      "durationInFrames": 175,
+      "end": 1013
+    },
+    {
+      "id": "06",
+      "file": "reels-gen/voice/reel03/06.mp3",
+      "text": "Сканируй код на экране или переходи по ссылке в профиле — напиши свой балл в комментариях!",
+      "from": 1023,
+      "durationInFrames": 163,
+      "end": 1186
+    },
+    {
+      "id": "07",
+      "file": "reels-gen/voice/reel03/07.mp3",
+      "text": "А теперь проверь ещё раз:",
+      "from": 1204,
+      "durationInFrames": 58,
+      "end": 1262
+    }
+  ],
+  "words": [
+    {
+      "word": "как",
+      "from": 3,
+      "to": 13,
+      "accent": false
+    },
+    {
+      "word": "отвечают",
+      "from": 13,
+      "to": 35,
+      "accent": false
+    },
+    {
+      "word": "одиннадцать",
+      "from": 35,
+      "to": 56,
+      "accent": true
+    },
+    {
+      "word": "процентов",
+      "from": 56,
+      "to": 80,
+      "accent": false
+    },
+    {
+      "word": "холодных",
+      "from": 80,
+      "to": 100,
+      "accent": false
+    },
+    {
+      "word": "стратегов",
+      "from": 100,
+      "to": 133,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 133,
+      "to": 136,
+      "accent": false
+    },
+    {
+      "word": "восемьдесят",
+      "from": 136,
+      "to": 159,
+      "accent": false
+    },
+    {
+      "word": "девять",
+      "from": 159,
+      "to": 172,
+      "accent": false
+    },
+    {
+      "word": "процентов",
+      "from": 172,
+      "to": 196,
+      "accent": false
+    },
+    {
+      "word": "удобных",
+      "from": 196,
+      "to": 214,
+      "accent": true
+    },
+    {
+      "word": "людей",
+      "from": 214,
+      "to": 217,
+      "accent": false
+    },
+    {
+      "word": "вопрос",
+      "from": 198,
+      "to": 215,
+      "accent": false
+    },
+    {
+      "word": "первый",
+      "from": 215,
+      "to": 240,
+      "accent": false
+    },
+    {
+      "word": "знакомый",
+      "from": 240,
+      "to": 259,
+      "accent": false
+    },
+    {
+      "word": "просит",
+      "from": 259,
+      "to": 274,
+      "accent": false
+    },
+    {
+      "word": "тридцать",
+      "from": 274,
+      "to": 290,
+      "accent": true
+    },
+    {
+      "word": "тысяч",
+      "from": 290,
+      "to": 306,
+      "accent": true
+    },
+    {
+      "word": "до",
+      "from": 306,
+      "to": 312,
+      "accent": false
+    },
+    {
+      "word": "пятницы",
+      "from": 312,
+      "to": 362,
+      "accent": false
+    },
+    {
+      "word": "удобный",
+      "from": 362,
+      "to": 377,
+      "accent": false
+    },
+    {
+      "word": "скинет",
+      "from": 377,
+      "to": 393,
+      "accent": false
+    },
+    {
+      "word": "молча",
+      "from": 393,
+      "to": 436,
+      "accent": false
+    },
+    {
+      "word": "стратег",
+      "from": 436,
+      "to": 456,
+      "accent": false
+    },
+    {
+      "word": "назовёт",
+      "from": 456,
+      "to": 472,
+      "accent": false
+    },
+    {
+      "word": "срок",
+      "from": 472,
+      "to": 484,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 484,
+      "to": 486,
+      "accent": false
+    },
+    {
+      "word": "расписку",
+      "from": 486,
+      "to": 489,
+      "accent": true
+    },
+    {
+      "word": "вопрос",
+      "from": 455,
+      "to": 472,
+      "accent": false
+    },
+    {
+      "word": "второй",
+      "from": 472,
+      "to": 498,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 498,
+      "to": 500,
+      "accent": false
+    },
+    {
+      "word": "шесть",
+      "from": 500,
+      "to": 512,
+      "accent": false
+    },
+    {
+      "word": "вечера",
+      "from": 512,
+      "to": 528,
+      "accent": false
+    },
+    {
+      "word": "кидают",
+      "from": 528,
+      "to": 543,
+      "accent": false
+    },
+    {
+      "word": "срочную",
+      "from": 543,
+      "to": 562,
+      "accent": true
+    },
+    {
+      "word": "правку",
+      "from": 562,
+      "to": 607,
+      "accent": false
+    },
+    {
+      "word": "удобный",
+      "from": 607,
+      "to": 622,
+      "accent": false
+    },
+    {
+      "word": "остаётся",
+      "from": 622,
+      "to": 675,
+      "accent": false
+    },
+    {
+      "word": "стратег",
+      "from": 675,
+      "to": 693,
+      "accent": false
+    },
+    {
+      "word": "просит",
+      "from": 693,
+      "to": 708,
+      "accent": false
+    },
+    {
+      "word": "отгул",
+      "from": 708,
+      "to": 711,
+      "accent": true
+    },
+    {
+      "word": "а",
+      "from": 679,
+      "to": 681,
+      "accent": false
+    },
+    {
+      "word": "третий",
+      "from": 681,
+      "to": 696,
+      "accent": true
+    },
+    {
+      "word": "решающий",
+      "from": 696,
+      "to": 718,
+      "accent": false
+    },
+    {
+      "word": "вопрос",
+      "from": 718,
+      "to": 736,
+      "accent": false
+    },
+    {
+      "word": "мы",
+      "from": 736,
+      "to": 740,
+      "accent": false
+    },
+    {
+      "word": "закрыли",
+      "from": 740,
+      "to": 769,
+      "accent": false
+    },
+    {
+      "word": "он",
+      "from": 769,
+      "to": 775,
+      "accent": false
+    },
+    {
+      "word": "и",
+      "from": 775,
+      "to": 779,
+      "accent": false
+    },
+    {
+      "word": "определяет",
+      "from": 779,
+      "to": 803,
+      "accent": false
+    },
+    {
+      "word": "твой",
+      "from": 803,
+      "to": 812,
+      "accent": false
+    },
+    {
+      "word": "настоящий",
+      "from": 812,
+      "to": 836,
+      "accent": false
+    },
+    {
+      "word": "архетип",
+      "from": 836,
+      "to": 839,
+      "accent": true
+    },
+    {
+      "word": "тест",
+      "from": 841,
+      "to": 854,
+      "accent": false
+    },
+    {
+      "word": "уже",
+      "from": 854,
+      "to": 862,
+      "accent": false
+    },
+    {
+      "word": "собран",
+      "from": 862,
+      "to": 878,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 878,
+      "to": 880,
+      "accent": false
+    },
+    {
+      "word": "Блоккере",
+      "from": 880,
+      "to": 910,
+      "accent": true
+    },
+    {
+      "word": "три",
+      "from": 910,
+      "to": 918,
+      "accent": false
+    },
+    {
+      "word": "экрана",
+      "from": 918,
+      "to": 945,
+      "accent": false
+    },
+    {
+      "word": "ноль",
+      "from": 945,
+      "to": 953,
+      "accent": false
+    },
+    {
+      "word": "регистрации",
+      "from": 953,
+      "to": 993,
+      "accent": false
+    },
+    {
+      "word": "ответ",
+      "from": 993,
+      "to": 1006,
+      "accent": false
+    },
+    {
+      "word": "за",
+      "from": 1006,
+      "to": 1012,
+      "accent": false
+    },
+    {
+      "word": "пятнадцать",
+      "from": 1012,
+      "to": 1033,
+      "accent": true
+    },
+    {
+      "word": "секунд",
+      "from": 1033,
+      "to": 1036,
+      "accent": false
+    },
+    {
+      "word": "сканируй",
+      "from": 1026,
+      "to": 1046,
+      "accent": false
+    },
+    {
+      "word": "код",
+      "from": 1046,
+      "to": 1056,
+      "accent": true
+    },
+    {
+      "word": "на",
+      "from": 1056,
+      "to": 1061,
+      "accent": false
+    },
+    {
+      "word": "экране",
+      "from": 1061,
+      "to": 1077,
+      "accent": false
+    },
+    {
+      "word": "или",
+      "from": 1077,
+      "to": 1084,
+      "accent": false
+    },
+    {
+      "word": "переходи",
+      "from": 1084,
+      "to": 1102,
+      "accent": false
+    },
+    {
+      "word": "по",
+      "from": 1102,
+      "to": 1107,
+      "accent": false
+    },
+    {
+      "word": "ссылке",
+      "from": 1107,
+      "to": 1124,
+      "accent": false
+    },
+    {
+      "word": "в",
+      "from": 1124,
+      "to": 1127,
+      "accent": false
+    },
+    {
+      "word": "профиле",
+      "from": 1127,
+      "to": 1156,
+      "accent": false
+    },
+    {
+      "word": "напиши",
+      "from": 1156,
+      "to": 1171,
+      "accent": false
+    },
+    {
+      "word": "свой",
+      "from": 1171,
+      "to": 1181,
+      "accent": false
+    },
+    {
+      "word": "балл",
+      "from": 1181,
+      "to": 1189,
+      "accent": true
+    },
+    {
+      "word": "в",
+      "from": 1189,
+      "to": 1192,
+      "accent": false
+    },
+    {
+      "word": "комментариях",
+      "from": 1192,
+      "to": 1195,
+      "accent": false
+    },
+    {
+      "word": "а",
+      "from": 1207,
+      "to": 1209,
+      "accent": false
+    },
+    {
+      "word": "теперь",
+      "from": 1209,
+      "to": 1221,
+      "accent": false
+    },
+    {
+      "word": "проверь",
+      "from": 1221,
+      "to": 1235,
+      "accent": true
+    },
+    {
+      "word": "ещё",
+      "from": 1235,
+      "to": 1247,
+      "accent": false
+    },
+    {
+      "word": "раз",
+      "from": 1247,
+      "to": 1262,
+      "accent": false
+    }
+  ]
+}
