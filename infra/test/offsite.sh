@@ -202,7 +202,8 @@ chmod +x "$WORK/stuck-ssh"
 timeout_rc=0
 TRANSFER_STUCK="$WORK/stuck" OFFSITE_SEND_TIMEOUT_SECONDS=3 OFFSITE_SSH="$WORK/stuck-ssh" \
   timeout 12s bash "$ROOT/infra/backup-offsite.sh" >"$WORK/stuck.log" 2>&1 || timeout_rc=$?
-test "$timeout_rc" -eq 124 && test -e "$WORK/stuck" || die "зависшая передача не завершилась по своему лимиту: $timeout_rc"
+test -e "$WORK/stuck" || die "передача не дошла до контрольной суммы"
+test "$timeout_rc" -eq 124 || die "зависшая передача не завершилась по своему лимиту: $timeout_rc"
 grep -q 'превысила лимит времени' "$WORK/stuck.log" || die "нет причины остановки передачи"
 test "$(cat "$BACKUP_DIR/offsite/last-ok")" = "$receipt_before" || die "зависшая передача изменила отметку"
 make_copy 20261118-032001 97
