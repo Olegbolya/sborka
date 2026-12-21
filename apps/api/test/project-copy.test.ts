@@ -139,7 +139,7 @@ describe('ADR-120 · копирование сборки', () => {
       const replies = await pending!;
       const statuses = replies.map(r => r.status);
       expect([[200, 402], [402, 201]]).toContainEqual(statuses);
-      expect(replies[statuses[0] === 402 ? 0 : 1]!.body.error.code).toBe(statuses[0] === 402 ? 'PLAN_LIMIT' : 'QUOTA_EXCEEDED');
+      expect(replies[statuses[0] === 402 ? 0 : 1].body.error.code).toBe(statuses[0] === 402 ? 'PLAN_LIMIT' : 'QUOTA_EXCEEDED');
       const rows = await db.db.select({ bytes: schema.media.bytes })
         .from(schema.media).where(eq(schema.media.ownerId, copier.userId));
       expect(rows).toHaveLength(2);
