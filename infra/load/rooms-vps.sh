@@ -3,7 +3,20 @@
 set -euo pipefail
 
 WORK=$(cd "$(dirname "$0")" && pwd)
-APP=$(readlink -f "$HOME/blokum/current")
+if [ "$#" -eq 0 ]; then
+  APP=$(readlink -f "$HOME/blokum/current")
+elif [ "$#" -eq 3 ] && [ "$1" = '--checkout' ] && [[ "$3" =~ ^[0-9a-f]{40}$ ]]; then
+  APP=$(realpath -e -- "$2")
+  actual=$(git -c "safe.directory=$APP" -C "$APP" rev-parse --verify HEAD)
+  if [ "$actual" != "$3" ]; then
+    echo "Expected checkout SHA does not match" >&2
+    exit 2
+  fi
+  printf 'checkout_sha=%s\n' "$actual"
+else
+  echo 'Usage: rooms-vps.sh [--checkout PATH EXACT_SHA]' >&2
+  exit 2
+fi
 PG_BIN=${PG_BIN:-/usr/lib/postgresql/16/bin}
 K6=$(realpath "$WORK/k6")
 RESULT="$WORK/summary.json"

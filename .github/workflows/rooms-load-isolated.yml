@@ -1,0 +1,58 @@
+name: Нагрузка комнат в изолированном CI
+on:
+  push:
+    branches: ['codex/rooms-load-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rooms-load-isolated-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rooms:
+    name: 20 комнат на точном checkout
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: rooms-load-isolated-checkout
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rooms-load-isolated-checkout
+          persist-credentials: false
+      - name: Запустить замер внутри контейнера без SSH
+        run: |
+          bash infra/ci/run.sh '
+            git rev-parse --verify HEAD > /tmp/rooms-exact-sha
+            test "$(cat /tmp/rooms-exact-sha)" = "${{ github.sha }}"
+            pnpm install --frozen-lockfile
+            pnpm build
+            work=$(mktemp -d /tmp/blokum-rooms-ci.XXXXXXXX)
+            install -m 755 infra/load/rooms-vps.sh "$work/rooms-vps.sh"
+            install -m 644 infra/load/rooms.js "$work/rooms.js"
+            curl --fail --silent --show-error --location --max-time 60 \
+              https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \
+              | tar -xz -C "$work" --strip-components=1 k6-v0.54.0-linux-amd64/k6
+            chown -R postgres:postgres "$work"
+            set +e
+            sudo -u postgres env -i HOME=/var/lib/postgresql LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin \
+              bash "$work/rooms-vps.sh" --checkout /work "$(cat /tmp/rooms-exact-sha)"
+            result=$?
+            set -e
+            if [ -f "$work/summary.json" ]; then
+              jq "{state_request_ms: .metrics.state_request_ms, http_req_failed: .metrics.http_req_failed, http_reqs: .metrics.http_reqs, members_joined: .metrics.members_joined, ballots_cast: .metrics.ballots_cast}" "$work/summary.json" | tee rooms-load-result.json
+            fi
+            exit "$result"
+          '
+      - name: Сохранить только метрики синтетического теста
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rooms-load-${{ github.sha }}
+          path: rooms-load-isolated-checkout/rooms-load-result.json
+          retention-days: 3
+          if-no-files-found: ignore
