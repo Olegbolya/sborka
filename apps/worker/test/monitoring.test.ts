@@ -169,24 +169,45 @@ describe('P0.6 · тревога о ночной копии базы (ревью
     expect(never[0]?.details).toContain('ни одной копии нет');
   });
 
-  it('N-03 · P0.7 · отметка отправки читается с диска: нет папки offsite — не настроено, папка без отметки — тревога (ADR-185)', async () => {
-    const { mkdtemp, mkdir, writeFile } = await import('node:fs/promises');
+  it('N-03 · P0.7 · свежая отметка не скрывает пересылку старого или неполного дампа', async () => {
+    const { mkdtemp, mkdir, writeFile, utimes, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const dir = await mkdtemp(`${tmpdir()}/blokum-offsite-`);
     const fresh = Date.now();
+    const old = 'blokum-20261204-032001.dump.age';
+    const current = 'blokum-20261205-032001.dump.age';
     const look = async (): Promise<string[]> => {
       const sent: Alert[] = [];
       const alerts = new Alerts({ channels: [{ name: 't', send: (a) => (sent.push(a), Promise.resolve()) }] });
-      const watch = startBackupWatch({ dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh, list: () => Promise.resolve([{ name: 'blokum-x.dump.age', mtimeMs: fresh }]), listMedia: () => Promise.resolve([{ name: 'media-x', mtimeMs: fresh }]) });
-      await watch.check();
-      watch.stop();
-      return sent.map((a) => `${a.title}: ${a.details}`);
+      const watch = startBackupWatch({
+        dir, alerts, logger: { info: vi.fn(), warn: vi.fn() }, intervalMs: 3_600_000, now: () => fresh,
+        listMedia: () => Promise.resolve([{ name: 'media-x', mtimeMs: fresh }]),
+      });
+      try {
+        await watch.check();
+        return sent.map((a) => `${a.title}: ${a.details}`);
+      } finally { watch.stop(); }
     };
-    expect(await look()).toEqual([]);
-    await mkdir(`${dir}/offsite`);
-    expect(await look()).toEqual(['Копия базы не ушла на запасной сервер: Последняя отправленная копия — ни одной копии нет. Журнал: ~/logs/backup.log на сервере. Проверить приём: Actions → «Запасной сервер для копий» → режим check.']);
-    await writeFile(`${dir}/offsite/last-ok`, 'blokum-20261205-032001.dump.age\n');
-    expect(await look()).toEqual([]);
+    try {
+      for (const name of [old, current]) {
+        for (const suffix of ['', '.sha256', '.counts']) await writeFile(`${dir}/${name}${suffix}`, 'fixture');
+      }
+      const stale = new Date(fresh - 33 * 3_600_000);
+      await utimes(`${dir}/${old}`, stale, stale);
+      expect(await look()).toEqual([]);
+      await mkdir(`${dir}/offsite`);
+      expect(await look()).toEqual([expect.stringContaining('Последняя отправленная копия — ни одной копии нет')]);
+      const marker = `${dir}/offsite/last-ok`;
+      await writeFile(marker, old + '\n');
+      expect(await look()).toEqual([expect.stringContaining(`33 ч назад (${old})`)]);
+      await writeFile(marker, current + '\n');
+      expect(await look()).toEqual([]);
+      await rm(`${dir}/${current}.counts`);
+      // A stale local copy is then also reported; no external success is claimed.
+      expect(await look()).toEqual(expect.arrayContaining([
+        expect.stringContaining('Копия базы не ушла на запасной сервер'),
+      ]));
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
   it('P0.6 · папка копий не задана — проверка выключена', async () => {
