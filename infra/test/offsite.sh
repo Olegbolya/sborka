@@ -178,4 +178,35 @@ fi
 wait "$old_send" || die "старая отправка завершилась ошибкой"
 test "$(cat "$BACKUP_DIR/offsite/last-ok")" = blokum-20261116-032001.dump.age || die "старая отправка перезаписала новую отметку"
 pass "параллельные отправки оставляют отметку о свежей копии"
+# 9. У ожидания другой отправки и зависшей передачи разные причины и коды.
+make_copy 20261117-032001 96
+receipt_before="$(cat "$BACKUP_DIR/offsite/last-ok")"
+busy_rc=0
+(
+  flock -x 8
+  OFFSITE_LOCK_WAIT_SECONDS=1 timeout 5s bash "$ROOT/infra/backup-offsite.sh"
+) 8>"$BACKUP_DIR/offsite/.send.lock" >"$WORK/busy.log" 2>&1 || busy_rc=$?
+test "$busy_rc" -eq 75 || die "занятая блокировка: код $busy_rc, ожидался 75"
+grep -q 'Другая отправка' "$WORK/busy.log" || die "нет причины ожидания блокировки"
+test "$(cat "$BACKUP_DIR/offsite/last-ok")" = "$receipt_before" || die "ожидание изменило отметку"
+
+cat >"$WORK/stuck-ssh" <<'SH'
+#!/usr/bin/env bash
+if [ "$2" = blokum-20261117-032001.dump.age.sha256 ]; then
+  : >"$TRANSFER_STUCK"
+  exec sleep 30
+fi
+exec "$REAL_OFFSITE_SSH" "$@"
+SH
+chmod +x "$WORK/stuck-ssh"
+timeout_rc=0
+TRANSFER_STUCK="$WORK/stuck" OFFSITE_SEND_TIMEOUT_SECONDS=3 OFFSITE_SSH="$WORK/stuck-ssh" \
+  timeout 12s bash "$ROOT/infra/backup-offsite.sh" >"$WORK/stuck.log" 2>&1 || timeout_rc=$?
+test "$timeout_rc" -eq 124 && test -e "$WORK/stuck" || die "зависшая передача не завершилась по своему лимиту: $timeout_rc"
+grep -q 'превысила лимит времени' "$WORK/stuck.log" || die "нет причины остановки передачи"
+test "$(cat "$BACKUP_DIR/offsite/last-ok")" = "$receipt_before" || die "зависшая передача изменила отметку"
+make_copy 20261118-032001 97
+OFFSITE_LOCK_WAIT_SECONDS=1 bash "$ROOT/infra/backup-offsite.sh" >/dev/null || die "не удалось повторить после таймаута"
+test "$(cat "$BACKUP_DIR/offsite/last-ok")" = blokum-20261118-032001.dump.age || die "повтор не выбрал новый полный дамп"
+pass "ожидание и зависшая отправка ограничены, повтор выбирает свежий дамп"
 echo "Вторая копия: все проверки пройдены"
