@@ -50,13 +50,28 @@ test.describe('PL-27 · PL-29 · комната совместной игры', 
     const started = await page.request.post(`/api/v1/projects/${id}/rooms`, { headers: { origin } });
     expect(started.ok(), await started.text()).toBe(true);
     const { code } = await started.json() as { code: string };
-    const guest = await phone(browser, info.project.use.baseURL!);
+    const viewport = info.project.use.viewport ?? PHONE;
+    const ctx = await browser.newContext({
+      baseURL: info.project.use.baseURL!, locale: 'ru-RU', viewport,
+      hasTouch: viewport.width === PHONE.width, isMobile: viewport.width === PHONE.width,
+    });
+    const guest = { ctx, page: await ctx.newPage() };
     await guest.page.goto(`/g/${code}`);
     await guest.page.getByTestId('room-name').fill('Участник');
     await guest.page.getByTestId('room-consent').check();
-    await expect(guest.page.getByTestId('room-enter')).toBeDisabled();
-    await guest.page.getByLabel('Пароль игры').fill('Пароль тестовой игры');
+    const enter = guest.page.getByTestId('room-enter');
+    const password = guest.page.getByLabel('Пароль игры');
+    await expect(enter).toBeDisabled();
+    await password.fill('Неверный тестовый пароль');
+    await expect(enter).toBeDisabled();
     await guest.page.getByLabel('Мне есть 18 лет').check();
+    const refused = guest.page.waitForResponse(response => response.url().endsWith(`/rooms/${code}/join`) && response.request().method() === 'POST');
+    await enter.click();
+    expect((await refused).ok()).toBe(false);
+    await expect(guest.page.getByTestId('room-error')).toContainText(/парол/i);
+    await expect(guest.page.getByTestId('room-members-count')).toHaveText('0 участников');
+    await expect(guest.page.getByTestId('room-game')).toHaveCount(0);
+    await password.fill('Пароль тестовой игры');
     const passage = guest.page.waitForResponse((response) => response.url().endsWith(`/play/${id}/sessions`) && response.request().method() === 'POST');
     await guest.page.getByTestId('room-enter').click();
     expect((await passage).status()).toBe(201);
