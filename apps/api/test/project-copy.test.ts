@@ -4,10 +4,11 @@ import path from 'node:path';
 import request from 'supertest';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@blokum/db';
 import { createBlock, createId, createScreen, type ProjectDocument } from '@blokum/schema';
 import { API_PREFIX } from '../src/app.js';
+import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import type { OtpSender } from '../src/auth/otp-sender.js';
 import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import { createTestDb, pgSkipGuard, startTestApp, type TestApp, type TestDb } from './helpers.js';
@@ -97,6 +98,54 @@ describe('ADR-120 · копирование сборки', () => {
     await call(creator.cookie, 'get', `/media/${p.mediaId}/file`).expect(404);
     await call(creator.cookie, 'get', `/media/${newId}/file`).expect(200);
   });
+
+  it('P3.11 / P4.1 · копирование и загрузка делят последнее место в квоте', async () => {
+    const author = await login();
+    await subscribe(author.userId, 'AUTHOR');
+    const p = await published(author.cookie);
+    await call(author.cookie, 'patch', `/projects/${p.id}/access-settings`, { allowCopy: true }).expect(200);
+    const copier = await login();
+    const { storageBytes } = await t.app.get(EntitlementsService).limitsOf(copier.userId);
+    const filler = createId();
+    // Only the accounting row is needed; no large fixture is written to disk.
+    await db.db.insert(schema.media).values({
+      id: filler, ownerId: copier.userId, kind: 'IMAGE', status: 'READY', mime: 'image/png',
+      bytes: storageBytes - p.png.length, sha256: 'a'.repeat(64),
+    });
+    const run = () => Promise.all([
+      call(copier.cookie, 'post', '/projects/copy', { slug: p.slug }),
+      request(t.http()).post(`/${API_PREFIX}/media`).set('Cookie', copier.cookie).set('X-Blokum-CSRF', '1')
+        .attach('file', p.png, { filename: 'upload.png', contentType: 'image/png' }),
+    ]);
+    let pending: ReturnType<typeof run> | undefined;
+    try {
+      await db.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + copier.userId}))`);
+        pending = run();
+        void pending.catch(() => undefined);
+        // Observe both real waiters before releasing the quota. Timing alone
+        // could pass a test even if the operations used different locks.
+        await vi.waitFor(async () => {
+          const result = await tx.execute<{ waiting: number }>(sql`
+            select count(*)::int as waiting from pg_locks hold
+            join pg_locks waiting on (waiting.database, waiting.classid, waiting.objid, waiting.objsubid)
+              = (hold.database, hold.classid, hold.objid, hold.objsubid)
+            where hold.pid = pg_backend_pid() and hold.locktype = 'advisory' and hold.granted
+              and waiting.locktype = 'advisory' and not waiting.granted
+          `);
+          expect(result.rows[0]?.waiting).toBe(2);
+        }, { timeout: 5000, interval: 25 });
+      });
+      const replies = await pending!;
+      const statuses = replies.map(r => r.status);
+      expect([[200, 402], [402, 201]]).toContainEqual(statuses);
+      expect(replies[statuses[0] === 402 ? 0 : 1]!.body.error.code).toBe(statuses[0] === 402 ? 'PLAN_LIMIT' : 'QUOTA_EXCEEDED');
+      const rows = await db.db.select({ bytes: schema.media.bytes })
+        .from(schema.media).where(eq(schema.media.ownerId, copier.userId));
+      expect(rows).toHaveLength(2);
+      expect(rows.reduce((total, row) => total + row.bytes, 0)).toBe(storageBytes);
+    } finally { await pending?.catch(() => undefined); }
+  }, 15_000);
 
   it('ADR-120 · по умолчанию выключено; на «Старте» включить нельзя (402), с «Автора» — можно; кнопка в плеере — только когда включено', async () => {
     const author = await login();
