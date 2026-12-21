@@ -67,14 +67,14 @@ describe('миграции', () => {
       await db.execute(sql`insert into media (id, owner_id, kind, status, mime, bytes, sha256, variants)
         values (${media}, ${owner}, 'IMAGE', 'READY', 'image/png', 41, ${'a'.repeat(64)}, '{}'::jsonb)`);
       await db.execute(sql`insert into project_versions (id, project_id, number, document, schema_version, sha256, kind)
-        values (${version}, ${project}, 1, ${frame}::jsonb, 1, ${'b'.repeat(64)}, 'DRAFT')`);
+        values (${version}, ${project}, 1, ${frame}::jsonb, 1, ${'b'.repeat(64)}, 'DRAFT_SNAPSHOT')`);
       await db.execute(sql`update projects set draft_version_id = ${version} where id = ${project}`);
       expect((await db.execute(sql`select to_regclass('public.account_export_jobs') as jobs`)).rows).toEqual([{ jobs: null }]);
 
       await runMigrations(db);
 
       const retained = await db.execute(sql`
-        select p.id, p.owner_id, u.display_name, v.document, m.bytes, m.storage_prefix
+        select p.id, p.owner_id, u.display_name, v.document, m.bytes::text, m.storage_prefix
         from projects p join users u on u.id = p.owner_id
         join project_versions v on v.id = p.draft_version_id
         join media m on m.id = v.document->'image'->>'id' and m.owner_id = p.owner_id
@@ -82,7 +82,7 @@ describe('миграции', () => {
       `);
       expect(retained.rows).toEqual([{
         id: project, owner_id: owner, display_name: 'Действующий автор', document: JSON.parse(frame),
-        bytes: 41, storage_prefix: null,
+        bytes: '41', storage_prefix: null,
       }]);
       expect((await db.execute(sql`select count(*)::int as jobs from account_export_jobs`)).rows).toEqual([{ jobs: 0 }]);
       const applied = await db.execute(sql`select count(*)::int as applied from drizzle.__drizzle_migrations`);
