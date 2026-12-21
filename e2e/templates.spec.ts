@@ -143,11 +143,20 @@ test.describe('TPL · шаблоны', () => {
       page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) reloads++; });
       await openTab(page, 'Шаблоны');
       await page.getByTestId(`template-screens-${template.id}`).click();
+      const catalogRefresh = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' && url.pathname === '/api/v1/media' && url.searchParams.get('limit') === '100';
+      });
       await page.getByTestId(`template-screen-${sourceScreen}`).click();
       await expect.poll(async () => (await serverDraft(page, target.id)).doc.screens.length).toBe(2);
       const inserted = (await serverDraft(page, target.id)).doc.screens[1]!.blocks[0] as { id: string; props: { media: { id: string } } };
       const copied = inserted.props.media.id;
       expect(copied).not.toBe(file.id);
+      const refreshed = await catalogRefresh;
+      expect(refreshed.ok()).toBe(true);
+      const catalog = (await refreshed.json()) as { items: Array<{ id: string; kind: string }> };
+      expect(catalog.items).toContainEqual(expect.objectContaining({ id: copied, kind: 'LOTTIE' }));
+      expect(catalog.items.some(item => item.id === file.id)).toBe(false);
       const served = await page.request.get(fileURL(copied));
       expect(served.ok(), await served.text()).toBe(true);
       expect(served.headers()['content-type']).toContain('application/json');
