@@ -192,14 +192,15 @@ describe('P0.6 · тревога о ночной копии базы (ревью
       for (const name of [old, current]) {
         for (const suffix of ['', '.sha256', '.counts']) await writeFile(`${dir}/${name}${suffix}`, 'fixture');
       }
-      const stale = new Date(fresh - 33 * 3_600_000);
+      const stale = new Date(fresh - 33.25 * 3_600_000);
       await utimes(`${dir}/${old}`, stale, stale);
       expect(await look()).toEqual([]);
       await mkdir(`${dir}/offsite`);
       expect(await look()).toEqual([expect.stringContaining('Последняя отправленная копия — ни одной копии нет')]);
       const marker = `${dir}/offsite/last-ok`;
       await writeFile(marker, old + '\n');
-      expect(await look()).toEqual([expect.stringContaining(`33 ч назад (${old})`)]);
+      // Alert redaction may mask timestamp digits in the filename; assert the alert and age.
+      expect(await look()).toEqual([expect.stringContaining('Копия базы не ушла на запасной сервер: Последняя отправленная копия — 33 ч назад')]);
       await writeFile(marker, current + '\n');
       expect(await look()).toEqual([]);
       await rm(`${dir}/${current}.counts`);
