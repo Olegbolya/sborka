@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { freshUser, loginAndOnboard } from './helpers/auth';
+import { freshUser, loginAndOnboard, loginViaEmulator } from './helpers/auth';
 
 test('P2.5 · кабинет готовит, скачивает и отзывает файл через реальный API', async ({ page }) => {
   test.setTimeout(60_000);
@@ -26,7 +26,9 @@ test('P2.5 · кабинет готовит, скачивает и отзыва�
     const before = await session();
     expect(Boolean(before)).toBe(true);
     await page.context().clearCookies({ name: 'session' });
-    await loginAndOnboard(page, user);
+    await loginViaEmulator(page, user);
+    // Existing accounts may briefly land on onboarding before its redirect.
+    await page.waitForURL(/\/cabinet\/projects/, { timeout: 10_000 });
     const after = await session();
     expect(Boolean(after && before !== after)).toBe(true);
     await page.goto('/account');
