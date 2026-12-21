@@ -1,0 +1,75 @@
+name: Публикация сборок рилсов на сайт
+
+# Идемпотентно публикует 4 сборки-магнита (mozg, knopka, detektor, schet), 12 точек доступа и страницы /t/<slug> в рабочую БД.
+# Запускается автоматически после успешного деплоя и вручную через workflow_dispatch.
+on:
+  workflow_run:
+    workflows: [Деплой]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      server:
+        description: 'Адрес другого сервера (пусто — основной сервер)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reels-assemblies-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Публикация /s/mozg, knopka, detektor, schet
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
+    env:
+      SERVER: deploy@${{ inputs.server || '195.209.215.79' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Ключ доступа к серверу
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error title=Нет секрета DEPLOY_SSH_KEY::Добавьте секрет в Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+      - name: Идемпотентная публикация в БД и проверка страниц
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$SERVER" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          APP_ROOT="${BLOKUM_ROOT:-$HOME/blokum}"
+          CURRENT="$APP_ROOT/current"
+          ENV_FILE="$APP_ROOT/shared/.env.prod"
+          SEED="$CURRENT/studio/cartoon/reels-pack/tools/seed-reels-db.mjs"
+          [ -f "$ENV_FILE" ] || { echo "✗ Нет $ENV_FILE — сначала выполните деплой"; exit 1; }
+          [ -f "$SEED" ] || { echo "✗ В текущем релизе $CURRENT ещё нет seed-reels-db.mjs — сначала выполните деплой свежего main"; exit 1; }
+          export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+          if [ -s "$NVM_DIR/nvm.sh" ]; then
+            . "$NVM_DIR/nvm.sh" >/dev/null
+            NODE_BIN="$(nvm which 22)"
+          else
+            NODE_BIN="$(command -v node)"
+          fi
+          cd "$CURRENT"
+          "$NODE_BIN" --env-file="$ENV_FILE" "$SEED"
+          echo "→ Проверка HTTP-ответов опубликованных сборок и шаблонов:"
+          for path in /s/mozg /s/knopka /s/detektor /s/schet /t/mozg /t/knopka /t/detektor /t/schet; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve 'blokker.ru:443:127.0.0.1' "https://blokker.ru$path")"
+            echo "  https://blokker.ru$path -> HTTP $code"
+            [ "$code" = "200" ] || { echo "✗ Ожидался HTTP 200 для $path, получено $code"; exit 1; }
+          done
+          REMOTE
+      - name: Удалить ключ
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

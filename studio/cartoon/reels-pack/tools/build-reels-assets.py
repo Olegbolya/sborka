@@ -26,7 +26,6 @@ import urllib.request
 import wave
 
 import cv2
-import edge_tts
 import qrcode
 
 FPS = 30
@@ -60,11 +59,24 @@ def get_env(key: str, file_env: dict[str, str], default: str = "") -> str:
     return os.environ.get(key) or file_env.get(key) or default
 
 
+def _find_compositor_bin(name: str) -> str | None:
+    candidates = [
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-win32-x64-msvc" / f"{name}.exe",
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-linux-x64-gnu" / name,
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-linux-x64-musl" / name,
+    ]
+    for path in candidates:
+        if path.exists():
+            return str(path)
+    return shutil.which(name)
+
+
 def find_ffprobe() -> str | None:
-    remotion_bin = STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-win32-x64-msvc" / "ffprobe.exe"
-    if remotion_bin.exists():
-        return str(remotion_bin)
-    return shutil.which("ffprobe")
+    return _find_compositor_bin("ffprobe")
+
+
+def find_ffmpeg() -> str | None:
+    return _find_compositor_bin("ffmpeg")
 
 
 def probe_duration_sec(mp3_path: pathlib.Path, ffprobe: str | None) -> float:
@@ -303,6 +315,8 @@ def synth_elevenlabs(text: str, out_mp3: pathlib.Path, api_key: str, voice_id: s
 
 
 async def synth_edge_tts(text: str, out_mp3: pathlib.Path) -> list[tuple[str, float, float]]:
+    import edge_tts  # type: ignore
+
     out_mp3.parent.mkdir(parents=True, exist_ok=True)
     comm = edge_tts.Communicate(text, voice=EDGE_VOICE, rate=EDGE_RATE, boundary="WordBoundary")
     words: list[tuple[str, float, float]] = []
@@ -318,14 +332,9 @@ async def synth_edge_tts(text: str, out_mp3: pathlib.Path) -> list[tuple[str, fl
     return words
 
 
-def find_ffmpeg() -> str | None:
-    remotion_bin = STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-win32-x64-msvc" / "ffmpeg.exe"
-    if remotion_bin.exists():
-        return str(remotion_bin)
-    return shutil.which("ffmpeg")
-
-
 def synth_windows_sapi(text: str, out_mp3: pathlib.Path, ffmpeg: str | None) -> list[tuple[str, float, float]]:
+    if os.name != "nt":
+        raise RuntimeError("Windows SAPI недоступен вне Windows; задайте ELEVENLABS_API_KEY.")
     wav_path = out_mp3.with_suffix(".tmp.wav")
     words_json_path = out_mp3.with_suffix(".words.json")
     text_path = out_mp3.with_suffix(".txt")
@@ -378,11 +387,14 @@ $json = ConvertTo-Json -InputObject $words -Compress
     return words
 
 
-async def build_all_voices(manifest: dict, file_env: dict[str, str]) -> None:
+async def build_all_voices(manifest: dict, file_env: dict[str, str], require_eleven: bool = False) -> None:
     ffprobe = find_ffprobe()
     ffmpeg = find_ffmpeg()
     api_key = get_env("ELEVENLABS_API_KEY", file_env)
     use_eleven = bool(api_key)
+    if require_eleven and not use_eleven:
+        print("ОШИБКА: передан флаг --require-elevenlabs, но ELEVENLABS_API_KEY не задан.", file=sys.stderr)
+        sys.exit(2)
     voice_id = ""
     model_id = get_env("ELEVENLABS_MODEL_ID", file_env, "eleven_multilingual_v2")
     engine_name = "elevenlabs"
@@ -470,12 +482,13 @@ async def build_all_voices(manifest: dict, file_env: dict[str, str]) -> None:
 
 
 def main() -> None:
+    require_eleven = "--require-elevenlabs" in sys.argv[1:]
     file_env = load_env_local()
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     for reel in manifest["reels"]:
         generate_qr(reel["slug"], reel["qrUrl"])
     generate_sfx_and_beats()
-    asyncio.run(build_all_voices(manifest, file_env))
+    asyncio.run(build_all_voices(manifest, file_env, require_eleven=require_eleven))
     print("\nГОТОВО: QR-коды, SFX, биты, озвучка и тайминги собраны.")
 
 

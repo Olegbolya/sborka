@@ -59,30 +59,26 @@
 
 ---
 
-## Переозвучка через ElevenLabs (фирменный голос Makos)
+## Переозвучка через ElevenLabs (GitHub Secrets + Actions)
 
-Сейчас при отсутствии `ELEVENLABS_API_KEY` конвейер автоматически использует локальный резерв (Windows SAPI с точными временными метками слов) — видео сразу собираются и проходят QA.
+Да, `ELEVENLABS_API_KEY` можно и нужно хранить в **GitHub Secrets** (`Settings → Secrets and variables → Actions`). Необязательно задавать `ELEVENLABS_VOICE_ID` — по умолчанию скрипт сам найдёт голос `Makos` (либо использует `3EuKHIEZbSzrHGNmdYsx`).
 
-Чтобы мгновенно переозвучить все 4 ролика фирменным голосом **Makos** (или Nikolay `3EuKHIEZbSzrHGNmdYsx`) и пересобрать MP4:
+После добавления секрета запустите workflow **`Озвучка и сборка рилсов (ElevenLabs)`** (`.github/workflows/reels-voice-render.yml`):
+- генерирует озвучку и точные пословные тайминги (`--require-elevenlabs`);
+- рендерит все 4 MP4 (`1080×1920`, `30 fps`, H.264 + AAC) и обложки;
+- прогоняет `qa-check.py` (включая проверку звука и чтение QR со сжатого кадра);
+- прикладывает готовый пакет как артефакт запуска (`reels-pack-01-elevenlabs-<N>`, хранится 14 дней).
 
-1. Скопируйте `studio/cartoon/.env.example` в `studio/cartoon/.env.local` (файл в `.gitignore`, в Git не попадёт).
-2. Впишите `ELEVENLABS_API_KEY=...` (при желании укажите `ELEVENLABS_VOICE_ID=...` и `ELEVENLABS_MODEL_ID=eleven_v3`).
-3. Выполните в `studio/cartoon`:
-   ```powershell
-   npm run reels:assets
-   npm run check
-   npm run reels:render
-   npm run reels:qa
-   ```
+Локально (на Windows) также работает прежний сценарий: скопировать `studio/cartoon/.env.example` в `studio/cartoon/.env.local`, вставить ключ и выполнить `npm run reels:assets; npm run check; npm run reels:render; npm run reels:qa`.
 
-## Публикация сборок-магнитов на `blokker.ru`
+## Автоматическая публикация сборок-магнитов на `blokker.ru`
 
-Перед выпуском рилсов в эфир убедитесь, что 4 сборки из `reels-pack/assemblies/*.json` опубликованы под slug `mozg`, `knopka`, `detektor`, `schet` и заведены точки доступа `qr-reel01..04`, `ig-reel01..04`, `yt-reel01..04`.
-Проверка payload:
+Публикация 4 сборок (`mozg`, `knopka`, `detektor`, `schet`), 12 точек доступа (`qr-reel01..04`, `ig-reel01..04`, `yt-reel01..04`) и системных шаблонов `/t/<slug>` (кнопка «Собрать такую же» в плеере) автоматизирована идемпотентным скриптом `reels-pack/tools/seed-reels-db.mjs` и workflow **`Публикация сборок рилсов на сайт`** (`.github/workflows/reels-assemblies-publish.yml`):
+- запускается автоматически после каждого успешного workflow **`Деплой`**;
+- также доступен вручную через `workflow_dispatch` (с проверкой HTTP 200 для всех `/s/<slug>` и `/t/<slug>`);
+- не затрагивает чужие проекты и не дублирует записи при повторном запуске.
+
+Локальная проверка без подключения к БД:
 ```powershell
-node reels-pack/tools/publish-to-blokker.mjs
-```
-Для отправки через API (требуется сессионная cookie владельца в окружении `BLOKKER_SESSION_COOKIE`):
-```powershell
-node reels-pack/tools/publish-to-blokker.mjs --apply
+node studio/cartoon/reels-pack/tools/seed-reels-db.mjs --dry-run
 ```

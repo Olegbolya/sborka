@@ -27,9 +27,14 @@ TIMING_DIR = STUDIO_ROOT / "src" / "reels" / "timing"
 
 
 def find_bin(name: str) -> str:
-    p = STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-win32-x64-msvc" / f"{name}.exe"
-    if p.exists():
-        return str(p)
+    candidates = [
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-win32-x64-msvc" / f"{name}.exe",
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-linux-x64-gnu" / name,
+        STUDIO_ROOT / "node_modules" / "@remotion" / "compositor-linux-x64-musl" / name,
+    ]
+    for p in candidates:
+        if p.exists():
+            return str(p)
     found = shutil.which(name)
     if found:
         return found
