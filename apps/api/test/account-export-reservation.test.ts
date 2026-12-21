@@ -1,5 +1,5 @@
 import { bindAccountExportRuntime } from '../src/auth/account-export-runtime.js';
-import { fork } from 'node:child_process';
+import { execFileSync, fork } from 'node:child_process';
 import { once } from 'node:events';
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -615,6 +615,33 @@ it('READY доступен новому входу владельца незав
   await sessions.revoke(session.id, key.ownerId);
   expect(await readReady(token, key.jobId)).toBeNull();
   expect(await readReady(await sessions.create(key.ownerId), key.jobId)).toEqual(payload);
+});
+
+it('копия на новых inode не подменяет исходную выдачу и не возвращает отозванный файл', async () => {
+  const { key, path, row, token } = await publishedSession();
+  const temp = await mkdtemp(join(base, 'copied-'));
+  const restored = join(temp, 'account-exports');
+  try {
+    await mkdir(restored, { mode: 0o700 });
+    execFileSync('cp', ['-a', '--', join(root, '.slot-0'), join(root, `.${row.directoryId}.reserved`), path, restored],
+      { timeout: 5000 });
+    const copied = join(restored, row.directoryId);
+    expect((await stat(copied, { bigint: true })).ino).not.toBe((await stat(path, { bigint: true })).ino);
+    const file = join(copied, 'payload.json');
+    expect((await stat(file, { bigint: true })).nlink).toBe(4n);
+    expect((await stat(join(copied, '.identity'), { bigint: true })).nlink).toBe(2n);
+    expect(new Uint8Array(await readFile(file))).toEqual(payload);
+    const sourcePin = await stat(join(root, '.slot-0'), { bigint: true });
+    const copyPin = await stat(join(restored, '.slot-0'), { bigint: true });
+    await expect(bindReadyExportRead(handle, restored, sourcePin)).rejects.toThrow('Unverified local export slot');
+
+    const read = await bindReadyExportRead(handle, restored, copyPin);
+    await expect(read(token, key.jobId)).rejects.toThrow('Export directory changed');
+    expect(await readReady(token, key.jobId)).toEqual(payload);
+    expect(await revokeReadyExport(handle, token, key.jobId)).toBe(true);
+    expect(await read(token, key.jobId)).toBeNull();
+    expect(new Uint8Array(await readFile(file))).toEqual(payload);
+  } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
 it('выдаёт старый READY по HTTP после повторного входа только его владельцу', async () => {
