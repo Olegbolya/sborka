@@ -79,7 +79,7 @@ async function nextAttempt(ownerId: string, ready?: typeof jobs.$inferSelect) {
   return { key, ready, row: row!, path: join(root, row!.directoryId) };
 }
 
-it('обработчик публикует своё задание, повтор не меняет байты, отзыв закрывает скачивание', async () => {
+it('обработчик публикует файл, а уборка удаляет только отозванные байты', async () => {
   const db = handle.db;
   const [owner] = await db.insert(schema.users).values({ displayName: 'Владелец очереди' }).returning();
   const ownerId = owner!.id;
@@ -89,7 +89,7 @@ it('обработчик публикует своё задание, повто�
   const pin = await stat(join(root, '.slot-0'), { bigint: true });
   await expect(bindAccountExportRuntime(handle, account, { root, pin: { dev: pin.dev, ino: pin.ino + 1n } }))
     .rejects.toThrow('Unverified local export slot');
-  const { run, responses } = await bindAccountExportRuntime(handle, account, { root, pin }, {
+  const { run, responses, sweep } = await bindAccountExportRuntime(handle, account, { root, pin }, {
     limit: 1,
     wait: () => { stop.abort(); return Promise.resolve(); },
   });
@@ -111,8 +111,29 @@ it('обработчик публикует своё задание, повто�
   expect((await responses.download(token, id)).body).toEqual(first.body);
   const [row] = await db.select({ attempts: jobs.attempts, status: jobs.status }).from(jobs).where(eq(jobs.id, id));
   expect(row).toEqual({ attempts: 1, status: 'READY' });
+  const [other] = await db.insert(schema.users).values({ displayName: 'Другой владелец' }).returning();
+  const otherToken = await new SessionService(db).create(other!.id);
+  const added = await responses.request(otherToken, null, true);
+  expect(added.status).toBe(202);
+  const { id: otherId } = added.body as { id: string };
+  stop = new AbortController();
+  expect(await run(stop.signal)).toEqual({ passes: 1, discoveryFailures: 0 });
+  const otherReady = await responses.download(otherToken, otherId);
+  expect(otherReady.status).toBe(200);
+
+  const firstPath = join(root, (await readFresh(id))!.directoryId, 'payload.json');
+  const otherPath = join(root, (await readFresh(otherId))!.directoryId, 'payload.json');
+  const otherBytes = await readFile(otherPath);
+  expect(await readFile(firstPath)).toEqual(Buffer.from(first.body));
   expect((await responses.remove(token, id, true)).status).toBe(204);
   expect((await responses.download(token, id)).status).toBe(404);
+  expect(await readFile(firstPath)).toEqual(Buffer.from(first.body)); // revocation alone doesn't unlink
+  expect(await sweep()).toEqual({ considered: 1, removed: 1, empty: 0, protected: 0, failed: 0 });
+  await expect(stat(firstPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(otherPath)).toEqual(otherBytes);
+  expect((await responses.download(otherToken, otherId)).body).toEqual(otherReady.body);
+  expect(await sweep()).toMatchObject({ considered: 0 });
+  expect(await sweep()).toMatchObject({ considered: 1, empty: 1 });
 });
 
 
