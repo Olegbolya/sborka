@@ -1,4 +1,5 @@
 import { listAccountExportCleanupCandidates, type DbHandle } from '@blokum/db';
+import { makeAccountExportLoop } from './account-export-loop.js';
 import { makeAccountExportCleanupPass } from './account-export-cleanup-pass.js';
 import type { AccountService } from './account.service.js';
 import { requestAccountExport } from './account-export-request.js';
@@ -27,5 +28,6 @@ export async function bindAccountExportRuntime(
     read,
     revoke: (token, jobId) => revokeReadyExport(handle, token, jobId),
   });
-  return { run, responses, sweep };
+  const runCleanup = makeAccountExportLoop(sweep, 60_000);
+  return { run, runCleanup, responses, sweep };
 }

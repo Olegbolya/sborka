@@ -1,7 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { makeAccountExportPass } from './account-export-pass.js';
-
-type Pass = ReturnType<typeof makeAccountExportPass>;
+type Pass = (signal: AbortSignal) => Promise<object | null>;
 type Wait = (intervalMs: number, signal: AbortSignal) => Promise<void>;
 const wait: Wait = (intervalMs, signal) => delay(intervalMs, undefined, { signal });
 
