@@ -141,4 +141,41 @@ pass "при отсутствии ключа видна настройка ре�
 # 7. Без копий отправлять нечего.
 if BACKUP_DIR="$WORK/empty" bash "$ROOT/infra/backup-offsite.sh" 2>/dev/null; then die "пустая папка — успех"; fi
 pass "без копий отправка завершается ошибкой"
+# 8. Старая ночная отправка не должна перезаписать отметку новой ручной.
+make_copy 20261115-032001 90
+export SEND_PAUSED="$WORK/send-paused" SEND_RELEASE="$WORK/send-release" REAL_OFFSITE_SSH="$OFFSITE_SSH"
+cat >"$WORK/slow-ssh" <<'SH'
+#!/usr/bin/env bash
+if [ "$2" = blokum-20261115-032001.dump.age.sha256 ]; then
+  : >"$SEND_PAUSED"
+  for ((i = 0; i < 200; i++)); do
+    if [ -e "$SEND_RELEASE" ]; then exec "$REAL_OFFSITE_SSH" "$@"; fi
+    sleep 0.05
+  done
+  exit 1
+fi
+exec "$REAL_OFFSITE_SSH" "$@"
+SH
+chmod +x "$WORK/slow-ssh"
+OFFSITE_SSH="$WORK/slow-ssh" bash "$ROOT/infra/backup-offsite.sh" >/dev/null &
+old_send=$!
+for ((i = 0; i < 200; i++)); do
+  [ ! -e "$SEND_PAUSED" ] || break
+  sleep 0.05
+done
+test -e "$SEND_PAUSED" || die "первая отправка не дошла до контрольной суммы"
+make_copy 20261116-032001 95
+if flock -n "$BACKUP_DIR/offsite/.send.lock" true; then
+  # Без блокировки сначала заведомо заканчивает новая отправка.
+  bash "$ROOT/infra/backup-offsite.sh" >/dev/null
+  : >"$SEND_RELEASE"
+else
+  bash "$ROOT/infra/backup-offsite.sh" >/dev/null &
+  new_send=$!
+  : >"$SEND_RELEASE"
+  wait "$new_send" || die "новая отправка завершилась ошибкой"
+fi
+wait "$old_send" || die "старая отправка завершилась ошибкой"
+test "$(cat "$BACKUP_DIR/offsite/last-ok")" = blokum-20261116-032001.dump.age || die "старая отправка перезаписала новую отметку"
+pass "параллельные отправки оставляют отметку о свежей копии"
 echo "Вторая копия: все проверки пройдены"

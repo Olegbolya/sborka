@@ -19,6 +19,9 @@ OFFSITE_KEY="${OFFSITE_KEY:-$HOME/.ssh/blokum_offsite}"
 OFFSITE_KNOWN_HOSTS="${OFFSITE_KNOWN_HOSTS:-$HOME/.ssh/known_hosts_offsite}"
 
 mkdir -p "$BACKUP_DIR/offsite"
+# Nightly and manual sends share one receipt. Select the dump only after obtaining the lock.
+exec 9>"$BACKUP_DIR/offsite/.send.lock"
+flock -x 9
 if [ -n "${OFFSITE_SSH:-}" ]; then
   read -r -a SSH <<<"$OFFSITE_SSH"
 else
