@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
@@ -137,15 +137,32 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (totalBytes > largest) {
       throw makeError('FILE_TOO_LARGE', `Файл больше допустимого на вашем тарифе: ${Math.ceil(totalBytes / 1024 / 1024)} МБ, можно до ${Math.floor(largest / 1024 / 1024)} МБ`);
     }
-    await this.purgeStaleUploads(Date.now(), ownerId);
-    const open = await this.openSessions(ownerId);
-    if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
-    await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0));
     const sessionId = createId();
     const sessionPath = this.uploadPath(ownerId, sessionId);
-    await mkdir(path.dirname(sessionPath), { recursive: true });
-    await writeFile(sessionPath, Buffer.alloc(0));
-    await writeFile(`${sessionPath}.json`, JSON.stringify({ totalBytes, createdAt: Date.now() }));
+    const partialMeta = `${sessionPath}.json.partial`;
+    let created = false;
+    let published = false;
+    try {
+      await this.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
+        await this.purgeStaleUploads(Date.now(), ownerId);
+        const open = await this.openSessions(ownerId);
+        if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
+        await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0), tx, limits);
+        await mkdir(path.dirname(sessionPath), { recursive: true });
+        await writeFile(sessionPath, Buffer.alloc(0), { flag: 'wx' });
+        created = true;
+        await writeFile(partialMeta, JSON.stringify({ totalBytes, createdAt: Date.now() }), { flag: 'wx' });
+        await rename(partialMeta, `${sessionPath}.json`);
+        published = true;
+      });
+    } catch (e) {
+      if (created) {
+        const paths = [sessionPath, partialMeta, ...(published ? [`${sessionPath}.json`] : [])];
+        await Promise.allSettled(paths.map(file => rm(file, { force: true })));
+      }
+      throw e;
+    }
     return sessionId;
   }
 
@@ -380,14 +397,16 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The bytes already taken; throws when this file does not fit. */
-  private async checkQuota(ownerId: string, fileBytes: number): Promise<number> {
-    const [result] = await this.db
+  private async checkQuota(
+    ownerId: string, fileBytes: number, db: Pick<Db, 'select'> = this.db, limits?: Parameters<typeof checkStorageQuota>[2],
+  ): Promise<number> {
+    const [result] = await db
       .select({ total: sum(schema.media.bytes) })
       .from(schema.media)
       .where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
     const used = Number(result?.total ?? 0);
     try {
-      checkStorageQuota(used, fileBytes, await this.entitlements.limitsOf(ownerId));
+      checkStorageQuota(used, fileBytes, limits ?? await this.entitlements.limitsOf(ownerId));
     } catch (e) {
       if (e instanceof QuotaError) throw makeError(e.code, e.message);
       throw e;

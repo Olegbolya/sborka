@@ -346,10 +346,10 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     const b = ((await api('post', '/media/sessions').send({ totalBytes: JPEG_1PX.length + 10 }).expect(201)).body as { sessionId: string }).sessionId;
     await api('put', `/media/sessions/${b}`).set('Content-Type', 'application/octet-stream').send(JPEG_1PX).expect(200);
     expect((await api('post', `/media/sessions/${b}/complete`).expect(400)).body.error.code).toBe('UPLOAD_INCOMPLETE');
-    // Открыты b и ещё две — четвёртая не начинается.
-    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
-    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
-    expect((await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(400)).body.error.code).toBe('TOO_MANY_UPLOADS');
+    // Пока b открыта, три одновременных запуска могут занять только два места.
+    const starts = await Promise.all(Array.from({ length: 3 }, () => api('post', '/media/sessions').send({ totalBytes: 100 })));
+    expect(starts.map(r => r.status).sort()).toEqual([201, 201, 400]);
+    expect(starts.find(r => r.status === 400)?.body.error.code).toBe('TOO_MANY_UPLOADS');
     // Через сутки брошенные загрузки удаляются — и места снова хватает.
     const service = t.app.get(MediaService);
     expect(await service.purgeStaleUploads(Date.now() + 25 * 3_600_000)).toBeGreaterThanOrEqual(3);
