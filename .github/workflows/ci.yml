@@ -90,6 +90,11 @@ jobs:
         run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
       - name: E2E
         run: bash infra/ci/run.sh 'pnpm e2e ${{ matrix.projects }} --grep-invert "P-01:"'
+      - name: Фоновая выгрузка через кабинет (локальный API)
+        if: matrix.perf
+        run: bash infra/ci/run.sh 'E2E_ACCOUNT_EXPORT=1 pnpm e2e --project=export-acceptance --workers=1 --output=test-results-export'
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-export
       - name: Замеры частиц (без параллельных тестов)
         run: bash infra/ci/run.sh 'pnpm e2e e2e/animations.spec.ts ${{ matrix.projects }} --grep "P-01:" --workers=1 --output=test-results-particles'
         env:
@@ -111,6 +116,8 @@ jobs:
             e2e-${{ matrix.key }}-checkout/test-results/
             e2e-${{ matrix.key }}-checkout/test-results-perf/
             e2e-${{ matrix.key }}-checkout/test-results-particles/
+            e2e-${{ matrix.key }}-checkout/test-results-export/
+            e2e-${{ matrix.key }}-checkout/playwright-report-export/
             e2e-${{ matrix.key }}-checkout/e2e/__screenshots__/
           retention-days: 3
           if-no-files-found: ignore

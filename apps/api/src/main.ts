@@ -37,6 +37,8 @@ const app = await createApp(config, {
   logger,
   alerts,
   db: db.db,
+  // Non-production only; AppModule separately refuses any production activation.
+  ...(!production && config.accountExport ? { accountExportHandle: db } : {}),
   ...(otpSender ? { otpSender } : {}),
   ...(captchaVerifier ? { captchaVerifier } : {}),
   emailSender,
