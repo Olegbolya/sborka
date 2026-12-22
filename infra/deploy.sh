@@ -65,6 +65,22 @@ git --git-dir="$REPO_DIR" archive "$SHA" infra | tar -x -C "$APP_ROOT/setup"
 ok "Скрипты подготовки сервера: $APP_ROOT/setup/infra"
 
 [ -f "$ENV_FILE" ] || fail "Сервер ещё не подготовлен (нет $ENV_FILE). Владельцу: ssh на сервер и sudo bash $APP_ROOT/setup/infra/server-setup.sh" 3
+# BEGIN account-merge-pause preflight
+# An absent setting is not permission to re-enable merging. Only literal 0 or 1 is accepted.
+SERVER_ENV="$APP_ROOT/setup/infra/server.env"
+merge_pause_value=
+if [ -f "$SERVER_ENV" ]; then
+  mapfile -t merge_pause_values < <(sed -n 's/^ACCOUNT_MERGE_PAUSED=//p' "$SERVER_ENV")
+  if [ "${#merge_pause_values[@]}" -gt 1 ]; then fail "Повтор ACCOUNT_MERGE_PAUSED в server.env"; fi
+  if [ "${#merge_pause_values[@]}" -eq 1 ]; then
+    merge_pause_value="${merge_pause_values[0]}"
+    case "$merge_pause_value" in
+      0|1) ;;
+      *) fail "ACCOUNT_MERGE_PAUSED в server.env должен быть 0 или 1" ;;
+    esac
+  fi
+fi
+# END account-merge-pause preflight
 # Review P11.7-3, В-3 · the settings as they were before this deploy: if new secrets keep the API from starting, they are put back.
 ENV_BEFORE="$APP_ROOT/shared/.env.prod.before-deploy"
 [ -f "$ENV_FILE" ] && install -m 600 "$ENV_FILE" "$ENV_BEFORE"
@@ -80,6 +96,18 @@ ensure_secret TOTP_SECRET_KEY
 
 # Inject externally-provided secrets from CI (GitHub Actions secrets); value is never printed.
 SECRETS_CHANGED=0
+# BEGIN account-merge-pause sync
+if [ -n "$merge_pause_value" ]; then
+  # The same release may be restarted with a different saved value; treat it as a settings change.
+  if [ "$(grep -c '^ACCOUNT_MERGE_PAUSED=' "$ENV_FILE" || true)" != 1 ] ||
+     ! grep -Fxq "ACCOUNT_MERGE_PAUSED=$merge_pause_value" "$ENV_FILE"; then
+    sed -i '/^ACCOUNT_MERGE_PAUSED=/d' "$ENV_FILE"
+    printf 'ACCOUNT_MERGE_PAUSED=%s\n' "$merge_pause_value" >> "$ENV_FILE"
+    SECRETS_CHANGED=1
+    echo "→ в .env.prod обновлена настройка ACCOUNT_MERGE_PAUSED=$merge_pause_value"
+  fi
+fi
+# END account-merge-pause sync
 inject_secret() {
   [ -z "${2:-}" ] && return 0
   # The same value — nothing to do; a new one means the running processes must be restarted to read it.
