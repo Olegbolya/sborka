@@ -155,6 +155,8 @@ jobs:
         run: bash infra/test/deploy-main-tip.sh
       - name: Изоляция ключа выкладки (подставной SSH)
         run: bash infra/test/deploy-key.sh
+      - name: Проверка контракта нагрузочного теста табло
+        run: bash infra/ci/run.sh 'node --test infra/test/board-response.test.mjs'
       - name: deploy.sh трогает только процессы Блокума
         run: |
           if grep -nE 'pm2 (restart|delete|stop|kill|reload) (all|bst)' infra/deploy.sh; then echo "::error::deploy.sh не должен трогать чужие процессы PM2"; exit 1; fi
