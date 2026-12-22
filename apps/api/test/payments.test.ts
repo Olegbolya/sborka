@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '@blokum/db';
 import { API_PREFIX } from '../src/app.js';
@@ -8,6 +8,7 @@ import type { CaptchaVerifier } from '../src/auth/captcha.js';
 import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import { YooKassaProvider } from '../src/payments/yookassa.provider.js';
 import { PaymentProviderError } from '../src/payments/payment-provider.js';
+import { PromoService } from '../src/payments/promo.service.js';
 import { addPeriod } from '../src/payments/payments.service.js';
 import { RenewalRemindersService } from '../src/payments/renewal-reminders.service.js';
 import { fakeYooKassa } from './fake-payments.js';
@@ -488,6 +489,28 @@ describe('P7.3 · оплата: заказ, уведомления ЮKassa, пр
     expect(orders.filter((row) => ids.includes(row.id)).map((row) => row.status).sort()).toEqual(['CANCELED', 'PENDING']);
     const [active] = orders.filter((row) => ids.includes(row.id) && row.status === 'PENDING');
     expect(await db.db.select().from(schema.promoRedemptions).where(eq(schema.promoRedemptions.promoId, promo.id))).toMatchObject([{ orderId: active!.id }]);
+    expect((await promoRow(promo.id)).activations).toBe(1);
+  });
+
+  it('P7.5 · сбой привязки резерва откатывает и заказ, и активацию; повтор возможен', async () => {
+    const { cookie, userId } = await login(t, db);
+    const promo = await makePromo({ maxActivations: 1 });
+    const body = { kind: 'SUBSCRIPTION', planCode: 'AUTHOR', period: 'MONTH', promo: promo.code };
+    const callsBefore = yoo.calls.length;
+    // The real transaction has already reserved the use and inserted the order when attach runs.
+    const attach = vi.spyOn(t.app.get(PromoService), 'attach').mockRejectedValueOnce(new Error('synthetic attach failure'));
+    try {
+      await order(t, cookie, body).expect(500);
+      expect(attach).toHaveBeenCalledTimes(1);
+    } finally {
+      attach.mockRestore();
+    }
+    expect(yoo.calls).toHaveLength(callsBefore);
+    expect(await db.db.select().from(schema.orders).where(eq(schema.orders.userId, userId))).toHaveLength(0);
+    expect(await db.db.select().from(schema.promoRedemptions).where(eq(schema.promoRedemptions.promoId, promo.id))).toHaveLength(0);
+    expect((await promoRow(promo.id)).activations).toBe(0);
+    const retry = await order(t, cookie, body).expect(201);
+    expect(await db.db.select().from(schema.promoRedemptions).where(eq(schema.promoRedemptions.promoId, promo.id))).toMatchObject([{ orderId: retry.body.orderId }]);
     expect((await promoRow(promo.id)).activations).toBe(1);
   });
 
