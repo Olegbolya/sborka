@@ -4,6 +4,7 @@
 #   GH_TOKEN      — временный токен запуска GitHub Actions (только чтение репозитория)
 #   REPO          — owner/repo, по умолчанию Olegbolya/sborka
 #   DEPLOY_SHA    — полный SHA коммита из доступной истории main для выкладки (по умолчанию — свежий main)
+#   DEPLOY_REQUIRE_MAIN_TIP=1 — отложенный запуск workflow не выкладывает устаревший SHA
 #   SIMULATE_BROKEN_API=1 — проверка отката: новая сборка API намеренно не запускается
 # Для локальной проверки: REPO_URL=file:///путь/к/репозиторию BLOKUM_ROOT=/tmp/... bash infra/deploy.sh
 #
@@ -46,11 +47,15 @@ else
 fi
 info "Получаю код…"
 git --git-dir="$REPO_DIR" -c credential.helper= fetch -q --depth 50 "$SOURCE" "+refs/heads/main:refs/heads/main"
-SHA="${DEPLOY_SHA:-$(git --git-dir="$REPO_DIR" rev-parse refs/heads/main)}"
+MAIN_SHA="$(git --git-dir="$REPO_DIR" rev-parse refs/heads/main)"
+SHA="${DEPLOY_SHA:-$MAIN_SHA}"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Для выкладки нужен полный SHA коммита main"
 git --git-dir="$REPO_DIR" cat-file -e "${SHA}^{commit}" 2>/dev/null || fail "Коммит $SHA не найден в доступной истории main"
 git --git-dir="$REPO_DIR" merge-base --is-ancestor "$SHA" refs/heads/main \
   || fail "Принадлежность коммита $SHA к доступной истории main не подтверждена"
+if [ "${DEPLOY_REQUIRE_MAIN_TIP:-0}" = 1 ] && [ "$SHA" != "$MAIN_SHA" ]; then
+  fail "Проверенный коммит больше не является вершиной main; выкладка отменена"
+fi
 SHORT="${SHA:0:12}"
 ok "Коммит $SHORT"
 
