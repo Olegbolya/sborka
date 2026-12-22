@@ -3,7 +3,7 @@
 # от пользователя deploy; переменные приходят через stdin перед текстом скрипта:
 #   GH_TOKEN      — временный токен запуска GitHub Actions (только чтение репозитория)
 #   REPO          — owner/repo, по умолчанию Olegbolya/sborka
-#   DEPLOY_SHA    — коммит для выкладки (по умолчанию — свежий main)
+#   DEPLOY_SHA    — полный SHA коммита из доступной истории main для выкладки (по умолчанию — свежий main)
 #   SIMULATE_BROKEN_API=1 — проверка отката: новая сборка API намеренно не запускается
 # Для локальной проверки: REPO_URL=file:///путь/к/репозиторию BLOKUM_ROOT=/tmp/... bash infra/deploy.sh
 #
@@ -47,7 +47,10 @@ fi
 info "Получаю код…"
 git --git-dir="$REPO_DIR" -c credential.helper= fetch -q --depth 50 "$SOURCE" "+refs/heads/main:refs/heads/main"
 SHA="${DEPLOY_SHA:-$(git --git-dir="$REPO_DIR" rev-parse refs/heads/main)}"
-git --git-dir="$REPO_DIR" cat-file -e "${SHA}^{commit}" 2>/dev/null || fail "Коммит $SHA не найден в main"
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Для выкладки нужен полный SHA коммита main"
+git --git-dir="$REPO_DIR" cat-file -e "${SHA}^{commit}" 2>/dev/null || fail "Коммит $SHA не найден в доступной истории main"
+git --git-dir="$REPO_DIR" merge-base --is-ancestor "$SHA" refs/heads/main \
+  || fail "Принадлежность коммита $SHA к доступной истории main не подтверждена"
 SHORT="${SHA:0:12}"
 ok "Коммит $SHORT"
 
