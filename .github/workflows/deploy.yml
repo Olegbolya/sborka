@@ -49,19 +49,9 @@ jobs:
             echo "::error::Проверенный коммит больше не является вершиной main; выкладка отменена"
             exit 1
           fi
-      - name: Ключ доступа к серверу
-        env:
-          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error title=Нет секрета DEPLOY_SSH_KEY::Добавьте секрет в Settings → Secrets and variables → Actions (инструкция — docs/00-OWNER-DECISIONS.md §2)"
-            exit 1
-          fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
       - name: Деплой
         env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           SIMULATE: ${{ inputs.simulate_broken_api && '1' || '0' }}
@@ -80,13 +70,22 @@ jobs:
           SMARTCAPTCHA_SERVER_KEY: ${{ secrets.SMARTCAPTCHA_SERVER_KEY }}
           YANDEX_METRIKA_ID: ${{ secrets.YANDEX_METRIKA_ID }}
         run: |
+          if [ -z "$KEY" ]; then
+            echo "::error title=Нет секрета DEPLOY_SSH_KEY::Добавьте секрет в Settings → Secrets and variables → Actions (инструкция — docs/00-OWNER-DECISIONS.md §2)"
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          keyfile="$(mktemp "$RUNNER_TEMP/blokum-deploy.XXXXXX")"
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf '%s\n' "$KEY" > "$keyfile"
+          chmod 600 "$keyfile"
           # Переменные передаются через stdin, чтобы токен не попадал в список процессов на сервере.
           set +e
           {
             printf 'export GH_TOKEN=%q REPO=%q DEPLOY_SHA=%q SIMULATE_BROKEN_API=%q YOOKASSA_SECRET_KEY=%q ADMIN_LOGIN=%q ADMIN_PASSWORD=%q VK_GROUP_TOKEN=%q VK_GROUP_ID=%q VK_GROUP_SCREEN_NAME=%q VK_CALLBACK_SECRET=%q VK_CALLBACK_CONFIRMATION=%q ROBOKASSA_PASSWORD1=%q ROBOKASSA_PASSWORD2=%q ROBOKASSA_PASSWORD3=%q SMARTCAPTCHA_CLIENT_KEY=%q SMARTCAPTCHA_SERVER_KEY=%q YANDEX_METRIKA_ID=%q\n' "$GH_TOKEN" "$GITHUB_REPOSITORY" "$DEPLOY_SHA" "$SIMULATE" "$YOOKASSA_SECRET_KEY" "$ADMIN_LOGIN" "$ADMIN_PASSWORD" "$VK_GROUP_TOKEN" "$VK_GROUP_ID" "$VK_GROUP_SCREEN_NAME" "$VK_CALLBACK_SECRET" "$VK_CALLBACK_CONFIRMATION" "$ROBOKASSA_PASSWORD1" "$ROBOKASSA_PASSWORD2" "$ROBOKASSA_PASSWORD3" "$SMARTCAPTCHA_CLIENT_KEY" "$SMARTCAPTCHA_SERVER_KEY" "$YANDEX_METRIKA_ID"
             printf 'export DEPLOY_REQUIRE_MAIN_TIP=1\n'
             cat infra/deploy.sh
-          } | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$SERVER" 'bash -s' 2>&1 | tee deploy.log
+          } | ssh -i "$keyfile" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$SERVER" 'bash -s' 2>&1 | tee deploy.log
           status=${PIPESTATUS[1]}
           {
             echo "### Деплой ${DEPLOY_SHA:0:12}: $([ "$status" = 0 ] && echo 'успешно' || echo "ошибка (код $status)")"
@@ -102,6 +101,3 @@ jobs:
           fi
           echo "::error title=Деплой (код $status)::$TXT"
           exit "$status"
-      - name: Итог
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
