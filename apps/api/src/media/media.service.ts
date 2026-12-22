@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
@@ -145,7 +145,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.db.transaction(async tx => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
-        await this.purgeStaleUploads(Date.now(), ownerId);
+        await this.purgeOwnerUploads(ownerId, Date.now());
         const open = await this.openSessions(ownerId);
         if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
         await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0), tx, limits);
@@ -229,11 +229,47 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     let removed = 0;
     for (const owner of owners) {
       if (!/^[A-Za-z0-9_-]{6,64}$/.test(owner)) continue;
-      for (const s of await this.openSessions(owner)) {
-        if (now - s.createdAt < STALE_UPLOAD_MS) continue;
-        await this.dropSession(owner, s.id);
-        removed += 1;
+      removed += await this.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + owner}))`);
+        return this.purgeOwnerUploads(owner, now);
+      });
+    }
+    return removed;
+  }
+
+  /** Called with the owner lock held, so a new session cannot publish during cleanup. */
+  private async purgeOwnerUploads(owner: string, now: number): Promise<number> {
+    let removed = 0;
+    for (const session of await this.openSessions(owner)) {
+      if (now - session.createdAt < STALE_UPLOAD_MS) continue;
+      await this.dropSession(owner, session.id);
+      removed += 1;
+    }
+
+    // A restart between creating the temporary file and publishing its
+    // metadata leaves no session to enumerate. Keep unknown entries intact.
+    const dir = path.dirname(this.uploadPath(owner, 'probe0'));
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const orphans = new Set(names.flatMap(name => {
+      const match = /^session_([A-Za-z0-9_-]{6,64})(?:\.json\.partial)?$/.exec(name);
+      return match ? [match[1]!] : [];
+    }));
+    const inspect = (file: string) => lstat(file).catch((e: unknown) => {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    });
+    for (const id of orphans) {
+      const file = this.uploadPath(owner, id);
+      if (await inspect(`${file}.json`)) continue;
+      const candidates = [file, `${file}.json.partial`];
+      const info = await Promise.all(candidates.map(inspect));
+      if (info.every(entry => !entry) || info.some(entry =>
+        entry && (!entry.isFile() || entry.nlink !== 1 || now - entry.mtimeMs < STALE_UPLOAD_MS),
+      )) continue;
+      for (const [i, candidate] of candidates.entries()) {
+        if (info[i]) await rm(candidate, { force: true });
       }
+      removed += 1;
     }
     return removed;
   }
