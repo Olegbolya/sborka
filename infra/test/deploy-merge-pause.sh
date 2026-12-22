@@ -8,6 +8,8 @@ mkdir -p "$TMP/setup/infra"
 export APP_ROOT="$TMP" ENV_FILE="$TMP/fixture.env"
 SERVER_ENV="$TMP/setup/infra/server.env"
 {
+  # Preserve the positional parameter for the generated script.
+  # shellcheck disable=SC2016
   printf 'fail() { echo "$1" >&2; exit 1; }\n'
   for section in preflight sync; do
     awk -v section="$section" '
@@ -17,6 +19,8 @@ SERVER_ENV="$TMP/setup/infra/server.env"
     ' "$DEPLOY"
     if [ "$section" = preflight ]; then printf 'SECRETS_CHANGED=0\n'; fi
   done
+  # Evaluate the flag in the generated script, not in this harness.
+  # shellcheck disable=SC2016
   printf 'echo "changed=$SECRETS_CHANGED"\n'
 } > "$TMP/blocks.sh"
 bash -n "$TMP/blocks.sh"
