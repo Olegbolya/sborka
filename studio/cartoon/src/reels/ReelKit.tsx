@@ -1,5 +1,5 @@
 import React from 'react';
-import {Audio, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {Audio, Sequence, getInputProps, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {ACCENT, BlokkerIcon, CREAM, H, INK, Svg, W, YELLOW, usePreload} from '../shared/episodes/kit';
 
 export const FONT_STACK = 'Inter, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -58,11 +58,13 @@ export const ReelAudioTrack: React.FC<{
 	return (
 		<>
 			<Audio src={staticFile(`reels-gen/sfx/${beatFile}`)} loop volume={beatVolume} />
-			{timing.segments.map((seg) => (
-				<Sequence key={seg.id} from={seg.from} durationInFrames={seg.durationInFrames + 2}>
-					<Audio src={staticFile(seg.file)} volume={1} />
-				</Sequence>
-			))}
+			{(getInputProps() as {voice?: boolean}).voice === false
+				? null
+				: timing.segments.map((seg) => (
+						<Sequence key={seg.id} from={seg.from} durationInFrames={seg.durationInFrames + 2}>
+							<Audio src={staticFile(seg.file)} volume={1} />
+						</Sequence>
+					))}
 			{sfxCues.map((cue, i) => (
 				<Sequence key={`${cue.file}-${cue.at}-${i}`} from={Math.max(0, cue.at)} durationInFrames={36}>
 					<Audio src={staticFile(`reels-gen/sfx/${cue.file}`)} volume={cue.volume ?? 0.42} />

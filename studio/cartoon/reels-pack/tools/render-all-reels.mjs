@@ -14,6 +14,7 @@ const runRemotion = (args) => execFileSync(process.execPath, [REMOTION_CLI, ...a
   cwd: STUDIO_ROOT,
   stdio: 'inherit',
 });
+const NO_VOICE = process.argv.includes('--no-voice');
 const ONLY = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const STILLS_ONLY = process.argv.includes('--stills-only');
 
@@ -38,13 +39,14 @@ for (const reel of MANIFEST.reels) {
     runRemotion(['still', 'src/index.ts', reel.compositionId, join(OUT_DIR, `${reel.id}-check-qr.png`), `--frame=${qrFrame}`, '--log=error']);
     continue;
   }
-  const mp4Out = join(OUT_DIR, reel.outputFile);
+  const mp4Out = join(OUT_DIR, NO_VOICE ? reel.outputFile.replace('.mp4', '-novoice.mp4') : reel.outputFile);
   console.log(`\n=== [${reel.id}] видео ${reel.compositionId} -> ${mp4Out} ===`);
   runRemotion([
     'render',
     'src/index.ts',
     reel.compositionId,
     mp4Out,
+    ...(NO_VOICE ? ['--props={"voice":false}'] : []),
     '--codec=h264',
     '--pixel-format=yuv420p',
     '--crf=20',

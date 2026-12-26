@@ -1,0 +1,1139 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Деньги или свобода? 3 дилеммы",
+    "description": "Три жёстких выбора: узнай свой архетип и сравни с друзьями."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [
+    {
+      "id": "f5g4y3qzkcb7kt2e",
+      "name": "Свобода",
+      "type": "number",
+      "initial": 0,
+      "saveToAnswers": false
+    }
+  ],
+  "rules": [],
+  "screens": [
+    {
+      "id": "tptdmswycsdcy6mk",
+      "name": "Дилемма 1",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "cdwza2yhb3f6merq",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 80,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ДИЛЕММА 1 ИЗ 3"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "nft4faue6gnxauax",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 146,
+            "w": 342,
+            "h": 112,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Деньги или свобода?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "xrz4r4r27anqb2ds",
+          "name": "ДИЛЕММА 1 ИЗ 3",
+          "frame": {
+            "x": 32,
+            "y": 300,
+            "w": 326,
+            "h": 200,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "t3uremg9ccv6e52d",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "xrz4r4r27anqb2ds"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "xrz4r4r27anqb2ds",
+                "op": "selected",
+                "value": "rfx3egpr3vbbfd83"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "id": "zr8nwn6mygtc6bnr",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "xrz4r4r27anqb2ds"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "xrz4r4r27anqb2ds",
+                "op": "selected",
+                "value": "zzjvhh3r4ky4ffkk"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "rfx3egpr3vbbfd83",
+                "blockId": "6kwryt7ps3pzttyv",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "zzjvhh3r4ky4ffkk",
+                "blockId": "u6jdse4z4u236acm",
+                "correct": false,
+                "score": 1,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "6kwryt7ps3pzttyv",
+              "name": "300 000 ₽/мес вообще без выходных",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "300 000 ₽/мес вообще без выходных"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "u6jdse4z4u236acm",
+              "name": "120 000 ₽/мес и 4 часа работы в день",
+              "frame": {
+                "x": 0,
+                "y": 92,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "120 000 ₽/мес и 4 часа работы в день"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "9k8y2kbmvpxzgsuf",
+      "name": "Дилемма 2",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "3wkmx3jz4ehfqt3s",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 80,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ДИЛЕММА 2 ИЗ 3"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "zeqxs9s46uxmp4gc",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 146,
+            "w": 342,
+            "h": 112,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сразу или стабильно?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "vbearac6fwbenx6p",
+          "name": "ДИЛЕММА 2 ИЗ 3",
+          "frame": {
+            "x": 32,
+            "y": 300,
+            "w": 326,
+            "h": 200,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "n344xsjfq2ra6y9t",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "vbearac6fwbenx6p"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "vbearac6fwbenx6p",
+                "op": "selected",
+                "value": "dtgjb9q3nwzbcd3p"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "id": "n3uryaaf7mycbyun",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "vbearac6fwbenx6p"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "vbearac6fwbenx6p",
+                "op": "selected",
+                "value": "8w72m533257gjemn"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "dtgjb9q3nwzbcd3p",
+                "blockId": "es3mgqg9uxngf9bb",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "8w72m533257gjemn",
+                "blockId": "tmxc3777zsq9dt4t",
+                "correct": false,
+                "score": 1,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "es3mgqg9uxngf9bb",
+              "name": "1 000 000 ₽ прямо сейчас",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "1 000 000 ₽ прямо сейчас"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "tmxc3777zsq9dt4t",
+              "name": "10 000 ₽ каждую неделю всю жизнь",
+              "frame": {
+                "x": 0,
+                "y": 92,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "10 000 ₽ каждую неделю всю жизнь"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "wzts24vwxnpdac62",
+      "name": "Дилемма 3",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "ts8ucgzgwerkr6xe",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 80,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ДИЛЕММА 3 · СЕКРЕТНАЯ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "etddvn3xq5zhp5je",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 146,
+            "w": 342,
+            "h": 112,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Ты нашёл способ работать 2 дня в неделю при прежнем доходе. Расскажешь шефу?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "xvuj7bqav8zvjr4c",
+          "name": "ДИЛЕММА 3 · СЕКРЕТНАЯ",
+          "frame": {
+            "x": 32,
+            "y": 300,
+            "w": 326,
+            "h": 200,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "2fzjfjvxhcbak2ec",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "xvuj7bqav8zvjr4c"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "xvuj7bqav8zvjr4c",
+                "op": "selected",
+                "value": "ed88474gz985x6jn"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "id": "635kr9e8u543vfz7",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "xvuj7bqav8zvjr4c"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "xvuj7bqav8zvjr4c",
+                "op": "selected",
+                "value": "qhqzx9mk6v2b2tn3"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "f5g4y3qzkcb7kt2e",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "ed88474gz985x6jn",
+                "blockId": "h2pucgeh536gyxdu",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "qhqzx9mk6v2b2tn3",
+                "blockId": "yj6jqavx8sbj7ujt",
+                "correct": false,
+                "score": 1,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "h2pucgeh536gyxdu",
+              "name": "Да, попрошу повышение и больше задач",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Да, попрошу повышение и больше задач"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "yj6jqavx8sbj7ujt",
+              "name": "Нет, спокойно живу свою жизнь",
+              "frame": {
+                "x": 0,
+                "y": 92,
+                "w": 326,
+                "h": 76,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Нет, спокойно живу свою жизнь"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "dh7xxywkeztv2rgk",
+      "name": "Архетип",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "sp7xj7trjbt46tce",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 98,
+            "w": 342,
+            "h": 56,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ОЧКОВ «СВОБОДЫ» (из 3)"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "6rhunwkfz5fzmcgv",
+          "name": "Свобода",
+          "frame": {
+            "x": 95,
+            "y": 176,
+            "w": 200,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "value",
+          "props": {
+            "variableId": "f5g4y3qzkcb7kt2e",
+            "format": "number"
+          },
+          "children": []
+        },
+        {
+          "id": "qfad5vpx487w38hs",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 304,
+            "w": 342,
+            "h": 124,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "0: «Амбициозный акула» · 1–2: «Холодный стратег» · 3: «Свободный архитектор времени» (68% выбирают свободу!)."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "n23ywu6ssmvsqd65",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 454,
+            "w": 342,
+            "h": 84,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Скопируй дилеммы и собери свой опрос на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}

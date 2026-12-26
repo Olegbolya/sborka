@@ -1,0 +1,1815 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Поймай ровно 5.00 вслепую",
+    "description": "Тест на чувство времени: 3 раунда с таймером без регистрации."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [
+    {
+      "id": "jt38j7hp6tqzgqez",
+      "name": "Попадания",
+      "type": "number",
+      "initial": 0,
+      "saveToAnswers": false
+    }
+  ],
+  "rules": [],
+  "screens": [
+    {
+      "id": "9r7bmy9p4qcnbtnf",
+      "name": "Старт",
+      "kind": "content",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "qvby78qqhj2uw23n",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 92,
+            "w": 342,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ПОЙМАЙ РОВНО 5.00 ВСЛЕПУЮ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "2nc4vp9udwh8cehq",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 184,
+            "w": 342,
+            "h": 112,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Лишь 0.4% попадают с первой попытки. Проверь своё чувство времени — 3 раунда!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "ejkm2s54vdwvx7xa",
+          "name": "Эталон",
+          "frame": {
+            "x": 95,
+            "y": 332,
+            "w": 200,
+            "h": 72,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "timer",
+          "props": {
+            "mode": "duration",
+            "seconds": 5,
+            "format": "seconds",
+            "autoStart": false
+          },
+          "children": []
+        },
+        {
+          "id": "2zf5b65e49nhvarh",
+          "name": "Начать раунд 1",
+          "frame": {
+            "x": 55,
+            "y": 454,
+            "w": 280,
+            "h": 66,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Начать раунд 1"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "9nn44bfsmxarwma6",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "2zf5b65e49nhvarh"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "35sks6gwar56vtrn",
+      "name": "Раунд 1",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "qrjct8327nbhtf2n",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 66,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "РАУНД 1 ИЗ 3 · 5 СЕКУНД"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "yd9dzwzakp27sxru",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 122,
+            "w": 342,
+            "h": 78,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Мысленно отсчитай 5.00 с. Когда будешь уверен — жми «СТОП»!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "wnrtk6s98pypaqu2",
+          "name": "Таймер 1",
+          "frame": {
+            "x": 95,
+            "y": 208,
+            "w": 200,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "timer",
+          "props": {
+            "mode": "duration",
+            "seconds": 5,
+            "format": "seconds",
+            "autoStart": true
+          },
+          "children": []
+        },
+        {
+          "id": "vtbuwk48yxhnhns7",
+          "name": "СТОП!",
+          "frame": {
+            "x": 95,
+            "y": 284,
+            "w": 200,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "СТОП!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "88ntrv2f67w9ekm4",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "vtbuwk48yxhnhns7"
+                }
+              },
+              "do": [
+                {
+                  "kind": "timer",
+                  "timerBlockId": "wnrtk6s98pypaqu2",
+                  "command": "stop"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        },
+        {
+          "id": "p6uaxa6u23wvjnve",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 350,
+            "w": 342,
+            "h": 36,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Оцени свой результат:"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "9udujxqdktg86d72",
+          "name": "Точность 1",
+          "frame": {
+            "x": 32,
+            "y": 396,
+            "w": 326,
+            "h": 210,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "x49cacgqbg4y39ar",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "9udujxqdktg86d72"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "9udujxqdktg86d72",
+                "op": "selected",
+                "value": "9jfxg7f3bgsdqbsc"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "jt38j7hp6tqzgqez",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "9jfxg7f3bgsdqbsc",
+                "blockId": "te499acx9s6v6z4q",
+                "correct": true,
+                "score": 1,
+                "resultTags": []
+              },
+              {
+                "id": "swzn3hrsyx6vwaca",
+                "blockId": "jksp93qfqbbqfkgn",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "pzy8p4mempejsnp4",
+                "blockId": "5euwqv82qhhgufu3",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "te499acx9s6v6z4q",
+              "name": "Остановил на 4.90–5.10 (снайпер!)",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Остановил на 4.90–5.10 (снайпер!)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "jksp93qfqbbqfkgn",
+              "name": "Поторопился (меньше 4.5 с)",
+              "frame": {
+                "x": 0,
+                "y": 68,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Поторопился (меньше 4.5 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "5euwqv82qhhgufu3",
+              "name": "Передержал (больше 5.5 с)",
+              "frame": {
+                "x": 0,
+                "y": 136,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Передержал (больше 5.5 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "w6st43zcuf7bwjky",
+      "name": "Раунд 2",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "vxrw8c29rhkth3dd",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 66,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "РАУНД 2 ИЗ 3 · ТЕМП 3 СЕК"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "mhamhy25kp4ndn9q",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 122,
+            "w": 342,
+            "h": 78,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Закрой глаза и посчитай ровно 3 секунды без часов."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "hh7xk55h7887ycw2",
+          "name": "Таймер 2",
+          "frame": {
+            "x": 95,
+            "y": 208,
+            "w": 200,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "timer",
+          "props": {
+            "mode": "duration",
+            "seconds": 3,
+            "format": "seconds",
+            "autoStart": true
+          },
+          "children": []
+        },
+        {
+          "id": "2nsqzkrq94ntw97u",
+          "name": "СТОП!",
+          "frame": {
+            "x": 95,
+            "y": 284,
+            "w": 200,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "СТОП!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "qy8mpc3k55vvsf3j",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "2nsqzkrq94ntw97u"
+                }
+              },
+              "do": [
+                {
+                  "kind": "timer",
+                  "timerBlockId": "hh7xk55h7887ycw2",
+                  "command": "stop"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        },
+        {
+          "id": "5nbyuhfrtubj2f3g",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 350,
+            "w": 342,
+            "h": 36,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Оцени свой результат:"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "fca863rzvvus9tam",
+          "name": "Точность 2",
+          "frame": {
+            "x": 32,
+            "y": 396,
+            "w": 326,
+            "h": 210,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "bpdmqrtnf6n5decp",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "fca863rzvvus9tam"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "fca863rzvvus9tam",
+                "op": "selected",
+                "value": "7ram4j8n7d9ex6eh"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "jt38j7hp6tqzgqez",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "t3dzupy7qtdyeta7",
+                "blockId": "t5p5ntawp62wmg5t",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "7ram4j8n7d9ex6eh",
+                "blockId": "b97muj8kej7v9b6v",
+                "correct": true,
+                "score": 1,
+                "resultTags": []
+              },
+              {
+                "id": "wpd5qj3ssz7mh44r",
+                "blockId": "q8bruwfjzsubd98b",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "t5p5ntawp62wmg5t",
+              "name": "Раньше времени (быстрее 2.6 с)",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Раньше времени (быстрее 2.6 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "b97muj8kej7v9b6v",
+              "name": "Почти идеально (2.8–3.2 с)",
+              "frame": {
+                "x": 0,
+                "y": 68,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Почти идеально (2.8–3.2 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "q8bruwfjzsubd98b",
+              "name": "Позже (дольше 3.4 с)",
+              "frame": {
+                "x": 0,
+                "y": 136,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Позже (дольше 3.4 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "gs87d3rtzehxz48e",
+      "name": "Раунд 3",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "6tz8y6c77hud3ant",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 66,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "РАУНД 3 ИЗ 3 · СКОРОСТНОЙ 7 СЕК"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "g89mt6nn6ccv9q5f",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 122,
+            "w": 342,
+            "h": 78,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Финальный рывок: проверь внутренний метроном на 7 секундах."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "7vg8tmfusw3kr9fc",
+          "name": "Таймер 3",
+          "frame": {
+            "x": 95,
+            "y": 208,
+            "w": 200,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "timer",
+          "props": {
+            "mode": "duration",
+            "seconds": 7,
+            "format": "seconds",
+            "autoStart": true
+          },
+          "children": []
+        },
+        {
+          "id": "9r333va5mt2krh3x",
+          "name": "СТОП!",
+          "frame": {
+            "x": 95,
+            "y": 284,
+            "w": 200,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "СТОП!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "ntzaanhasnykpm7e",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "9r333va5mt2krh3x"
+                }
+              },
+              "do": [
+                {
+                  "kind": "timer",
+                  "timerBlockId": "7vg8tmfusw3kr9fc",
+                  "command": "stop"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        },
+        {
+          "id": "xgj7k3rx7qqn39pb",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 350,
+            "w": 342,
+            "h": 36,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Оцени свой результат:"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "atxex7dexttpk34j",
+          "name": "Точность 3",
+          "frame": {
+            "x": 32,
+            "y": 396,
+            "w": 326,
+            "h": 210,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "2q4zmsfmvxxf7fc2",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "atxex7dexttpk34j"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "atxex7dexttpk34j",
+                "op": "selected",
+                "value": "bt4p5c7pnrqpq37h"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "jt38j7hp6tqzgqez",
+                  "op": "add",
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "ysy9rdquh9ut55c7",
+                "blockId": "n7uugdgg9p33ypa6",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "ny84q3w6uv7k3f5r",
+                "blockId": "b3vhawds5qn5f6jg",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              },
+              {
+                "id": "bt4p5c7pnrqpq37h",
+                "blockId": "z8r7ke6ax755m2rh",
+                "correct": true,
+                "score": 1,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "n7uugdgg9p33ypa6",
+              "name": "Спешу (раньше 6.3 с)",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Спешу (раньше 6.3 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "b3vhawds5qn5f6jg",
+              "name": "Опаздываю (позже 7.7 с)",
+              "frame": {
+                "x": 0,
+                "y": 68,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Опаздываю (позже 7.7 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "z8r7ke6ax755m2rh",
+              "name": "Точно в цель (6.6–7.4 с)",
+              "frame": {
+                "x": 0,
+                "y": 136,
+                "w": 326,
+                "h": 56,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Точно в цель (6.6–7.4 с)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "992yph46sunfc9wb",
+      "name": "Результат",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "hseadshtuqax69z9",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 100,
+            "w": 342,
+            "h": 56,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ТОЧНЫХ ПОПАДАНИЙ (из 3)"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "85jrs8uc7yga6a94",
+          "name": "Счёт попаданий",
+          "frame": {
+            "x": 95,
+            "y": 178,
+            "w": 200,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "value",
+          "props": {
+            "variableId": "jt38j7hp6tqzgqez",
+            "format": "number"
+          },
+          "children": []
+        },
+        {
+          "id": "98g7yxn5fk3k5zum",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 304,
+            "w": 342,
+            "h": 106,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "3/3 — внутренние атомные часы! 1–2 — отличный ритм. 0 — пора спать."
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "hsegrjyk7ahmypn8",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 438,
+            "w": 342,
+            "h": 82,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Скинь другу на дуэль или скопируй себе сборку на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "wmkkzbkrarjbcpd5",
+          "name": "Повторить вызов",
+          "frame": {
+            "x": 55,
+            "y": 546,
+            "w": 280,
+            "h": 62,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Повторить вызов"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "9r7y7p9d72dz8hzv",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "wmkkzbkrarjbcpd5"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "jt38j7hp6tqzgqez",
+                  "op": "set",
+                  "value": 0
+                },
+                {
+                  "kind": "goTo",
+                  "to": "screen",
+                  "screenId": "9r7bmy9p4qcnbtnf"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}

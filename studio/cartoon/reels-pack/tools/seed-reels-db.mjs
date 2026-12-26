@@ -1,21 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createDb, seedPlans } from '../../../../packages/db/dist/index.js';
-import { ProjectDocument, pdFieldsOf, validateDocument } from '../../../../packages/schema/dist/index.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
- * Идемпотентная публикация 4 сборок-магнитов рилсов в БД Блоккера:
+ * Идемпотентная публикация всех сборок-магнитов рилсов в БД Блоккера:
  *  - системный автор reelsauthor00001 с подпиской тарифа ADMIN (без ограничений прохождений);
- *  - 4 опубликованных проекта (slug: mozg, knopka, detektor, schet) с allowCopy: true;
- *  - 12 точек доступа (qr-reel0N -> QR, ig-/yt-reel0N -> LINK);
- *  - 4 системных шаблона с публичными страницами /t/<slug> и кнопкой «Собрать такую же».
+ *  - опубликованные проекты (slug из publish-payloads.json) с allowCopy: true;
+ *  - точки доступа (qr-reelXX -> QR, ig-/yt-reelXX -> LINK);
+ *  - системные шаблоны с публичными страницами /t/<slug> и кнопкой «Собрать такую же».
  *
- * Запуск на сервере: node --env-file="$HOME/blokum/shared/.env.prod" studio/cartoon/reels-pack/tools/seed-reels-db.mjs
+ * Запуск на сервере: BLOKUM_CURRENT_DIR="$HOME/blokum/current" node --env-file="$HOME/blokum/shared/.env.prod" seed-reels-db.mjs
  * Локальная проверка без БД: node studio/cartoon/reels-pack/tools/seed-reels-db.mjs --dry-run
  */
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = process.env.BLOKUM_CURRENT_DIR || join(__dirname, '..', '..', '..', '..');
+const { createDb, seedPlans } = await import(pathToFileURL(join(REPO_ROOT, 'packages', 'db', 'dist', 'index.js')).href);
+const { ProjectDocument, pdFieldsOf, validateDocument } = await import(pathToFileURL(join(REPO_ROOT, 'packages', 'schema', 'dist', 'index.js')).href);
 const ASSEMBLIES_DIR = join(__dirname, '..', 'assemblies');
 const DRY_RUN = process.argv.includes('--dry-run');
 

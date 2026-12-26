@@ -22,7 +22,10 @@
     "accessPoints": [
       "qr-reel02",
       "ig-reel02",
-      "yt-reel02"
+      "yt-reel02",
+      "qr-reel14",
+      "ig-reel14",
+      "yt-reel14"
     ],
     "targetQrUrl": "https://blokker.ru/s/knopka?p=qr-reel02",
     "screensCount": 3,
@@ -58,5 +61,140 @@
     "screensCount": 4,
     "blocksCount": 15,
     "documentFile": "assemblies/schet.json"
+  },
+  {
+    "slug": "sekunda",
+    "reelId": "reel05",
+    "name": "Поймай ровно 5.00 вслепую",
+    "category": "Игры и тесты",
+    "accessPoints": [
+      "qr-reel05",
+      "ig-reel05",
+      "yt-reel05"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/sekunda?p=qr-reel05",
+    "screensCount": 5,
+    "blocksCount": 27,
+    "documentFile": "assemblies/sekunda.json"
+  },
+  {
+    "slug": "dolg",
+    "reelId": "reel06",
+    "name": "Ловушка для должника: Вернёшь 5 000 ₽?",
+    "category": "Юмор и приколы",
+    "accessPoints": [
+      "qr-reel06",
+      "ig-reel06",
+      "yt-reel06"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/dolg?p=qr-reel06",
+    "screensCount": 2,
+    "blocksCount": 8,
+    "documentFile": "assemblies/dolg.json"
+  },
+  {
+    "slug": "sozvon",
+    "reelId": "reel07",
+    "name": "Калькулятор созвона: сколько шаурм сгорело",
+    "category": "Работа и офис",
+    "accessPoints": [
+      "qr-reel07",
+      "ig-reel07",
+      "yt-reel07"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/sozvon?p=qr-reel07",
+    "screensCount": 4,
+    "blocksCount": 13,
+    "documentFile": "assemblies/sozvon.json"
+  },
+  {
+    "slug": "glaz",
+    "reelId": "reel08",
+    "name": "Проверь глаза за 20 сек: 3 ловушки",
+    "category": "Игры и тесты",
+    "accessPoints": [
+      "qr-reel08",
+      "ig-reel08",
+      "yt-reel08"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/glaz?p=qr-reel08",
+    "screensCount": 5,
+    "blocksCount": 17,
+    "documentFile": "assemblies/glaz.json"
+  },
+  {
+    "slug": "tochka",
+    "reelId": "reel09",
+    "name": "Индекс душнилы в чатах",
+    "category": "Для чата друзей",
+    "accessPoints": [
+      "qr-reel09",
+      "ig-reel09",
+      "yt-reel09"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/tochka?p=qr-reel09",
+    "screensCount": 4,
+    "blocksCount": 14,
+    "documentFile": "assemblies/tochka.json"
+  },
+  {
+    "slug": "vybor",
+    "reelId": "reel10",
+    "name": "Деньги или свобода? 3 дилеммы",
+    "category": "Психология",
+    "accessPoints": [
+      "qr-reel10",
+      "ig-reel10",
+      "yt-reel10"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/vybor?p=qr-reel10",
+    "screensCount": 4,
+    "blocksCount": 13,
+    "documentFile": "assemblies/vybor.json"
+  },
+  {
+    "slug": "eda",
+    "reelId": "reel11",
+    "name": "Свайпер еды для двоих",
+    "category": "Игры и тесты",
+    "accessPoints": [
+      "qr-reel11",
+      "ig-reel11",
+      "yt-reel11"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/eda?p=qr-reel11",
+    "screensCount": 5,
+    "blocksCount": 20,
+    "documentFile": "assemblies/eda.json"
+  },
+  {
+    "slug": "zadacha",
+    "reelId": "reel12",
+    "name": "3 ловушки из магазинов: −50% и −50%",
+    "category": "Квизы и задачи",
+    "accessPoints": [
+      "qr-reel12",
+      "ig-reel12",
+      "yt-reel12"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/zadacha?p=qr-reel12",
+    "screensCount": 4,
+    "blocksCount": 13,
+    "documentFile": "assemblies/zadacha.json"
+  },
+  {
+    "slug": "otmazka",
+    "reelId": "reel13",
+    "name": "Рулетка отмазок для шефа",
+    "category": "Юмор и приколы",
+    "accessPoints": [
+      "qr-reel13",
+      "ig-reel13",
+      "yt-reel13"
+    ],
+    "targetQrUrl": "https://blokker.ru/s/otmazka?p=qr-reel13",
+    "screensCount": 3,
+    "blocksCount": 11,
+    "documentFile": "assemblies/otmazka.json"
   }
 ]

@@ -184,7 +184,7 @@
   },
   "variables": [
     {
-      "id": "wezszqv3ptphjxy6",
+      "id": "qpks54e8y6aus4ze",
       "name": "Индекс_расчёта",
       "type": "number",
       "initial": 0,
@@ -194,14 +194,14 @@
   "rules": [],
   "screens": [
     {
-      "id": "bk4mmxs5csfb57mu",
+      "id": "4sv8p9ycscb8d6nm",
       "name": "Ситуация 1",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "5duu2ahsqqpnyywc",
+          "id": "kqfnvjhb6kq7m6tg",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -237,7 +237,7 @@
           "children": []
         },
         {
-          "id": "24n4g8dq47c9d2at",
+          "id": "5yxxjqhxpfymp63u",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -273,7 +273,7 @@
           "children": []
         },
         {
-          "id": "qnxhk5f9bqdxbwpx",
+          "id": "jsys2xa5khq3brpb",
           "name": "Деньги в долг",
           "frame": {
             "x": 32,
@@ -292,96 +292,96 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "3gk8msccefq2dp2m",
+              "id": "5586tbhd5yx9dh75",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx"
+                "questionBlockId": "jsys2xa5khq3brpb"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx",
+                "questionBlockId": "jsys2xa5khq3brpb",
                 "op": "selected",
-                "value": "ue4r9ghpqvevuw9a"
+                "value": "eptaewjanj3yn4mb"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 1
                 }
               ]
             },
             {
-              "id": "qyp7ne4v9baz45nw",
+              "id": "rwdxwcurfp7mw7ya",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx"
+                "questionBlockId": "jsys2xa5khq3brpb"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx",
+                "questionBlockId": "jsys2xa5khq3brpb",
                 "op": "selected",
-                "value": "3eaxzpg4dwecczyf"
+                "value": "jedryahq9s4b76u9"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 2
                 }
               ]
             },
             {
-              "id": "5s4tj3wm9xq4yg8w",
+              "id": "emj5wz2nu638jucj",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx"
+                "questionBlockId": "jsys2xa5khq3brpb"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx",
+                "questionBlockId": "jsys2xa5khq3brpb",
                 "op": "selected",
-                "value": "6uy3apt452zktqfn"
+                "value": "3fespm92ws6xfbxn"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 3
                 }
               ]
             },
             {
-              "id": "pztebddjgvfjpwke",
+              "id": "jq6qn4f7jpphjtp5",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx"
+                "questionBlockId": "jsys2xa5khq3brpb"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "qnxhk5f9bqdxbwpx",
+                "questionBlockId": "jsys2xa5khq3brpb",
                 "op": "selected",
-                "value": "ghg8bfbwjt2cuuud"
+                "value": "8da5ta6faqphchs2"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 4
                 }
@@ -396,8 +396,8 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "ue4r9ghpqvevuw9a",
-                "blockId": "fv86mgauzy3k6b43",
+                "id": "eptaewjanj3yn4mb",
+                "blockId": "w9kxt2j4xc6m9at5",
                 "correct": false,
                 "score": 1,
                 "resultTags": [
@@ -405,8 +405,8 @@
                 ]
               },
               {
-                "id": "3eaxzpg4dwecczyf",
-                "blockId": "wdnsuvjp54vczuac",
+                "id": "jedryahq9s4b76u9",
+                "blockId": "7gafpp5kdnupwts8",
                 "correct": false,
                 "score": 2,
                 "resultTags": [
@@ -414,8 +414,8 @@
                 ]
               },
               {
-                "id": "6uy3apt452zktqfn",
-                "blockId": "uvrfgfq7eyvky379",
+                "id": "3fespm92ws6xfbxn",
+                "blockId": "njkatbr65ua42sm9",
                 "correct": false,
                 "score": 3,
                 "resultTags": [
@@ -423,8 +423,8 @@
                 ]
               },
               {
-                "id": "ghg8bfbwjt2cuuud",
-                "blockId": "trry93cvcqhqh24s",
+                "id": "8da5ta6faqphchs2",
+                "blockId": "dfjhmzam8qakqzcj",
                 "correct": false,
                 "score": 4,
                 "resultTags": [
@@ -435,7 +435,7 @@
           },
           "children": [
             {
-              "id": "fv86mgauzy3k6b43",
+              "id": "w9kxt2j4xc6m9at5",
               "name": "Одолжу всё — как откажешь?",
               "frame": {
                 "x": 0,
@@ -471,7 +471,7 @@
               "children": []
             },
             {
-              "id": "wdnsuvjp54vczuac",
+              "id": "7gafpp5kdnupwts8",
               "name": "Скину часть, чтобы не ссориться",
               "frame": {
                 "x": 0,
@@ -507,7 +507,7 @@
               "children": []
             },
             {
-              "id": "uvrfgfq7eyvky379",
+              "id": "njkatbr65ua42sm9",
               "name": "Дам только под расписку и срок",
               "frame": {
                 "x": 0,
@@ -543,7 +543,7 @@
               "children": []
             },
             {
-              "id": "trry93cvcqhqh24s",
+              "id": "dfjhmzam8qakqzcj",
               "name": "«У меня вклад, снимать нельзя»",
               "frame": {
                 "x": 0,
@@ -597,14 +597,14 @@
       "rules": []
     },
     {
-      "id": "yna2fnerv6byfj6w",
+      "id": "d5y8dsavvewtqafe",
       "name": "Ситуация 2",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "4jfp7hfcgp9arxke",
+          "id": "za6f5fxawzz7r46u",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -640,7 +640,7 @@
           "children": []
         },
         {
-          "id": "umzwpj9w6y7xv5uy",
+          "id": "5axn4pkdspqastj5",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -676,7 +676,7 @@
           "children": []
         },
         {
-          "id": "kqtvwcy7d29zmzkt",
+          "id": "bv87g4bkxkz3msvs",
           "name": "Правка в 18:55",
           "frame": {
             "x": 32,
@@ -695,96 +695,96 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "csa7qs3jrusyyt9d",
+              "id": "yp6ah8ywavqyxgue",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt"
+                "questionBlockId": "bv87g4bkxkz3msvs"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt",
+                "questionBlockId": "bv87g4bkxkz3msvs",
                 "op": "selected",
-                "value": "yqvxdxqwhjydh7r2"
+                "value": "e6nbu6m8y65c24ar"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 1
                 }
               ]
             },
             {
-              "id": "s7mzz6tubhbqnqkp",
+              "id": "q5s88nc2mut4jgsu",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt"
+                "questionBlockId": "bv87g4bkxkz3msvs"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt",
+                "questionBlockId": "bv87g4bkxkz3msvs",
                 "op": "selected",
-                "value": "g9ay77yesmtysvds"
+                "value": "s9zef8gkcnc2ver3"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 2
                 }
               ]
             },
             {
-              "id": "waz9myksdxegs8cx",
+              "id": "78wj7jpxc346g3x6",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt"
+                "questionBlockId": "bv87g4bkxkz3msvs"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt",
+                "questionBlockId": "bv87g4bkxkz3msvs",
                 "op": "selected",
-                "value": "9vx62dmtauujmtkx"
+                "value": "tam5qzg3kky9gh9u"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 3
                 }
               ]
             },
             {
-              "id": "mxyywug544c7xan5",
+              "id": "uzpt7em63ksj93db",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt"
+                "questionBlockId": "bv87g4bkxkz3msvs"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "kqtvwcy7d29zmzkt",
+                "questionBlockId": "bv87g4bkxkz3msvs",
                 "op": "selected",
-                "value": "68ejjakae8etj296"
+                "value": "sphe5daxjt4xjg3b"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "wezszqv3ptphjxy6",
+                  "variableId": "qpks54e8y6aus4ze",
                   "op": "add",
                   "value": 4
                 }
@@ -799,8 +799,8 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "yqvxdxqwhjydh7r2",
-                "blockId": "vexpx54vmj74yhhc",
+                "id": "e6nbu6m8y65c24ar",
+                "blockId": "dt2n3ggfazbhdmxq",
                 "correct": false,
                 "score": 1,
                 "resultTags": [
@@ -808,8 +808,8 @@
                 ]
               },
               {
-                "id": "g9ay77yesmtysvds",
-                "blockId": "y4hgmxs6gw3qfuzk",
+                "id": "s9zef8gkcnc2ver3",
+                "blockId": "cuh396pa4fx89trn",
                 "correct": false,
                 "score": 2,
                 "resultTags": [
@@ -817,8 +817,8 @@
                 ]
               },
               {
-                "id": "9vx62dmtauujmtkx",
-                "blockId": "g2n4738cf78trqg4",
+                "id": "tam5qzg3kky9gh9u",
+                "blockId": "mskmz4s87djcvyvm",
                 "correct": false,
                 "score": 3,
                 "resultTags": [
@@ -826,8 +826,8 @@
                 ]
               },
               {
-                "id": "68ejjakae8etj296",
-                "blockId": "sm22njk836v4469y",
+                "id": "sphe5daxjt4xjg3b",
+                "blockId": "ex8bjvju7fvj7pss",
                 "correct": false,
                 "score": 4,
                 "resultTags": [
@@ -838,7 +838,7 @@
           },
           "children": [
             {
-              "id": "vexpx54vmj74yhhc",
+              "id": "dt2n3ggfazbhdmxq",
               "name": "Останусь — неудобно подвести",
               "frame": {
                 "x": 0,
@@ -874,7 +874,7 @@
               "children": []
             },
             {
-              "id": "y4hgmxs6gw3qfuzk",
+              "id": "cuh396pa4fx89trn",
               "name": "Помогу на час и уйду",
               "frame": {
                 "x": 0,
@@ -910,7 +910,7 @@
               "children": []
             },
             {
-              "id": "g2n4738cf78trqg4",
+              "id": "mskmz4s87djcvyvm",
               "name": "Соглашусь за отгул в пятницу",
               "frame": {
                 "x": 0,
@@ -946,7 +946,7 @@
               "children": []
             },
             {
-              "id": "sm22njk836v4469y",
+              "id": "ex8bjvju7fvj7pss",
               "name": "«У меня планы, до завтра»",
               "frame": {
                 "x": 0,
@@ -1000,14 +1000,14 @@
       "rules": []
     },
     {
-      "id": "btcqtsdy38j9ygrh",
+      "id": "ymqu26fushqtmgd6",
       "name": "Ситуация 3 · Закрытая",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "p5xjewkbnfsnw2d7",
+          "id": "6mpb6mtcsmaxfgnu",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1043,7 +1043,7 @@
           "children": []
         },
         {
-          "id": "4vqx2gp2pwrb5v3f",
+          "id": "bt85j5wkvxrhr42b",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1079,7 +1079,7 @@
           "children": []
         },
         {
-          "id": "trrbgxt5yq6sz5gm",
+          "id": "nrqpzcpj5yqqkedz",
           "name": "Легко сказать нет",
           "frame": {
             "x": 32,
@@ -1114,7 +1114,7 @@
           "children": []
         },
         {
-          "id": "kzt8yvcdetubkj5e",
+          "id": "pnrbzkt8nxkysfcg",
           "name": "Открыть мой архетип",
           "frame": {
             "x": 45,
@@ -1145,7 +1145,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "mjwuwcms8b4udbac",
+              "id": "p6d6xcfuqz9hkpgu",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -1153,7 +1153,7 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "kzt8yvcdetubkj5e"
+                  "blockId": "pnrbzkt8nxkysfcg"
                 }
               },
               "do": [
@@ -1188,14 +1188,14 @@
       "rules": []
     },
     {
-      "id": "puvcjd75d3bcfv9q",
+      "id": "vaut3tjhhb7adxf6",
       "name": "Твой тип",
       "kind": "result",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "xynbejujv8wynu2c",
+          "id": "kvpegq9rgy2msyqu",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1231,7 +1231,7 @@
           "children": []
         },
         {
-          "id": "fte8767yu46dtdsw",
+          "id": "meydnjajjn2s5fht",
           "name": "Индекс",
           "frame": {
             "x": 95,
@@ -1252,13 +1252,13 @@
           "a11y": {},
           "type": "value",
           "props": {
-            "variableId": "wezszqv3ptphjxy6",
+            "variableId": "qpks54e8y6aus4ze",
             "format": "number"
           },
           "children": []
         },
         {
-          "id": "68yp6wypunjrsz6t",
+          "id": "wazhjhpb8spvcvbk",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1294,7 +1294,7 @@
           "children": []
         },
         {
-          "id": "hhct7s8hntuabmcc",
+          "id": "rw4w855vvc97gtdv",
           "name": "Текст",
           "frame": {
             "x": 24,

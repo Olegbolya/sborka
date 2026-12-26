@@ -186,14 +186,14 @@
   "rules": [],
   "screens": [
     {
-      "id": "5fgdhc9v2s6s49vy",
+      "id": "ndesxea65frxhnq3",
       "name": "Заявление",
       "kind": "content",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "juqsx9mszbwub6gh",
+          "id": "bw2tp6yap5mmg55h",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -229,7 +229,7 @@
           "children": []
         },
         {
-          "id": "ufsfsd8fepgk55y2",
+          "id": "pufkv4h82bph36hj",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -265,7 +265,7 @@
           "children": []
         },
         {
-          "id": "a2bw7mrt79w27yky",
+          "id": "jabfxqtsjeh4mg8h",
           "name": "ДА, ИДУ ДОМОЙ!",
           "frame": {
             "x": 65,
@@ -303,7 +303,7 @@
           ],
           "rules": [
             {
-              "id": "sgxyvkqtvr4cmvb3",
+              "id": "k6zcunm62ck4585j",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -311,14 +311,14 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "a2bw7mrt79w27yky"
+                  "blockId": "jabfxqtsjeh4mg8h"
                 }
               },
               "do": [
                 {
                   "kind": "goTo",
                   "to": "screen",
-                  "screenId": "58wysyzdpm65skbh"
+                  "screenId": "9z4pmeg3346ptdfg"
                 }
               ]
             }
@@ -331,7 +331,7 @@
           "children": []
         },
         {
-          "id": "jzzkedf8caxy5keh",
+          "id": "7kc2ejg74mvjjwv4",
           "name": "Я обожаю работать в выходные",
           "frame": {
             "x": 35,
@@ -362,7 +362,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "tekpbv9tnt5spwnr",
+              "id": "rm7spuug9nu33hxa",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -370,14 +370,14 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "jzzkedf8caxy5keh"
+                  "blockId": "7kc2ejg74mvjjwv4"
                 }
               },
               "do": [
                 {
                   "kind": "goTo",
                   "to": "screen",
-                  "screenId": "t49ag6cydfmunecq"
+                  "screenId": "hjp9cgaha3umrymx"
                 }
               ]
             }
@@ -406,14 +406,14 @@
       "rules": []
     },
     {
-      "id": "t49ag6cydfmunecq",
+      "id": "hjp9cgaha3umrymx",
       "name": "Ловушка",
       "kind": "content",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "f367j46f98qdsewv",
+          "id": "e6er54uafch6kzjy",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -449,7 +449,7 @@
           "children": []
         },
         {
-          "id": "h9wt4wmzmmsdmw44",
+          "id": "grtvwbd3a3nepgub",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -485,7 +485,7 @@
           "children": []
         },
         {
-          "id": "ykk53yupxs4qga45",
+          "id": "ax6hhu64pd6s4sv9",
           "name": "Отменить! Поймать «ДА»",
           "frame": {
             "x": 45,
@@ -516,7 +516,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "25x8n3de4xa4zjwz",
+              "id": "zb8dugw4p6hnvr4v",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -524,14 +524,14 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "ykk53yupxs4qga45"
+                  "blockId": "ax6hhu64pd6s4sv9"
                 }
               },
               "do": [
                 {
                   "kind": "goTo",
                   "to": "screen",
-                  "screenId": "5fgdhc9v2s6s49vy"
+                  "screenId": "ndesxea65frxhnq3"
                 }
               ]
             }
@@ -560,14 +560,14 @@
       "rules": []
     },
     {
-      "id": "58wysyzdpm65skbh",
+      "id": "9z4pmeg3346ptdfg",
       "name": "Поймали!",
       "kind": "result",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "xwwsvyycwmu85kmw",
+          "id": "5zavdre5upyqjf8p",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -603,7 +603,7 @@
           "children": []
         },
         {
-          "id": "yhg4xjvphu99qpm2",
+          "id": "rkhk94x75u5dnraj",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -639,7 +639,7 @@
           "children": []
         },
         {
-          "id": "pjbvmy4m5rf23vep",
+          "id": "gccgh5g99spv63q4",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -675,7 +675,7 @@
           "children": []
         },
         {
-          "id": "s3prd4cnb6fmbdf7",
+          "id": "gc8fj8bpmv6t75vk",
           "name": "Сыграть заново",
           "frame": {
             "x": 55,
@@ -706,7 +706,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "hamew93kvt9nrutq",
+              "id": "rhm65xsyxfxdxhw9",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -714,14 +714,14 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "s3prd4cnb6fmbdf7"
+                  "blockId": "gc8fj8bpmv6t75vk"
                 }
               },
               "do": [
                 {
                   "kind": "goTo",
                   "to": "screen",
-                  "screenId": "5fgdhc9v2s6s49vy"
+                  "screenId": "ndesxea65frxhnq3"
                 }
               ]
             }

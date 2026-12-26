@@ -1,0 +1,1176 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Свайпер еды для двоих",
+    "description": "Выбери ужин за 15 секунд без скандала «мне всё равно»."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [
+    {
+      "id": "m6nbwy9gwgg22dbx",
+      "name": "Ужин",
+      "type": "text",
+      "initial": "Том-ям",
+      "saveToAnswers": false
+    }
+  ],
+  "rules": [],
+  "screens": [
+    {
+      "id": "sffappgtnrrty8t6",
+      "name": "Пицца Пепперони",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "x786tt8fjhg67yq5",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 42,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ВАРИАНТ 1 ИЗ 4"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "tgt8b4aqpk62y5m7",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 134,
+            "w": 342,
+            "h": 102,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Пицца Пепперони\n«Тяжело, но вдруг?»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "jp3kca8rysvqjesv",
+          "name": "Пицца Пепперони",
+          "frame": {
+            "x": 32,
+            "y": 274,
+            "w": 326,
+            "h": 186,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "ajrqqz6grfyjrfpg",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "swipe",
+                "direction": "right",
+                "on": {
+                  "kind": "block",
+                  "blockId": "jp3kca8rysvqjesv"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "m6nbwy9gwgg22dbx",
+                  "op": "set",
+                  "value": "Пицца Пепперони"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "swipe",
+          "props": {
+            "leftLabel": "Не хочу",
+            "rightLabel": "Берём!",
+            "buttons": true,
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "2kn7yamtxga33m3z",
+          "name": "Следующее блюдо →",
+          "frame": {
+            "x": 45,
+            "y": 500,
+            "w": 300,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Следующее блюдо →"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "6nmw9fgrze7xurgy",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "2kn7yamtxga33m3z"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "8ezwhs9k2kw87cua",
+      "name": "Сет суши и роллов",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "qtn7uveadt5sveea",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 42,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ВАРИАНТ 2 ИЗ 4"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "tbd7vrnec687dtsb",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 134,
+            "w": 342,
+            "h": 102,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сет суши и роллов\n«Вчера ели, но классика!»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "87arpqeyjc5a5z92",
+          "name": "Сет суши и роллов",
+          "frame": {
+            "x": 32,
+            "y": 274,
+            "w": 326,
+            "h": 186,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "tx52kkvtjxka2nnf",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "swipe",
+                "direction": "right",
+                "on": {
+                  "kind": "block",
+                  "blockId": "87arpqeyjc5a5z92"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "m6nbwy9gwgg22dbx",
+                  "op": "set",
+                  "value": "Сет суши и роллов"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "swipe",
+          "props": {
+            "leftLabel": "Не хочу",
+            "rightLabel": "Берём!",
+            "buttons": true,
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "9gxn9ajex2zvwvkn",
+          "name": "Следующее блюдо →",
+          "frame": {
+            "x": 45,
+            "y": 500,
+            "w": 300,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Следующее блюдо →"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "dcwwfezg98hyehqh",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "9gxn9ajex2zvwvkn"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "v96m7btbu7yqbu3d",
+      "name": "Сочный бургер и картошка",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "vz8xwvju62w69mac",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 42,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ВАРИАНТ 3 ИЗ 4"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "3pg2a7zufavze6f3",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 134,
+            "w": 342,
+            "h": 102,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сочный бургер и картошка\n«Пятница же!»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "6ywqyp28mxwjgpze",
+          "name": "Сочный бургер и картошка",
+          "frame": {
+            "x": 32,
+            "y": 274,
+            "w": 326,
+            "h": 186,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "37sss4sc8nbhbbkz",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "swipe",
+                "direction": "right",
+                "on": {
+                  "kind": "block",
+                  "blockId": "6ywqyp28mxwjgpze"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "m6nbwy9gwgg22dbx",
+                  "op": "set",
+                  "value": "Сочный бургер и картошка"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "swipe",
+          "props": {
+            "leftLabel": "Не хочу",
+            "rightLabel": "Берём!",
+            "buttons": true,
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "38kqcakxbp5nnds7",
+          "name": "Следующее блюдо →",
+          "frame": {
+            "x": 45,
+            "y": 500,
+            "w": 300,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Следующее блюдо →"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "umsxvvj28gghpd34",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "38kqcakxbp5nnds7"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "guet3yxy5wkrmjua",
+      "name": "Том-ям с креветками",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "87t9bqwx9z8xpu6v",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 42,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ВАРИАНТ 4 ИЗ 4"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "z424sf3398ua3hba",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 134,
+            "w": 342,
+            "h": 102,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Том-ям с креветками\n«Остро и горячо»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "3bkg7c4my5znphxb",
+          "name": "Том-ям с креветками",
+          "frame": {
+            "x": 32,
+            "y": 274,
+            "w": 326,
+            "h": 186,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "2y53zqq7z7eajpve",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "swipe",
+                "direction": "right",
+                "on": {
+                  "kind": "block",
+                  "blockId": "3bkg7c4my5znphxb"
+                }
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "m6nbwy9gwgg22dbx",
+                  "op": "set",
+                  "value": "Том-ям с креветками"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "swipe",
+          "props": {
+            "leftLabel": "Не хочу",
+            "rightLabel": "Берём!",
+            "buttons": true,
+            "required": true
+          },
+          "children": []
+        },
+        {
+          "id": "rsjmjtcbmfhdg5up",
+          "name": "Показать мэтч!",
+          "frame": {
+            "x": 45,
+            "y": 500,
+            "w": 300,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Показать мэтч!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "ce4s35h9xn6cqu4d",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "tap",
+                "source": {
+                  "kind": "block",
+                  "blockId": "rsjmjtcbmfhdg5up"
+                }
+              },
+              "do": [
+                {
+                  "kind": "goTo",
+                  "to": "next"
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "button",
+          "props": {
+            "requiresAnswers": false
+          },
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "ava5jgfmncyqmncj",
+      "name": "Мэтч на ужин",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "xswubh84abd73eqr",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 106,
+            "w": 342,
+            "h": 52,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "МЭТЧ НА СЕГОДНЯ:"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "uvxqgxne5qqs3h99",
+          "name": "Блюдо",
+          "frame": {
+            "x": 24,
+            "y": 186,
+            "w": 342,
+            "h": 120,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "value",
+          "props": {
+            "variableId": "m6nbwy9gwgg22dbx",
+            "format": "text"
+          },
+          "children": []
+        },
+        {
+          "id": "2ukua3z6r9g6ayzz",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 332,
+            "w": 342,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Ужин выбран за 15 секунд — без 40 минут споров и «мне всё равно»!"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "8kabhpszbb8uxmxx",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 458,
+            "w": 342,
+            "h": 88,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Скопируй свайпер и впиши свои любимые кафе на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}

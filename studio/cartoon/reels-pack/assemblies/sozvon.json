@@ -1,0 +1,1474 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "title": "Калькулятор созвона: сколько шаурм сгорело",
+    "description": "Посчитай, во сколько обошёлся «быстрый синк на 5 минут», и скинь скрин коллегам."
+  },
+  "artboard": {
+    "width": 390
+  },
+  "theme": {
+    "tokens": {
+      "colors": {
+        "background": "#FBFAF7",
+        "surface": "#FFFFFF",
+        "primary": "#E4572E",
+        "accent": "#F2C14E",
+        "text": "#1D1B18",
+        "muted": "#6B665D",
+        "success": "#2E7D5A",
+        "error": "#D6336C",
+        "border": "#1D1B18",
+        "danger": "#C23D17"
+      },
+      "fonts": {
+        "heading": {
+          "kind": "system",
+          "name": "sans"
+        },
+        "body": {
+          "kind": "system",
+          "name": "sans"
+        }
+      },
+      "background": [
+        {
+          "kind": "solid",
+          "color": {
+            "token": "background",
+            "alpha": 1
+          }
+        }
+      ],
+      "blockDefaults": {
+        "text": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 22,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.22,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "button": {
+          "radius": {
+            "unit": "u",
+            "tl": 18,
+            "tr": 18,
+            "br": 18,
+            "bl": 18
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "primary",
+                "alpha": 1
+              }
+            }
+          ],
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 19,
+            "weight": 800,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        },
+        "shape": {
+          "radius": {
+            "unit": "u",
+            "tl": 16,
+            "tr": 16,
+            "br": 16,
+            "bl": 16
+          },
+          "fills": [
+            {
+              "kind": "solid",
+              "color": {
+                "token": "surface",
+                "alpha": 1
+              }
+            }
+          ]
+        },
+        "value": {
+          "text": {
+            "font": {
+              "kind": "theme",
+              "role": "body"
+            },
+            "size": 62,
+            "weight": 900,
+            "italic": false,
+            "lineHeight": 1.3,
+            "letterSpacing": 0,
+            "align": "center",
+            "verticalAlign": "middle",
+            "transform": "none",
+            "paint": {
+              "kind": "solid",
+              "color": {
+                "token": "text",
+                "alpha": 1
+              }
+            },
+            "path": {
+              "kind": "none",
+              "curvature": 0.5
+            }
+          }
+        }
+      },
+      "transitions": [],
+      "decor": [],
+      "sounds": {},
+      "systemScreens": {
+        "closed": {
+          "background": []
+        },
+        "password": {
+          "background": []
+        },
+        "age18": {
+          "background": []
+        }
+      }
+    }
+  },
+  "settings": {
+    "allowBack": false,
+    "showProgress": true,
+    "feedbackMode": "end",
+    "soundEnabledByDefault": true,
+    "audience": "general",
+    "tieBreak": "first",
+    "choiceHoldHours": 24
+  },
+  "variables": [
+    {
+      "id": "us2u9amr2n7epsjx",
+      "name": "Шаурмы",
+      "type": "number",
+      "initial": 0,
+      "saveToAnswers": false
+    }
+  ],
+  "rules": [],
+  "screens": [
+    {
+      "id": "yaw8tpdgarj9sctt",
+      "name": "Участники",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "j4r24nbv2eezfmrf",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 48,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "«БЫСТРЫЙ СИНК НА 5 МИНУТ»"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "vfsjza9yx6ry6wbh",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 132,
+            "w": 342,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сколько человек сидело на созвоне с выключенными камерами?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "bsd8wksfjemqxb46",
+          "name": "Людей на созвоне",
+          "frame": {
+            "x": 32,
+            "y": 266,
+            "w": 326,
+            "h": 290,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "vuxjaevvdax8vwx4",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46",
+                "op": "selected",
+                "value": "g7n3kj5ntuenhyvh"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "id": "3t83ptpw2r8br85z",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46",
+                "op": "selected",
+                "value": "4wrp9a84cykxr42f"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 8
+                }
+              ]
+            },
+            {
+              "id": "reu4gn8wb3qzn2n2",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46",
+                "op": "selected",
+                "value": "tuavssbqexkp5au8"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 15
+                }
+              ]
+            },
+            {
+              "id": "qhhxpq4scu6qr47s",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "bsd8wksfjemqxb46",
+                "op": "selected",
+                "value": "gya74nhb6zbhuvzq"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 28
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "g7n3kj5ntuenhyvh",
+                "blockId": "6akrn6xu7626fqn9",
+                "correct": false,
+                "score": 3,
+                "resultTags": []
+              },
+              {
+                "id": "4wrp9a84cykxr42f",
+                "blockId": "hweykrkq32bpzpnu",
+                "correct": false,
+                "score": 8,
+                "resultTags": []
+              },
+              {
+                "id": "tuavssbqexkp5au8",
+                "blockId": "swqwugh4nuc96qub",
+                "correct": false,
+                "score": 15,
+                "resultTags": []
+              },
+              {
+                "id": "gya74nhb6zbhuvzq",
+                "blockId": "zw67cbnuescqdeh4",
+                "correct": false,
+                "score": 28,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "6akrn6xu7626fqn9",
+              "name": "2–3 человека (мини-синк)",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "2–3 человека (мини-синк)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "hweykrkq32bpzpnu",
+              "name": "4–6 человек (отдел)",
+              "frame": {
+                "x": 0,
+                "y": 70,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "4–6 человек (отдел)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "swqwugh4nuc96qub",
+              "name": "7–10 человек (полный зум)",
+              "frame": {
+                "x": 0,
+                "y": 140,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "7–10 человек (полный зум)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "zw67cbnuescqdeh4",
+              "name": "11+ человек (конференция боли)",
+              "frame": {
+                "x": 0,
+                "y": 210,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "11+ человек (конференция боли)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "urg6h4qgf2fen47f",
+      "name": "Длительность",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "kywynhds389csvvq",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 44,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ШАГ 2 ИЗ 3 · ТАЙМИНГ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "ca4qc56bffxfpc6u",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 132,
+            "w": 342,
+            "h": 98,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Сколько на самом деле длился ваш «быстрый» синк?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "v4yhjfmnyhfz9unk",
+          "name": "Длительность созвона",
+          "frame": {
+            "x": 32,
+            "y": 266,
+            "w": 326,
+            "h": 290,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "b257fsfemd3trcsv",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk",
+                "op": "selected",
+                "value": "s8sgaz4e8kfckg4f"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "id": "qfwggx7tufysc7ej",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk",
+                "op": "selected",
+                "value": "fb5qgzx39j97gu99"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 24
+                }
+              ]
+            },
+            {
+              "id": "pqrewauw5uf629vd",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk",
+                "op": "selected",
+                "value": "4yykce9tnurm3nuy"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 42
+                }
+              ]
+            },
+            {
+              "id": "dsgegyraz47ekqz9",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "v4yhjfmnyhfz9unk",
+                "op": "selected",
+                "value": "s2dgb5ba24yxvdbr"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 76
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "s8sgaz4e8kfckg4f",
+                "blockId": "gu47dexsk4y5jcpv",
+                "correct": false,
+                "score": 5,
+                "resultTags": []
+              },
+              {
+                "id": "fb5qgzx39j97gu99",
+                "blockId": "trkk8cm469msjhjs",
+                "correct": false,
+                "score": 24,
+                "resultTags": []
+              },
+              {
+                "id": "4yykce9tnurm3nuy",
+                "blockId": "vpqrk52hewzageta",
+                "correct": false,
+                "score": 42,
+                "resultTags": []
+              },
+              {
+                "id": "s2dgb5ba24yxvdbr",
+                "blockId": "ycztfhu9u6mdcwap",
+                "correct": false,
+                "score": 76,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "gu47dexsk4y5jcpv",
+              "name": "15 минут (редкость)",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "15 минут (редкость)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "trkk8cm469msjhjs",
+              "name": "42 минуты (классика «5 минут»)",
+              "frame": {
+                "x": 0,
+                "y": 70,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "42 минуты (классика «5 минут»)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "vpqrk52hewzageta",
+              "name": "1 час («не расходимся»)",
+              "frame": {
+                "x": 0,
+                "y": 140,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "1 час («не расходимся»)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "ycztfhu9u6mdcwap",
+              "name": "2 часа+ (уже пообедали в эфире)",
+              "frame": {
+                "x": 0,
+                "y": 210,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "2 часа+ (уже пообедали в эфире)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "veptwfj5a9eqeh4q",
+      "name": "Итог",
+      "kind": "question",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "sxt8ga77abssr8cy",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 74,
+            "w": 342,
+            "h": 44,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "ШАГ 3 ИЗ 3 · РЕЗУЛЬТАТ"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "fg4y5cur9vmf9v78",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 136,
+            "w": 342,
+            "h": 72,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Чем всё закончилось?"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "86adkmfanckkudcp",
+          "name": "Итог созвона",
+          "frame": {
+            "x": 32,
+            "y": 256,
+            "w": 326,
+            "h": 230,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [
+            {
+              "id": "ayvyyq62rrd4u32v",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp",
+                "op": "selected",
+                "value": "n3kgk6bm9328e6ch"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 20
+                }
+              ]
+            },
+            {
+              "id": "8nun83w9fzad6k9g",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp",
+                "op": "selected",
+                "value": "77fteskfxeftd85f"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 35
+                }
+              ]
+            },
+            {
+              "id": "2uzx399k8pwterg3",
+              "enabled": true,
+              "once": false,
+              "priority": 50,
+              "when": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp"
+              },
+              "if": {
+                "kind": "answer",
+                "questionBlockId": "86adkmfanckkudcp",
+                "op": "selected",
+                "value": "qjr6gqadtzzwprcc"
+              },
+              "do": [
+                {
+                  "kind": "setVariable",
+                  "variableId": "us2u9amr2n7epsjx",
+                  "op": "add",
+                  "value": 0
+                }
+              ]
+            }
+          ],
+          "a11y": {},
+          "type": "singleChoice",
+          "props": {
+            "required": true,
+            "shuffle": false,
+            "autoAdvance": true,
+            "options": [
+              {
+                "id": "n3kgk6bm9328e6ch",
+                "blockId": "s3npcpppjs7yux8g",
+                "correct": false,
+                "score": 20,
+                "resultTags": []
+              },
+              {
+                "id": "77fteskfxeftd85f",
+                "blockId": "b28py5gn4vyqw9me",
+                "correct": false,
+                "score": 35,
+                "resultTags": []
+              },
+              {
+                "id": "qjr6gqadtzzwprcc",
+                "blockId": "bvm39btjuc369wwr",
+                "correct": false,
+                "score": 0,
+                "resultTags": []
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "s3npcpppjs7yux8g",
+              "name": "«Ладно, решим в чате!»",
+              "frame": {
+                "x": 0,
+                "y": 0,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "«Ладно, решим в чате!»"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "b28py5gn4vyqw9me",
+              "name": "«Назначим ещё один созвон»",
+              "frame": {
+                "x": 0,
+                "y": 72,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "«Назначим ещё один созвон»"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            },
+            {
+              "id": "bvm39btjuc369wwr",
+              "name": "Решили 1 задачу (чудо!)",
+              "frame": {
+                "x": 0,
+                "y": 144,
+                "w": 326,
+                "h": 58,
+                "rotation": 0,
+                "flipX": false,
+                "flipY": false
+              },
+              "z": 0,
+              "locked": false,
+              "hiddenInEditor": false,
+              "style": {},
+              "textLayer": {
+                "paragraphs": [
+                  {
+                    "kind": "p",
+                    "runs": [
+                      {
+                        "t": "Решили 1 задачу (чудо!)"
+                      }
+                    ]
+                  }
+                ]
+              },
+              "initiallyHidden": false,
+              "behaviors": [],
+              "rules": [],
+              "a11y": {},
+              "type": "shape",
+              "props": {},
+              "children": []
+            }
+          ]
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    },
+    {
+      "id": "b3yv294yysh58qkc",
+      "name": "Счёт созвона",
+      "kind": "result",
+      "height": 844,
+      "background": [],
+      "blocks": [
+        {
+          "id": "ha447zgrx69jcrba",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 92,
+            "w": 342,
+            "h": 64,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "СГОРЕЛО В ЭКВИВАЛЕНТЕ ШАУРМ:"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "dz2tggr9xs4egv9r",
+          "name": "Шаурмы",
+          "frame": {
+            "x": 95,
+            "y": 174,
+            "w": 200,
+            "h": 100,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "value",
+          "props": {
+            "variableId": "us2u9amr2n7epsjx",
+            "format": "number"
+          },
+          "children": []
+        },
+        {
+          "id": "puwcjv2hnfx668k6",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 300,
+            "w": 342,
+            "h": 120,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Примерно 300 ₽ за одну шаурму. Делай скрин и кидай в рабочий чат! (Эталон: 91 шаурма = 27 400 ₽.)"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        },
+        {
+          "id": "5ah24n5etp9pyzdj",
+          "name": "Текст",
+          "frame": {
+            "x": 24,
+            "y": 448,
+            "w": 342,
+            "h": 92,
+            "rotation": 0,
+            "flipX": false,
+            "flipY": false
+          },
+          "z": 0,
+          "locked": false,
+          "hiddenInEditor": false,
+          "style": {},
+          "textLayer": {
+            "paragraphs": [
+              {
+                "kind": "p",
+                "runs": [
+                  {
+                    "t": "Скопируй калькулятор под свой отдел бесплатно на blokker.ru"
+                  }
+                ]
+              }
+            ]
+          },
+          "initiallyHidden": false,
+          "behaviors": [],
+          "rules": [],
+          "a11y": {},
+          "type": "text",
+          "props": {},
+          "children": []
+        }
+      ],
+      "transitionIn": {
+        "kind": "fade",
+        "direction": "left",
+        "durationMs": 400,
+        "delayMs": 0,
+        "easing": {
+          "kind": "preset",
+          "name": "easeOut"
+        },
+        "blur": 0,
+        "scale": 1
+      },
+      "branches": [],
+      "rules": []
+    }
+  ],
+  "results": []
+}
