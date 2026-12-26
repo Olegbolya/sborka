@@ -184,7 +184,7 @@
   },
   "variables": [
     {
-      "id": "5sktqaa7q626bdc2",
+      "id": "2pzxaxqd4zyc9jjb",
       "name": "Очки_внимания",
       "type": "number",
       "initial": 0,
@@ -194,14 +194,14 @@
   "rules": [],
   "screens": [
     {
-      "id": "gxpdxds2vvvzg68u",
+      "id": "4fhnrej672fepbx4",
       "name": "Старт",
       "kind": "content",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "tpkpt4uqzm3p8z4w",
+          "id": "73kxddcd2nqeyv6j",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -237,7 +237,7 @@
           "children": []
         },
         {
-          "id": "ewhtedyfdb87v3uj",
+          "id": "w2zw9kvgj4mx5aer",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -273,7 +273,7 @@
           "children": []
         },
         {
-          "id": "mf24twajkqez9x43",
+          "id": "9gmv9du6sr3h9262",
           "name": "Таймер",
           "frame": {
             "x": 95,
@@ -302,7 +302,7 @@
           "children": []
         },
         {
-          "id": "74exhy3338teykbg",
+          "id": "kq384smsq89jef52",
           "name": "Начать раунды",
           "frame": {
             "x": 55,
@@ -333,7 +333,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "qbf4mpbqbfwunr3f",
+              "id": "su7pjw43vw7w8dyj",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -341,7 +341,7 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "74exhy3338teykbg"
+                  "blockId": "kq384smsq89jef52"
                 }
               },
               "do": [
@@ -376,14 +376,14 @@
       "rules": []
     },
     {
-      "id": "2yyd4me46ep3c4zy",
+      "id": "txkqrfqu9p665tgm",
       "name": "Раунд 1",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "ny6w2rux4nunyfrr",
+          "id": "8nzwc86nxvnj8xmk",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -419,7 +419,7 @@
           "children": []
         },
         {
-          "id": "ehbvbgmtmdhgge8s",
+          "id": "9wmjyfa9n64rw52f",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -455,7 +455,7 @@
           "children": []
         },
         {
-          "id": "dhs5f7t2u9y995pg",
+          "id": "5h9grqbyryjwgcf6",
           "name": "Ответ 1",
           "frame": {
             "x": 32,
@@ -474,24 +474,24 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "64rcrnumcmv25hjb",
+              "id": "up3d2szzy57shkq3",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "dhs5f7t2u9y995pg"
+                "questionBlockId": "5h9grqbyryjwgcf6"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "dhs5f7t2u9y995pg",
+                "questionBlockId": "5h9grqbyryjwgcf6",
                 "op": "selected",
-                "value": "42b2yy9y72vc5f4u"
+                "value": "9em8rhjx3x5378tq"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "add",
                   "value": 1
                 }
@@ -506,22 +506,22 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "42b2yy9y72vc5f4u",
-                "blockId": "mpfu6ury9yhsc3bz",
+                "id": "9em8rhjx3x5378tq",
+                "blockId": "wh5gzx8529smx462",
                 "correct": true,
                 "score": 1,
                 "resultTags": []
               },
               {
-                "id": "h7tdsrupdyzejvck",
-                "blockId": "r9c2eva5rmtusw5x",
+                "id": "k2qzshdfen7wu3td",
+                "blockId": "4vek7puqby4cbxrg",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "w5afzrkybgh2tqpr",
-                "blockId": "92t53v8fg2jkqwap",
+                "id": "q7npk7cp5uzds22z",
+                "blockId": "tvtq4rtawhp5w5be",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
@@ -530,7 +530,7 @@
           },
           "children": [
             {
-              "id": "mpfu6ury9yhsc3bz",
+              "id": "wh5gzx8529smx462",
               "name": "Красный",
               "frame": {
                 "x": 0,
@@ -566,7 +566,7 @@
               "children": []
             },
             {
-              "id": "r9c2eva5rmtusw5x",
+              "id": "4vek7puqby4cbxrg",
               "name": "Синий",
               "frame": {
                 "x": 0,
@@ -602,7 +602,7 @@
               "children": []
             },
             {
-              "id": "92t53v8fg2jkqwap",
+              "id": "tvtq4rtawhp5w5be",
               "name": "Зелёный",
               "frame": {
                 "x": 0,
@@ -656,14 +656,14 @@
       "rules": []
     },
     {
-      "id": "myabrmsm2hky4wum",
+      "id": "6uwmzrj4dv882sat",
       "name": "Раунд 2",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "g7saa4y3z44gv4vs",
+          "id": "hr84ay55u4ntaukk",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -699,7 +699,7 @@
           "children": []
         },
         {
-          "id": "h49fd8ph5adqjjes",
+          "id": "mg3b4q379qupdyjz",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -735,7 +735,7 @@
           "children": []
         },
         {
-          "id": "ma5nq85q6se6j6bg",
+          "id": "4cxme8cdxg32d94b",
           "name": "Ответ 2",
           "frame": {
             "x": 32,
@@ -754,24 +754,24 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "6hgajhe4bhw2uh37",
+              "id": "fj9437duakrqj63e",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "ma5nq85q6se6j6bg"
+                "questionBlockId": "4cxme8cdxg32d94b"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "ma5nq85q6se6j6bg",
+                "questionBlockId": "4cxme8cdxg32d94b",
                 "op": "selected",
-                "value": "fxpm6vyhmdfpmq75"
+                "value": "ted6uy6wzr5egcc7"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "add",
                   "value": 1
                 }
@@ -786,22 +786,22 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "rc3xdye5wf6ckf28",
-                "blockId": "tf2q73v5eq24xdng",
+                "id": "unfm6wvyfrfrevxj",
+                "blockId": "48qv9z2a2gsmwmnv",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "fxpm6vyhmdfpmq75",
-                "blockId": "dk9vqsfs9ke42fzq",
+                "id": "ted6uy6wzr5egcc7",
+                "blockId": "s2amfyxcbr42naft",
                 "correct": true,
                 "score": 1,
                 "resultTags": []
               },
               {
-                "id": "x7du8rje5nzc72ep",
-                "blockId": "n3564jykgcfqaweh",
+                "id": "t4ddz8d5y8fngbz4",
+                "blockId": "zbfxdyvvg7ytsvhz",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
@@ -810,7 +810,7 @@
           },
           "children": [
             {
-              "id": "tf2q73v5eq24xdng",
+              "id": "48qv9z2a2gsmwmnv",
               "name": "Зелёный",
               "frame": {
                 "x": 0,
@@ -846,7 +846,7 @@
               "children": []
             },
             {
-              "id": "dk9vqsfs9ke42fzq",
+              "id": "s2amfyxcbr42naft",
               "name": "Жёлтый",
               "frame": {
                 "x": 0,
@@ -882,7 +882,7 @@
               "children": []
             },
             {
-              "id": "n3564jykgcfqaweh",
+              "id": "zbfxdyvvg7ytsvhz",
               "name": "Чёрный",
               "frame": {
                 "x": 0,
@@ -936,14 +936,14 @@
       "rules": []
     },
     {
-      "id": "v99qnzcebtvxtwbg",
+      "id": "bcr9kejchd9xhtzr",
       "name": "Раунд 3",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "8d3ghausb2rfjy54",
+          "id": "vtkq3pkkcd36wc62",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -979,7 +979,7 @@
           "children": []
         },
         {
-          "id": "ugz7zu5y7g66naf6",
+          "id": "tg3hw3h66t3pg9sb",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1015,7 +1015,7 @@
           "children": []
         },
         {
-          "id": "vrqsz33xs5f2usua",
+          "id": "w6bn9ymmbc6wgrnz",
           "name": "Ответ 3",
           "frame": {
             "x": 32,
@@ -1034,24 +1034,24 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "ce2nuuu5wm2jrynu",
+              "id": "gpqea22vh347bakw",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "vrqsz33xs5f2usua"
+                "questionBlockId": "w6bn9ymmbc6wgrnz"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "vrqsz33xs5f2usua",
+                "questionBlockId": "w6bn9ymmbc6wgrnz",
                 "op": "selected",
-                "value": "ptrhqngrgt7qqbrr"
+                "value": "qtu7fs6kyjn5d5hb"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "add",
                   "value": 1
                 }
@@ -1066,22 +1066,22 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "v8zj97fd766qjeas",
-                "blockId": "4ubg977a7e9azqvj",
+                "id": "dae3yfxcuy9v9r9p",
+                "blockId": "228krhnsnt535p57",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "gf6h3arxkwycwhr6",
-                "blockId": "zk6gbkxmqaa6d8n6",
+                "id": "xk39p9tpfzjfe7xc",
+                "blockId": "8dbphu8hc85cbj26",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "ptrhqngrgt7qqbrr",
-                "blockId": "dcvrebm25e4bj5xp",
+                "id": "qtu7fs6kyjn5d5hb",
+                "blockId": "wd95zxdaed5h5jcq",
                 "correct": true,
                 "score": 1,
                 "resultTags": []
@@ -1090,7 +1090,7 @@
           },
           "children": [
             {
-              "id": "4ubg977a7e9azqvj",
+              "id": "228krhnsnt535p57",
               "name": "Красный",
               "frame": {
                 "x": 0,
@@ -1126,7 +1126,7 @@
               "children": []
             },
             {
-              "id": "zk6gbkxmqaa6d8n6",
+              "id": "8dbphu8hc85cbj26",
               "name": "Оранжевый",
               "frame": {
                 "x": 0,
@@ -1162,7 +1162,7 @@
               "children": []
             },
             {
-              "id": "dcvrebm25e4bj5xp",
+              "id": "wd95zxdaed5h5jcq",
               "name": "Синий",
               "frame": {
                 "x": 0,
@@ -1216,14 +1216,14 @@
       "rules": []
     },
     {
-      "id": "puvvm8xxxy8awb7m",
+      "id": "fp2smjfc3vmg8zbv",
       "name": "Раунд 4",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "ra94wntbbzdhxsnf",
+          "id": "erdpkm28tkjtzhbc",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1259,7 +1259,7 @@
           "children": []
         },
         {
-          "id": "5wbydnd8s66xjbu6",
+          "id": "5znndfvv7wd4x46s",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1295,7 +1295,7 @@
           "children": []
         },
         {
-          "id": "gfcefrv3prnx3ncw",
+          "id": "yybcnep79curkuxy",
           "name": "Ответ 4",
           "frame": {
             "x": 32,
@@ -1314,24 +1314,24 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "mg7vxhsbndwrbxcg",
+              "id": "z72pz7ez3hkxuj5y",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "gfcefrv3prnx3ncw"
+                "questionBlockId": "yybcnep79curkuxy"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "gfcefrv3prnx3ncw",
+                "questionBlockId": "yybcnep79curkuxy",
                 "op": "selected",
-                "value": "wvqsxsqxcmcqcqzq"
+                "value": "9pyeptan83br86b9"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "add",
                   "value": 1
                 }
@@ -1346,22 +1346,22 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "wvqsxsqxcmcqcqzq",
-                "blockId": "7wj4hvyp4pgnnnux",
+                "id": "9pyeptan83br86b9",
+                "blockId": "pzgddbc9y8fqd9a8",
                 "correct": true,
                 "score": 1,
                 "resultTags": []
               },
               {
-                "id": "ufnydsbpz6z93xh4",
-                "blockId": "athzhgqnecfzrkk3",
+                "id": "8cvqj83wmnyejp2s",
+                "blockId": "xxy4z5cxej2rpq7s",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "mcphcus252tw7e8k",
-                "blockId": "aepx6hz47hbne4e9",
+                "id": "5s8avd3qebb8w3bk",
+                "blockId": "emvmd36w2ke83c5t",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
@@ -1370,7 +1370,7 @@
           },
           "children": [
             {
-              "id": "7wj4hvyp4pgnnnux",
+              "id": "pzgddbc9y8fqd9a8",
               "name": "Зелёный",
               "frame": {
                 "x": 0,
@@ -1406,7 +1406,7 @@
               "children": []
             },
             {
-              "id": "athzhgqnecfzrkk3",
+              "id": "xxy4z5cxej2rpq7s",
               "name": "Жёлтый",
               "frame": {
                 "x": 0,
@@ -1442,7 +1442,7 @@
               "children": []
             },
             {
-              "id": "aepx6hz47hbne4e9",
+              "id": "emvmd36w2ke83c5t",
               "name": "Фиолетовый",
               "frame": {
                 "x": 0,
@@ -1496,14 +1496,14 @@
       "rules": []
     },
     {
-      "id": "m56ucytcgjr26r3a",
+      "id": "jkd8ze6mex7asptr",
       "name": "Раунд 5",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "qtj4u97bcx92kyyw",
+          "id": "zb8phdyrzu9wncnd",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1539,7 +1539,7 @@
           "children": []
         },
         {
-          "id": "uycntwanefn2recc",
+          "id": "jtgcyk5bytc5gw8s",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1575,7 +1575,7 @@
           "children": []
         },
         {
-          "id": "36j3szbhmw2d2kgj",
+          "id": "r5fvqpveu7qrtsb6",
           "name": "Ответ 5",
           "frame": {
             "x": 32,
@@ -1594,24 +1594,24 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "ksg3gujeqnahcg7c",
+              "id": "sgjtbhsu8uh6ct44",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "36j3szbhmw2d2kgj"
+                "questionBlockId": "r5fvqpveu7qrtsb6"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "36j3szbhmw2d2kgj",
+                "questionBlockId": "r5fvqpveu7qrtsb6",
                 "op": "selected",
-                "value": "pqr25zajtp2jdhbv"
+                "value": "mvrqvbakgnpvcrr4"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "add",
                   "value": 1
                 }
@@ -1626,22 +1626,22 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "8jgh7rg7n8vb3hvw",
-                "blockId": "6xk8dudpe7t2q77p",
+                "id": "z67fb4jmaxpzevhp",
+                "blockId": "3qfkte7bwy6cd6rr",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
               },
               {
-                "id": "pqr25zajtp2jdhbv",
-                "blockId": "zxcwuwyagwxbqrwj",
+                "id": "mvrqvbakgnpvcrr4",
+                "blockId": "859f2pnd48cvu8b5",
                 "correct": true,
                 "score": 1,
                 "resultTags": []
               },
               {
-                "id": "c9psr5svwvsjsgh8",
-                "blockId": "cz7c5j7yv27ss5ha",
+                "id": "du4y4qcqxmsajqjq",
+                "blockId": "u3bcsskf87gdycvw",
                 "correct": false,
                 "score": 0,
                 "resultTags": []
@@ -1650,7 +1650,7 @@
           },
           "children": [
             {
-              "id": "6xk8dudpe7t2q77p",
+              "id": "3qfkte7bwy6cd6rr",
               "name": "Чёрный",
               "frame": {
                 "x": 0,
@@ -1686,7 +1686,7 @@
               "children": []
             },
             {
-              "id": "zxcwuwyagwxbqrwj",
+              "id": "859f2pnd48cvu8b5",
               "name": "Оранжевый",
               "frame": {
                 "x": 0,
@@ -1722,7 +1722,7 @@
               "children": []
             },
             {
-              "id": "cz7c5j7yv27ss5ha",
+              "id": "u3bcsskf87gdycvw",
               "name": "Белый",
               "frame": {
                 "x": 0,
@@ -1776,14 +1776,14 @@
       "rules": []
     },
     {
-      "id": "agfy3ayshzg3ra9d",
+      "id": "kfgeq2wkcsfwpjhx",
       "name": "Результат",
       "kind": "result",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "smwv27sm3366fr5m",
+          "id": "3fcrswd8xwk4yf5p",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1819,7 +1819,7 @@
           "children": []
         },
         {
-          "id": "8hukrwc6a4azcwyd",
+          "id": "pd8shucfpnk6heva",
           "name": "Счёт",
           "frame": {
             "x": 95,
@@ -1840,13 +1840,13 @@
           "a11y": {},
           "type": "value",
           "props": {
-            "variableId": "5sktqaa7q626bdc2",
+            "variableId": "2pzxaxqd4zyc9jjb",
             "format": "number"
           },
           "children": []
         },
         {
-          "id": "5vkt8nqg7t37bp3f",
+          "id": "mevwaeajmqy78fh7",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1882,7 +1882,7 @@
           "children": []
         },
         {
-          "id": "fdga2bn2sfr7ajrn",
+          "id": "fk7hfjbasxqac5sh",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1918,7 +1918,7 @@
           "children": []
         },
         {
-          "id": "4wknjxqdsf58e9uh",
+          "id": "k6vddtrx59t66h7s",
           "name": "Пройти ещё раз",
           "frame": {
             "x": 55,
@@ -1949,7 +1949,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "3k66petugpphaqzb",
+              "id": "yxnykrsuufw3kq8n",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -1957,20 +1957,20 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "4wknjxqdsf58e9uh"
+                  "blockId": "k6vddtrx59t66h7s"
                 }
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "5sktqaa7q626bdc2",
+                  "variableId": "2pzxaxqd4zyc9jjb",
                   "op": "set",
                   "value": 0
                 },
                 {
                   "kind": "goTo",
                   "to": "screen",
-                  "screenId": "gxpdxds2vvvzg68u"
+                  "screenId": "4fhnrej672fepbx4"
                 }
               ]
             }

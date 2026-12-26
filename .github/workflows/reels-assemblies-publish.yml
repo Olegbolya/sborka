@@ -1,7 +1,7 @@
 name: Публикация сборок рилсов на сайт
 
-# Идемпотентно публикует 4 сборки-магнита (mozg, knopka, detektor, schet), 12 точек доступа и страницы /t/<slug> в рабочую БД.
-# Запускается автоматически после успешного деплоя и вручную через workflow_dispatch.
+# Идемпотентно публикует все сборки-магниты из assemblies/publish-payloads.json, точки доступа,
+# allowCopy: true и системные шаблоны /t/<slug> в рабочую БД (без ожидания полного передеплоя сайта).
 on:
   workflow_run:
     workflows: [Деплой]
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Публикация /s/mozg, knopka, detektor, schet
+    name: Публикация сборок рилсов (/s/* и /t/*)
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
@@ -43,17 +43,20 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-      - name: Идемпотентная публикация в БД и проверка страниц
+      - name: Передать актуальные сборки и опубликовать в БД
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$SERVER" 'bash -s' <<'REMOTE'
+          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+          tar -czf - -C studio/cartoon/reels-pack assemblies tools/seed-reels-db.mjs | $SSH "$SERVER" 'bash -s' <<'REMOTE'
           set -euo pipefail
           APP_ROOT="${BLOKUM_ROOT:-$HOME/blokum}"
           CURRENT="$APP_ROOT/current"
           ENV_FILE="$APP_ROOT/shared/.env.prod"
-          SEED="$CURRENT/studio/cartoon/reels-pack/tools/seed-reels-db.mjs"
+          TMP_DIR="$(mktemp -d /tmp/blokum-reels-seed.XXXXXX)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
           [ -f "$ENV_FILE" ] || { echo "✗ Нет $ENV_FILE — сначала выполните деплой"; exit 1; }
-          [ -f "$SEED" ] || { echo "✗ В текущем релизе $CURRENT ещё нет seed-reels-db.mjs — сначала выполните деплой свежего main"; exit 1; }
+          [ -f "$CURRENT/packages/db/dist/index.js" ] || { echo "✗ В $CURRENT нет packages/db/dist/index.js"; exit 1; }
+          tar -xzf - -C "$TMP_DIR"
           export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
           if [ -s "$NVM_DIR/nvm.sh" ]; then
             . "$NVM_DIR/nvm.sh" >/dev/null
@@ -61,13 +64,15 @@ jobs:
           else
             NODE_BIN="$(command -v node)"
           fi
-          cd "$CURRENT"
-          "$NODE_BIN" --env-file="$ENV_FILE" "$SEED"
+          BLOKUM_CURRENT_DIR="$CURRENT" "$NODE_BIN" --env-file="$ENV_FILE" "$TMP_DIR/tools/seed-reels-db.mjs"
           echo "→ Проверка HTTP-ответов опубликованных сборок и шаблонов:"
-          for path in /s/mozg /s/knopka /s/detektor /s/schet /t/mozg /t/knopka /t/detektor /t/schet; do
-            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve 'blokker.ru:443:127.0.0.1' "https://blokker.ru$path")"
-            echo "  https://blokker.ru$path -> HTTP $code"
-            [ "$code" = "200" ] || { echo "✗ Ожидался HTTP 200 для $path, получено $code"; exit 1; }
+          SLUGS="$("$NODE_BIN" -e "const p=require('$TMP_DIR/assemblies/publish-payloads.json'); console.log(p.map(x=>x.slug).join(' '))")"
+          for slug in $SLUGS; do
+            for prefix in s t; do
+              code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve 'blokker.ru:443:127.0.0.1' "https://blokker.ru/$prefix/$slug")"
+              echo "  https://blokker.ru/$prefix/$slug -> HTTP $code"
+              [ "$code" = "200" ] || { echo "✗ Ожидался HTTP 200 для /$prefix/$slug, получено $code"; exit 1; }
+            done
           done
           REMOTE
       - name: Удалить ключ

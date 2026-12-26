@@ -184,7 +184,7 @@
   },
   "variables": [
     {
-      "id": "w328ky8yjhd29e9p",
+      "id": "ayyuksuhwxtw8jrp",
       "name": "Индекс_чайки",
       "type": "number",
       "initial": 0,
@@ -194,14 +194,14 @@
   "rules": [],
   "screens": [
     {
-      "id": "36jvxy5xd8wmccjg",
+      "id": "rvyea3x73qw8ngkc",
       "name": "Вопрос 1",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "52u3xf29zwbryx6r",
+          "id": "paxz7nfttbyqr2y8",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -237,7 +237,7 @@
           "children": []
         },
         {
-          "id": "abu53jp7j79uyfv9",
+          "id": "3p98egzn26r83jk2",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -273,7 +273,7 @@
           "children": []
         },
         {
-          "id": "rzr5bk2uu8yfp97g",
+          "id": "hvzu5e65mbkfujcw",
           "name": "Счёт поровну",
           "frame": {
             "x": 32,
@@ -292,96 +292,96 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "y8bbugqjfw3vxu9x",
+              "id": "kwxwpjxycy8zkfa9",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g"
+                "questionBlockId": "hvzu5e65mbkfujcw"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "questionBlockId": "hvzu5e65mbkfujcw",
                 "op": "selected",
-                "value": "m36936bw3b8wywbg"
+                "value": "4wxrzpfepn74eyqr"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "w328ky8yjhd29e9p",
+                  "variableId": "ayyuksuhwxtw8jrp",
                   "op": "add",
                   "value": 0
                 }
               ]
             },
             {
-              "id": "k99p2aavecjdmy3k",
+              "id": "g24sbzsmrw76vmgj",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g"
+                "questionBlockId": "hvzu5e65mbkfujcw"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "questionBlockId": "hvzu5e65mbkfujcw",
                 "op": "selected",
-                "value": "bar49dcbzgjkxf8m"
+                "value": "acv8adcbcqte5mkb"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "w328ky8yjhd29e9p",
+                  "variableId": "ayyuksuhwxtw8jrp",
                   "op": "add",
                   "value": 1
                 }
               ]
             },
             {
-              "id": "xq24p6b3x6rjek6d",
+              "id": "r9k67vw749yjfu5q",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g"
+                "questionBlockId": "hvzu5e65mbkfujcw"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "questionBlockId": "hvzu5e65mbkfujcw",
                 "op": "selected",
-                "value": "tkauzxgcpwvmyzjc"
+                "value": "v7b34j6v4famn3u7"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "w328ky8yjhd29e9p",
+                  "variableId": "ayyuksuhwxtw8jrp",
                   "op": "add",
                   "value": 3
                 }
               ]
             },
             {
-              "id": "8c68u7edgnwxsez3",
+              "id": "mg8dfwgd7ds3djby",
               "enabled": true,
               "once": false,
               "priority": 50,
               "when": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g"
+                "questionBlockId": "hvzu5e65mbkfujcw"
               },
               "if": {
                 "kind": "answer",
-                "questionBlockId": "rzr5bk2uu8yfp97g",
+                "questionBlockId": "hvzu5e65mbkfujcw",
                 "op": "selected",
-                "value": "4dxrqj32js97fctu"
+                "value": "swd7pdkngw32rwpn"
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "w328ky8yjhd29e9p",
+                  "variableId": "ayyuksuhwxtw8jrp",
                   "op": "add",
                   "value": 5
                 }
@@ -396,8 +396,8 @@
             "autoAdvance": true,
             "options": [
               {
-                "id": "m36936bw3b8wywbg",
-                "blockId": "s4wa4xesd2yc75bt",
+                "id": "4wxrzpfepn74eyqr",
+                "blockId": "t4tdh2acfqkrw3qq",
                 "correct": false,
                 "score": 0,
                 "resultTags": [
@@ -405,8 +405,8 @@
                 ]
               },
               {
-                "id": "bar49dcbzgjkxf8m",
-                "blockId": "zd2x9cgh3pfh9r88",
+                "id": "acv8adcbcqte5mkb",
+                "blockId": "wsrkgxamtva295fw",
                 "correct": false,
                 "score": 1,
                 "resultTags": [
@@ -414,8 +414,8 @@
                 ]
               },
               {
-                "id": "tkauzxgcpwvmyzjc",
-                "blockId": "wjk2ym6fn53ssa6s",
+                "id": "v7b34j6v4famn3u7",
+                "blockId": "uusm4rfu9pak3kks",
                 "correct": false,
                 "score": 3,
                 "resultTags": [
@@ -423,8 +423,8 @@
                 ]
               },
               {
-                "id": "4dxrqj32js97fctu",
-                "blockId": "yrwyzmem7tfg2nub",
+                "id": "swd7pdkngw32rwpn",
+                "blockId": "gzmxt2vh9zvfzecw",
                 "correct": false,
                 "score": 5,
                 "resultTags": [
@@ -435,7 +435,7 @@
           },
           "children": [
             {
-              "id": "s4wa4xesd2yc75bt",
+              "id": "t4tdh2acfqkrw3qq",
               "name": "Беру чай и плачу за свой чай",
               "frame": {
                 "x": 0,
@@ -471,7 +471,7 @@
               "children": []
             },
             {
-              "id": "zd2x9cgh3pfh9r88",
+              "id": "wsrkgxamtva295fw",
               "name": "Делим поровну — ладно, проехали",
               "frame": {
                 "x": 0,
@@ -507,7 +507,7 @@
               "children": []
             },
             {
-              "id": "wjk2ym6fn53ssa6s",
+              "id": "uusm4rfu9pak3kks",
               "name": "«Ой, а давай скинемся по-братски!»",
               "frame": {
                 "x": 0,
@@ -543,7 +543,7 @@
               "children": []
             },
             {
-              "id": "yrwyzmem7tfg2nub",
+              "id": "gzmxt2vh9zvfzecw",
               "name": "Выхожу в туалет, когда несут чек",
               "frame": {
                 "x": 0,
@@ -597,14 +597,14 @@
       "rules": []
     },
     {
-      "id": "c8dzs8ugw935qnhe",
+      "id": "yv5vedc4qwugzpzg",
       "name": "Свайп",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "dcu35bfdmaga9pmp",
+          "id": "k6s5ubaa3jzsb4kj",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -640,7 +640,7 @@
           "children": []
         },
         {
-          "id": "jzm4ppnrxd2zcmqw",
+          "id": "nrq487gvj3grj42g",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -676,7 +676,7 @@
           "children": []
         },
         {
-          "id": "vtggjywdu2jxhynz",
+          "id": "me87va3s3c7cy3n8",
           "name": "Способ оплаты",
           "frame": {
             "x": 32,
@@ -695,7 +695,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "n8gv8htncmbqwjnj",
+              "id": "ku42477xe27pqhk2",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -704,13 +704,13 @@
                 "direction": "left",
                 "on": {
                   "kind": "block",
-                  "blockId": "vtggjywdu2jxhynz"
+                  "blockId": "me87va3s3c7cy3n8"
                 }
               },
               "do": [
                 {
                   "kind": "setVariable",
-                  "variableId": "w328ky8yjhd29e9p",
+                  "variableId": "ayyuksuhwxtw8jrp",
                   "op": "add",
                   "value": 2
                 }
@@ -728,7 +728,7 @@
           "children": []
         },
         {
-          "id": "awr87qfjvxfms9j5",
+          "id": "2mkufvwmcfys9sck",
           "name": "Дальше",
           "frame": {
             "x": 65,
@@ -759,7 +759,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "6atmtw8c23j5xvdw",
+              "id": "6w28crq5b8e8xzxk",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -767,7 +767,7 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "awr87qfjvxfms9j5"
+                  "blockId": "2mkufvwmcfys9sck"
                 }
               },
               "do": [
@@ -802,14 +802,14 @@
       "rules": []
     },
     {
-      "id": "66ms7fkc2yakt6na",
+      "id": "8p6sf3zmmuscdaem",
       "name": "Шкала",
       "kind": "question",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "mh3uvy8bv9r5fapq",
+          "id": "xf5trqeggp8qq2ka",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -845,7 +845,7 @@
           "children": []
         },
         {
-          "id": "usvyxs7tkvuqdzmv",
+          "id": "ws7atshst77k8jqa",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -881,7 +881,7 @@
           "children": []
         },
         {
-          "id": "3s89sct58d5nnknz",
+          "id": "5z5ndc4qy2chupsn",
           "name": "Шкала наглости",
           "frame": {
             "x": 32,
@@ -913,7 +913,7 @@
           "children": []
         },
         {
-          "id": "pm95zp9b66ykva46",
+          "id": "jkxk73khbntms5jg",
           "name": "Посчитать индекс чайки",
           "frame": {
             "x": 45,
@@ -944,7 +944,7 @@
           "behaviors": [],
           "rules": [
             {
-              "id": "tmxpff69zqmhjzyp",
+              "id": "gw8ny34m6pahzp9p",
               "enabled": true,
               "once": false,
               "priority": 50,
@@ -952,7 +952,7 @@
                 "kind": "tap",
                 "source": {
                   "kind": "block",
-                  "blockId": "pm95zp9b66ykva46"
+                  "blockId": "jkxk73khbntms5jg"
                 }
               },
               "do": [
@@ -987,14 +987,14 @@
       "rules": []
     },
     {
-      "id": "3grf62aqxw54vnak",
+      "id": "eyt543jepx4wu6hb",
       "name": "Вердикт",
       "kind": "result",
       "height": 844,
       "background": [],
       "blocks": [
         {
-          "id": "jfu9mrg6xp5uk8s9",
+          "id": "nxeqdyn72edvp792",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1030,7 +1030,7 @@
           "children": []
         },
         {
-          "id": "qx5ec2e6ka6wgz5g",
+          "id": "7knd34uzja9yvcj5",
           "name": "Балл чайки",
           "frame": {
             "x": 95,
@@ -1051,13 +1051,13 @@
           "a11y": {},
           "type": "value",
           "props": {
-            "variableId": "w328ky8yjhd29e9p",
+            "variableId": "ayyuksuhwxtw8jrp",
             "format": "number"
           },
           "children": []
         },
         {
-          "id": "62sy74bwyf9wekpe",
+          "id": "5vy8uvbgvjj8pxn3",
           "name": "Текст",
           "frame": {
             "x": 24,
@@ -1093,7 +1093,7 @@
           "children": []
         },
         {
-          "id": "8zw98d3j34rc3geg",
+          "id": "fwkqhw2z2rafjcxx",
           "name": "Текст",
           "frame": {
             "x": 24,
