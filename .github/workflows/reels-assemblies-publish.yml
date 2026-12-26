@@ -47,16 +47,16 @@ jobs:
         run: |
           set -euo pipefail
           SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-          tar -czf - -C studio/cartoon/reels-pack assemblies tools/seed-reels-db.mjs | $SSH "$SERVER" 'bash -s' <<'REMOTE'
+          REMOTE_TMP="$($SSH "$SERVER" 'mktemp -d /tmp/blokum-reels-seed.XXXXXX')"
+          trap '$SSH "$SERVER" "rm -rf $REMOTE_TMP" || true' EXIT
+          tar -czf - -C studio/cartoon/reels-pack assemblies tools/seed-reels-db.mjs | $SSH "$SERVER" "tar -xzf - -C '$REMOTE_TMP'"
+          $SSH "$SERVER" "REMOTE_TMP='$REMOTE_TMP' bash -s" <<'REMOTE'
           set -euo pipefail
           APP_ROOT="${BLOKUM_ROOT:-$HOME/blokum}"
           CURRENT="$APP_ROOT/current"
           ENV_FILE="$APP_ROOT/shared/.env.prod"
-          TMP_DIR="$(mktemp -d /tmp/blokum-reels-seed.XXXXXX)"
-          trap 'rm -rf "$TMP_DIR"' EXIT
           [ -f "$ENV_FILE" ] || { echo "✗ Нет $ENV_FILE — сначала выполните деплой"; exit 1; }
           [ -f "$CURRENT/packages/db/dist/index.js" ] || { echo "✗ В $CURRENT нет packages/db/dist/index.js"; exit 1; }
-          tar -xzf - -C "$TMP_DIR"
           export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
           if [ -s "$NVM_DIR/nvm.sh" ]; then
             . "$NVM_DIR/nvm.sh" >/dev/null
@@ -64,9 +64,9 @@ jobs:
           else
             NODE_BIN="$(command -v node)"
           fi
-          BLOKUM_CURRENT_DIR="$CURRENT" "$NODE_BIN" --env-file="$ENV_FILE" "$TMP_DIR/tools/seed-reels-db.mjs"
+          BLOKUM_CURRENT_DIR="$CURRENT" "$NODE_BIN" --env-file="$ENV_FILE" "$REMOTE_TMP/tools/seed-reels-db.mjs"
           echo "→ Проверка HTTP-ответов опубликованных сборок и шаблонов:"
-          SLUGS="$("$NODE_BIN" -e "const p=require('$TMP_DIR/assemblies/publish-payloads.json'); console.log(p.map(x=>x.slug).join(' '))")"
+          SLUGS="$("$NODE_BIN" -e "const p=require('$REMOTE_TMP/assemblies/publish-payloads.json'); console.log(p.map(x=>x.slug).join(' '))")"
           for slug in $SLUGS; do
             for prefix in s t; do
               code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 --resolve 'blokker.ru:443:127.0.0.1' "https://blokker.ru/$prefix/$slug")"
