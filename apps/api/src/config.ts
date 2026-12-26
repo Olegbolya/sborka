@@ -1,3 +1,5 @@
+import { accountExportStartup, type AccountExportStartup } from './auth/account-export-config.js';
+
 export interface ApiConfig {
   port: number;
   host: string;
@@ -16,6 +18,9 @@ export interface ApiConfig {
   /** Base URL for OAuth provider endpoints; defaults to self for dev emulator. */
   /** true in production: real VK ID / Yandex ID instead of the development emulator. */
   oauthLive: boolean;
+  /** Release gate: reject account merges while prefix-aware workers roll out. */
+  accountMergePaused?: boolean;
+  accountExport?: AccountExportStartup;
   oauthBaseUrl: string;
   /** Frontend URL for post-login redirect. */
   webUrl: string;
@@ -82,6 +87,10 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     throw new Error(`Неверный порт API: «${port}»`);
   }
   const production = env.NODE_ENV === 'production';
+  const mergePause = env.ACCOUNT_MERGE_PAUSED;
+  if (mergePause !== undefined && mergePause !== '0' && mergePause !== '1') {
+    throw new Error('ACCOUNT_MERGE_PAUSED — 0 или 1');
+  }
   const databaseUrl = env.DATABASE_URL ?? (production ? undefined : DEV_DATABASE_URL);
   const redisUrl = env.REDIS_URL ?? (production ? undefined : DEV_REDIS_URL);
   if (!databaseUrl) throw new Error('Не задан DATABASE_URL (в рабочей среде он обязателен)');
@@ -96,6 +105,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (production && !env.TOTP_SECRET_KEY) throw new Error('Не задан TOTP_SECRET_KEY (в рабочей среде он обязателен)');
   if (env.TOTP_SECRET_KEY && !/^[0-9a-f]{64}$/i.test(env.TOTP_SECRET_KEY)) throw new Error('TOTP_SECRET_KEY — 64 шестнадцатеричных символа');
   const apiPort = env.API_PORT ?? env.PORT ?? '3100';
+  const accountExport = accountExportStartup(env);
   const selfBaseUrl = `http://${env.API_HOST ?? '127.0.0.1'}:${apiPort}`;
   return {
     port: parsed,
@@ -115,6 +125,8 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     // D-07: the community of the owner in VK. Without all five values it is simply off: the settings say so, nothing is sent.
     ...vkConfig(env),
     phoneLogin: env.PHONE_LOGIN === '1',
+    accountMergePaused: mergePause === '1',
+    ...(accountExport ? { accountExport } : {}),
     adminPhone: env.ADMIN_PHONE ?? '',
     adminAccounts: (env.ADMIN_ACCOUNTS ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
     ...(env.ADMIN_LOGIN?.trim() && env.ADMIN_PASSWORD ? { adminBootstrap: { login: env.ADMIN_LOGIN.trim().toLowerCase(), password: env.ADMIN_PASSWORD } } : {}),

@@ -46,7 +46,7 @@ async function makeAppWithAuth(): Promise<{ t: TestApp; db: TestDb; loginViaOtp:
   return { t, db, loginViaOtp };
 }
 
-import { createBlock, createDocument, createScreen, textOf } from '@blokum/schema';
+import { createBlock, createDocument, createId, createScreen, textOf } from '@blokum/schema';
 
 describe('TPL-01/TPL-02 · свои шаблоны (сохранить, список, переименовать, удалить)', () => {
   const pg = pgSkipGuard();
@@ -215,6 +215,29 @@ describe('P10.2 · TPL-03/TPL-04 · сборка из системного ша�
     const stored = (again.body as { document: { screens: Array<{ blocks: Array<{ textLayer?: { paragraphs: Array<{ runs: Array<{ t: string }> }> } }> }> } }).document;
     expect(stored.screens).toHaveLength(1);
     expect(stored.screens[0]!.blocks[0]!.textLayer!.paragraphs[0]!.runs[0]!.t).toBe('Поздравляю!');
+  });
+
+  it('TPL-02 · копирование одного экрана системного шаблона выдаёт свои файлы только для выбранного экрана', async () => {
+    const [author] = await db.db.insert(schema.users).values({ displayName: 'Автор шаблона' }).returning();
+    const media = await db.db.insert(schema.media).values(['a', 'b'].map((digest) => ({
+      ownerId: author!.id, kind: 'IMAGE' as const, mime: 'image/png', bytes: 10, sha256: digest.repeat(64), status: 'READY' as const,
+    }))).returning();
+    const doc = createDocument();
+    doc.screens.push(createScreen('Второй экран'));
+    for (const [i, file] of media.entries()) {
+      doc.screens[i]!.blocks.push(createBlock('image', { props: { media: { source: 'media', id: file.id } } }));
+    }
+    const [template] = await db.db.insert(schema.templates).values({ ownerId: author!.id, name: 'Медиа', document: doc, isSystem: true }).returning();
+    const endpoint = `/templates/${template!.id}/screens`;
+    await post(`${endpoint}/${createId()}/copy`, {}).expect(404);
+    const copied = await post(`${endpoint}/${doc.screens[0]!.id}/copy`, {}).expect(200);
+    expect(copied.body.screens).toHaveLength(1);
+    const copiedId = copied.body.screens[0].blocks[0].props.media.id as string;
+    expect(copiedId).not.toBe(media[0]!.id);
+    const [file] = await db.db.select().from(schema.media).where(eq(schema.media.id, copiedId));
+    expect(file).toMatchObject({ sha256: media[0]!.sha256, status: 'READY' });
+    expect(file!.ownerId).not.toBe(author!.id);
+    expect(await db.db.select().from(schema.media).where(eq(schema.media.sha256, media[1]!.sha256))).toHaveLength(1);
   });
 
   it('P10.2 · неизвестный, снятый и личный шаблон — «не найден», сборка не создаётся', async () => {

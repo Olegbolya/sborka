@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
@@ -346,14 +346,36 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     const b = ((await api('post', '/media/sessions').send({ totalBytes: JPEG_1PX.length + 10 }).expect(201)).body as { sessionId: string }).sessionId;
     await api('put', `/media/sessions/${b}`).set('Content-Type', 'application/octet-stream').send(JPEG_1PX).expect(200);
     expect((await api('post', `/media/sessions/${b}/complete`).expect(400)).body.error.code).toBe('UPLOAD_INCOMPLETE');
-    // Открыты b и ещё две — четвёртая не начинается.
-    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
-    await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
-    expect((await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(400)).body.error.code).toBe('TOO_MANY_UPLOADS');
+    // Пока b открыта, три одновременных запуска могут занять только два места.
+    const starts = await Promise.all(Array.from({ length: 3 }, () => api('post', '/media/sessions').send({ totalBytes: 100 })));
+    expect(starts.map(r => r.status).sort()).toEqual([201, 201, 400]);
+    expect(starts.find(r => r.status === 400)?.body.error.code).toBe('TOO_MANY_UPLOADS');
     // Через сутки брошенные загрузки удаляются — и места снова хватает.
     const service = t.app.get(MediaService);
     expect(await service.purgeStaleUploads(Date.now() + 25 * 3_600_000)).toBeGreaterThanOrEqual(3);
     await api('post', '/media/sessions').send({ totalBytes: 100 }).expect(201);
+  });
+
+  it('P4.1 · уборка удаляет только старую незарегистрированную временную загрузку', async () => {
+    if (skip()) return;
+    const phone = '+79991250190';
+    const cookie = await loginViaOtp(phone);
+    const [owner] = await db.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.phoneE164, phone));
+    const api = (method: 'post' | 'put', url: string) => request(t.http())[method](`/${API_PREFIX}${url}`).set('Cookie', cookie).set('X-Blokum-CSRF', '1');
+    const active = ((await api('post', '/media/sessions').send({ totalBytes: JPEG_1PX.length }).expect(201)).body as { sessionId: string }).sessionId;
+    const dir = path.join(mediaDir, 'tmp', owner!.id);
+    const expired = path.join(dir, 'session_expired01');
+    const fresh = path.join(dir, 'session_fresh01');
+    const unrelated = path.join(dir, 'notes.txt');
+    const old = new Date(Date.now() - 25 * 3_600_000);
+    for (const file of [expired, `${expired}.json.partial`, fresh, unrelated]) writeFileSync(file, 'fixture');
+    for (const file of [expired, `${expired}.json.partial`, unrelated]) utimesSync(file, old, old);
+    expect(await t.app.get(MediaService).purgeStaleUploads(Date.now(), owner!.id)).toBe(1);
+    expect(existsSync(expired)).toBe(false);
+    expect(existsSync(`${expired}.json.partial`)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(unrelated)).toBe(true);
+    await api('put', `/media/sessions/${active}`).set('Content-Type', 'application/octet-stream').send(JPEG_1PX).expect(200);
   });
 
   // ── Media library ─────────────────────────────────────────────────────────
@@ -471,6 +493,19 @@ describe('P4.1, P4.4, B-02–B-07, D-08, TS-01 · Медиатека', () => {
     const id = up.body.id as string;
     await db.db.update(schema.media).set({ status: 'BLOCKED' }).where(eq(schema.media.id, id));
     await request(t.http()).get(`/${API_PREFIX}/media/${id}/file`).set('Cookie', cookie).expect(404);
+  });
+
+  it('D-08 · удержание защищает файл от физического удаления', async () => {
+    if (skip()) return;
+    const cookie = await loginViaOtp('+79991250188');
+    const up = await request(t.http()).post(`/${API_PREFIX}/media`).set('Cookie', cookie).set('X-Blokum-CSRF', '1')
+      .attach('file', JPEG_1PX, { filename: 'hold.jpg', contentType: 'image/jpeg' }).expect(201);
+    const id = up.body.id as string;
+    const [row] = await db.db.update(schema.media).set({ legalHold: true }).where(eq(schema.media.id, id)).returning();
+    await request(t.http()).delete(`/${API_PREFIX}/media/${id}?confirm=true`).set('Cookie', cookie).set('X-Blokum-CSRF', '1').expect(200);
+    expect(existsSync(path.join(mediaDir, row!.ownerId!, id))).toBe(true);
+    const [kept] = await db.db.select().from(schema.media).where(eq(schema.media.id, id));
+    expect(kept?.deletedAt).toBeInstanceOf(Date);
   });
 
   it('D-08 · DELETE /media/:id — удаляет файл без использования', async () => {

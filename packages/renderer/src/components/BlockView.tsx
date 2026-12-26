@@ -1,5 +1,8 @@
 'use client';
 
+import { LottieFill } from './LottieFill.js';
+import { TiledVideo } from './TiledVideo.js';
+
 import { behaviorOf } from '@blokum/engine';
 import { type Block, type BLOCK_STATES, type BlockStyle, type Color, chosenOptionStyle, resolveBlockStyle } from '@blokum/schema';
 import { type CSSProperties, type PointerEvent, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -53,6 +56,11 @@ function FillVideo({ layer, media, base, poster }: { layer: Extract<FillLayer, {
     el.muted = media.muted;
     if (media.autoplay) void Promise.resolve(el.play()).catch(() => undefined);
   }, [el, media.speed, media.muted, media.autoplay]);
+  if (layer.tile) return (
+    <TiledVideo key={layer.src} tile={layer.tile} className="bk-fill" src={layer.src} speed={media.speed}
+      autoPlay={media.autoplay} muted={media.muted} loop={media.loop} controls={media.controls}
+      poster={poster} playsInline style={{ ...base, width: '100%', height: '100%', ...layer.style }} />
+  );
   return (
     <video
       ref={setEl}
@@ -78,6 +86,7 @@ function Layer({ layer, media, poster }: { layer: FillLayer; media: BlockStyle['
   const base: CSSProperties = { position: 'absolute', inset: 0 };
   // PL-16: the picture is fitted in the unstretched box, then stretched with the screen: nothing is cropped by the stretch.
   const holder: CSSProperties = { position: 'absolute', left: 0, top: 0, right: 0, ...UNSTRETCH };
+  if (layer.kind === 'lottie') return <div style={holder}><LottieFill layer={layer} autoplay={media.autoplay} loop={media.loop} speed={media.speed} /></div>;
   if (layer.kind === 'video')
     return (
       <div style={holder}>

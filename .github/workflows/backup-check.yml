@@ -61,6 +61,9 @@ jobs:
           pnpm db:migrate
           pnpm db:seed
       - name: Копия, восстановление, сверка
+        env:
+          # Медиа на чистом раннере нет; отдельный шаг ниже создаёт тестовые файлы.
+          BACKUP_SKIP_MEDIA: '1'
         run: |
           set -euo pipefail
           trap 'echo "::error::строка $LINENO: $BASH_COMMAND"' ERR
@@ -89,6 +92,26 @@ jobs:
           if BACKUP_DIR="$WORK/wrong" bash infra/restore-check.sh; then echo "::error::неверное число строк принято"; exit 1; fi
           echo "::endgroup::"
 
+          echo "::group::Неполный или нештатный список таблиц не проходит проверку"
+          for variant in empty missing duplicate extra; do
+            cp -r "$BACKUP_DIR" "$WORK/$variant"
+            case "$variant" in
+              empty) : > "$WORK/$variant"/*.counts ;;
+              missing) sed -i '/^answers=/d' "$WORK/$variant"/*.counts ;;
+              duplicate) printf 'users=1\n' >> "$WORK/$variant"/*.counts ;;
+              extra) printf 'other_table=0\n' >> "$WORK/$variant"/*.counts ;;
+            esac
+            if BACKUP_DIR="$WORK/$variant" bash infra/restore-check.sh >"$WORK/check.txt" 2>&1; then
+              echo "::error::некорректный список таблиц принят ($variant)"; exit 1
+            fi
+            grep -q 'Некорректный список контрольных таблиц' "$WORK/check.txt"
+          done
+          echo "::endgroup::"
+
+          echo "::group::Чистка незавершённой копии до снятия блокировки"
+          logged bash infra/test/backup-cleanup.sh
+          echo "::endgroup::"
+
           echo "::group::Без ключа копия не делается"
           if env -u AGE_RECIPIENT BACKUP_DIR="$WORK/nokey" bash infra/backup.sh; then echo "::error::копия сделана без шифрования"; exit 1; fi
           echo "::endgroup::"
@@ -105,6 +128,9 @@ jobs:
           test "$(psql -qAtX "$ADMIN_DATABASE_URL" -c "select count(*) from pg_database where datname like 'blokum_restore_check%'")" = 0
 
       - name: Копия медиа → восстановление → сверка (P0.7, N-03)
+        env:
+          # Повторные снимки в этом тесте делаются с интервалом в секунды.
+          FORCE_MEDIA: '1'
         run: |
           set -euo pipefail
           trap 'echo "::error::строка $LINENO: $BASH_COMMAND"' ERR

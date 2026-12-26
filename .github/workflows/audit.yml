@@ -20,14 +20,19 @@ jobs:
     name: pnpm audit --prod
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: audit-checkout
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: audit-checkout
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: audit-checkout/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-      - name: Установка зависимостей
-        run: pnpm install --frozen-lockfile
       - name: Уязвимости уровня «высокая» и выше
         run: pnpm audit --prod --audit-level=high

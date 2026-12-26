@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   accessPoints,
+  accountExportJobs,
   answers,
   auditLog,
   libraryCollections,
@@ -45,6 +46,36 @@ describe('целостность данных', () => {
     const [p] = await t.db.insert(projects).values({ ownerId, title: 'Сборка', slug }).returning();
     return p!;
   };
+
+  it('выгрузка: один READY без срока и одна подготовка, без передачи доступа после удаления', async () => {
+    const [owner, other] = await t.db.insert(users).values([{ displayName: 'А' }, { displayName: 'Б' }]).returning();
+    const jobs = accountExportJobs;
+    const ready = { ownerId: owner!.id, status: 'READY', attempts: 1 } as const;
+    const [file] = await t.db.insert(jobs).values(ready).returning();
+    const prepareUntil = sql`now() + interval '10 minutes'`;
+    const queued = { ownerId: owner!.id, expectedReadyId: file!.id, prepareUntil };
+    const running = { ...queued, status: 'RUNNING', attempts: 1, leaseUntil: sql`now() + interval '1 minute'` } as const;
+    await t.db.insert(jobs).values(running);
+    const code = async (query: PromiseLike<unknown>) => {
+      try { await query; } catch (e) { return pgCode(e); }
+      return undefined;
+    };
+    expect(await code(t.db.insert(jobs).values(ready))).toBe('23505');
+    expect(await code(t.db.insert(jobs).values(queued))).toBe('23505');
+    expect(await code(t.db.insert(jobs).values({ ...ready, ownerId: other!.id, prepareUntil }))).toBe('23514');
+    expect(await code(t.db.insert(jobs).values({ ...running, ownerId: other!.id, leaseUntil: null }))).toBe('23514');
+    const transfer = () => t.db.update(jobs).set({ ownerId: other!.id }).where(eq(jobs.id, file!.id));
+    expect(await code(transfer())).toBe('23514');
+    await t.db.delete(users).where(eq(users.id, owner!.id));
+    const rows = await t.db.select().from(jobs);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        ownerId: null, status: 'REVOKED', attempts: 1, expectedReadyId: null, prepareUntil: null, leaseUntil: null,
+      });
+    }
+    expect(await code(transfer())).toBe('23514');
+  });
 
   it('создаёт пользователя, сборку, версию, прохождение, ответ, тему, шаблон и элемент', async () => {
     const u = await makeUser('+79000000001');

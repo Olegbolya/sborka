@@ -9,6 +9,7 @@ export const media = pgTable(
   {
     id: id(),
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    storagePrefix: text('storage_prefix'),
     kind: mediaKind('kind').notNull(),
     status: mediaStatus('status').notNull().default('UPLOADED'),
     mime: text('mime').notNull(),
@@ -102,7 +103,8 @@ export const fonts = pgTable(
     id: id(),
     ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
     family: text('family').notNull(),
-    styles: jsonb('styles').$type<Record<string, { mediaId: string }>>().notNull(),
+    displayName: text('display_name'),
+    styles: jsonb('styles').$type<Record<string, { mediaId: string; hasCyrillic?: boolean }>>().notNull(),
     hasCyrillic: boolean('has_cyrillic').notNull(),
     license: text('license'),
     createdAt: createdAt(),

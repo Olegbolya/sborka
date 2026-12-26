@@ -42,22 +42,45 @@ chmod 700 "$COPIES_DIR"
 case "$CMD" in
   list)
     [ "${#ARGS[@]}" -eq 1 ] || fail "list без аргументов" 2
-    find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age' -printf '%f %s\n' | sort
+    exec 9>"$COPIES_DIR/.receive.lock"
+    flock -s 9
+    for dump in "$COPIES_DIR"/blokum-*.dump.age; do
+      if [ -s "$dump" ] && [ -s "$dump.counts" ] && [ -s "$dump.sha256" ]; then
+        printf '%s %s\n' "${dump##*/}" "$(stat -c %s "$dump")"
+      fi
+    done | sort
     ;;
   put)
     NAME="${ARGS[1]:-}"
     printf '%s' "$NAME" | grep -Eq "$NAME_RE" || fail "недопустимое имя файла: $NAME" 2
+    exec 9>"$COPIES_DIR/.receive.lock"
+    flock 9
     COPY="${NAME%.sha256}"; COPY="${COPY%.counts}"
-    [ ! -e "$COPIES_DIR/$COPY.sha256" ] || fail "копия $COPY уже проверена — заменять её нельзя"
+    if [ -e "$COPIES_DIR/$COPY.sha256" ]; then
+      # Повтор после разрыва связи безопасен лишь при точном совпадении всех байтов.
+      if [ ! -s "$COPIES_DIR/$NAME" ] || ! cmp -s - "$COPIES_DIR/$NAME"; then fail "копия $COPY уже проверена — заменять её нельзя"; fi
+      exit 0
+    fi
+    if [ "$NAME" = "$COPY.sha256" ]; then
+      if [ ! -s "$COPIES_DIR/$COPY" ] || [ ! -s "$COPIES_DIR/$COPY.counts" ]; then fail "сначала нужны копия $COPY и сверка строк"; fi
+    fi
     STAMP_DAY="${COPY:7:8}"
     [ "$STAMP_DAY" -le "$(date -d tomorrow +%Y%m%d)" ] || fail "дата в имени $COPY позже завтрашней" 2
     LIMIT="$MAX_BYTES"
     case "$NAME" in *.sha256 | *.counts) LIMIT=65536 ;; esac
     FREE="$(df -PB1 "$COPIES_DIR" | awk 'NR==2 {print $4}')"
     [ "$FREE" -gt "$MIN_FREE" ] || fail "на диске меньше $MIN_FREE байт свободно — копия не принята"
+    BLOCK="$(stat -f -c %S "$COPIES_DIR")"
+    DISK_LIMIT="$(((FREE - MIN_FREE) / BLOCK * BLOCK - 1))"
+    [ "$DISK_LIMIT" -gt 0 ] || fail "на диске мало свободного места — копия не принята"
+    if [ "$DISK_LIMIT" -lt "$LIMIT" ]; then LIMIT="$DISK_LIMIT"; fi
     TMP="$COPIES_DIR/.$NAME.partial"
     trap 'rm -f "$TMP"' EXIT
     rm -f "$TMP"
+    # Учитываем временный файл до чтения stdin, включая байт для обнаружения превышения.
+    REMAINING="$((MAX_TOTAL - $(du -sb "$COPIES_DIR" | cut -f1) - 1))"
+    [ "$REMAINING" -gt 0 ] || fail "папка копий заполнена"
+    if [ "$REMAINING" -lt "$LIMIT" ]; then LIMIT="$REMAINING"; fi
     # Файл больше предела обрывается: head читает на байт больше, по размеру видно, что предел превышен.
     head -c "$((LIMIT + 1))" >"$TMP"
     SIZE="$(stat -c %s "$TMP")"
@@ -68,28 +91,40 @@ case "$CMD" in
     FREE="$(df -PB1 "$COPIES_DIR" | awk 'NR==2 {print $4}')"
     [ "$FREE" -ge "$MIN_FREE" ] || fail "после приёма на диске осталось бы меньше $MIN_FREE байт — копия не принята"
     chmod 600 "$TMP"
-    mv "$TMP" "$COPIES_DIR/$NAME"
-    trap - EXIT
     case "$NAME" in
       *.sha256)
-        COPY="${NAME%.sha256}"
-        [ -f "$COPIES_DIR/$COPY" ] || fail "сначала нужна сама копия $COPY"
-        # В .sha256 должна быть ровно одна строка «сумма  имя» именно этой копии — иначе sha256sum -c проверил бы чужой файл.
-        LINE="$(cat "$COPIES_DIR/$NAME")"
-        printf '%s\n' "$LINE" | grep -Eq "^[0-9a-f]{64}  ${COPY//./\\.}\$" || { rm -f "$COPIES_DIR/$COPY" "$COPIES_DIR/$NAME"; fail "неверный файл контрольной суммы для $COPY"; }
-        if ! (cd "$COPIES_DIR" && sha256sum --quiet -c "$NAME" >/dev/null 2>&1); then
-          rm -f "$COPIES_DIR/$COPY" "$COPIES_DIR/$NAME" "$COPIES_DIR/$COPY.counts"
+        # Публикуем маркер готовности только после проверки под той же блокировкой.
+        mapfile -t SUM_LINES <"$TMP"
+        LINE="${SUM_LINES[0]:-}"
+        HASH="${LINE:0:64}"
+        if [ "${#SUM_LINES[@]}" -ne 1 ] || ! [[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || [ "$LINE" != "$HASH  $COPY" ]; then
+          rm -f -- "$COPIES_DIR/$COPY" "$COPIES_DIR/$COPY.counts"
+          fail "неверный файл контрольной суммы для $COPY"
+        fi
+        if ! (cd "$COPIES_DIR" && sha256sum --quiet -c -- ".$NAME.partial" >/dev/null 2>&1); then
+          rm -f -- "$COPIES_DIR/$COPY" "$COPIES_DIR/$COPY.counts"
           fail "контрольная сумма $COPY не совпала — копия удалена"
         fi
+        mv -- "$TMP" "$COPIES_DIR/$NAME"
+        trap - EXIT
         echo "принято: $COPY ($(stat -c %s "$COPIES_DIR/$COPY") байт), контрольная сумма совпала"
         # Хранение: последние KEEP проверенных копий со своими файлами сверки.
-        find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age' -printf '%f\n' | sort -r | tail -n +"$((KEEP + 1))" |
+        find "$COPIES_DIR" -maxdepth 1 -type f -name 'blokum-*.dump.age.sha256' -printf '%f\n' |
+          while IFS= read -r marker; do
+            old="${marker%.sha256}"
+            if [ -s "$COPIES_DIR/$old" ] && [ -s "$COPIES_DIR/$old.counts" ]; then printf '%s\n' "$old"; fi
+          done | sort -r | tail -n +"$((KEEP + 1))" |
           while IFS= read -r old; do
             rm -f -- "$COPIES_DIR/$old" "$COPIES_DIR/$old.sha256" "$COPIES_DIR/$old.counts"
             echo "удалена старая копия: $old"
           done
         ;;
-      *) echo "принято: $NAME" ;;
+      *)
+        mv -- "$TMP" "$COPIES_DIR/$NAME"
+        trap - EXIT
+        echo "принято: $NAME"
+        ;;
+
     esac
     ;;
   *) fail "неизвестная команда — можно только put <имя> и list" 2 ;;

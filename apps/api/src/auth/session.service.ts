@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { SESSION_MAX_MS, sessionTokenHash } from './session-policy.js';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, count, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
@@ -33,7 +34,6 @@ export interface SessionListItem {
 /** ASVS V3.3.2 (L1): a session ends after 14 days without use and in any case 30 days after the sign-in — then the person signs in again. */
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_IDLE_MS = 14 * DAY_MS;
-const SESSION_MAX_MS = 30 * DAY_MS;
 
 /** HMAC-SHA256(IP, YYYY-MM-DD) — daily-rotating pseudonymisation per architecture §8.1. */
 function parseUaFamily(ua: string): string | null {
@@ -108,7 +108,7 @@ export class SessionService {
   /** Creates a new session; returns the opaque token to set as cookie. A sign-in from a new device is told to the person (A-04). */
   async create(userId: string, opts: { ip?: string; ua?: string } = {}): Promise<string> {
     const rawToken = randomBytes(32).toString('base64url');
-    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const tokenHash = sessionTokenHash(rawToken);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + SESSION_IDLE_MS);
     const uaFamily = opts.ua ? parseUaFamily(opts.ua) : null;
@@ -148,7 +148,7 @@ export class SessionService {
 
   /** Validates token from cookie; extends expiry (sliding window up to the absolute limit). Returns null if invalid. */
   async validate(token: string): Promise<ValidSession | null> {
-    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const tokenHash = sessionTokenHash(token);
     const now = new Date();
     const rows = await this.db
       .select({ session: schema.sessions, user: schema.users })

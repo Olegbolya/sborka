@@ -1,0 +1,1 @@
+ALTER TABLE "fonts" ADD COLUMN "display_name" text;

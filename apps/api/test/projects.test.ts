@@ -80,9 +80,14 @@ describe('D-01 · Мои сборки', () => {
       .expect(200);
     expect(res.body).toMatchObject({ title: 'Тест сборки', status: 'DRAFT', starts: 0, completions: 0 });
 
+    const id = res.body.id as string;
+    await db.db.update(schema.projects).set({ settings: { maxStarts: 7, maxCompletions: 4 } }).where(eq(schema.projects.id, id));
+    await db.db.insert(schema.projectStatsDaily).values({ projectId: id, day: '2026-12-17', accessPointId: '', opens: 3 });
+
     const list = await request(t.http()).get(`/${API_PREFIX}/projects`).set('Cookie', cookie).expect(200);
     expect(list.body).toBeInstanceOf(Array);
     expect(list.body.length).toBeGreaterThanOrEqual(1);
+    expect((list.body as Array<{ id: string }>).find((item) => item.id === id)).toMatchObject({ opens: 3, starts: 0, maxStarts: 7, maxCompletions: 4 });
   });
 
   it('D-01: получить сборку по id', async () => {
@@ -182,17 +187,26 @@ describe('D-01 · Мои сборки', () => {
       .set('X-Blokum-CSRF', '1')
       .send({})
       .expect(200);
-    await request(t.http())
-      .post(`/${API_PREFIX}/projects/${c.body.id as string}/status`)
-      .set('Cookie', cookie)
-      .set('X-Blokum-CSRF', '1')
-      .send({ status: 'PUBLISHED' })
-      .expect(200);
+    const id = c.body.id as string;
+    const change = (action: string, body: object) => request(t.http()).post(`/${API_PREFIX}/projects/${id}/${action}`)
+      .set('Cookie', cookie).set('X-Blokum-CSRF', '1').send(body);
+    for (const status of ['BLOCKED', 'DELETED', 'unknown', undefined]) {
+      await change('status', { status }).expect(400);
+    }
+    await change('status', { status: 'PUBLISHED' }).expect(200);
     const pub = await request(t.http())
       .get(`/${API_PREFIX}/projects/${c.body.id as string}`)
       .set('Cookie', cookie)
       .expect(200);
     expect(pub.body.status).toBe('PUBLISHED');
+    const [before] = await db.db.update(schema.projects).set({ status: 'BLOCKED', moderationStatus: 'BLOCKED' })
+      .where(eq(schema.projects.id, id)).returning({ publishedVersionId: schema.projects.publishedVersionId });
+    await change('status', { status: 'DRAFT' }).expect(409);
+    await change('status', { status: 'PUBLISHED' }).expect(409);
+    await change('publish', {}).expect(409);
+    const [blocked] = await db.db.select().from(schema.projects).where(eq(schema.projects.id, id));
+    expect(before?.publishedVersionId).toBeTruthy();
+    expect(blocked).toMatchObject({ status: 'BLOCKED', moderationStatus: 'BLOCKED', publishedVersionId: before?.publishedVersionId });
   });
 
   it('D-01: фильтрация поиском по названию', async () => {

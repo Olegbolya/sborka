@@ -79,12 +79,31 @@ describe('TS-22, TS-23 · видео и GIF проверяются по кадр
   });
   afterAll(async () => {
     if (skip) return;
-    await close();
-    const admin = createDb(BASE, { max: 1, applicationName: 'blokum-worker-test-admin' });
-    await admin.db.execute(sql.raw(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`));
-    await admin.close();
-    rmSync(dir, { recursive: true, force: true });
-  });
+    try {
+      await close?.();
+      if (!name) return;
+      if (!/^blokum_wn_\d{13}$/.test(name)) throw new Error('Expected a generated worker test database name');
+      const admin = createDb(BASE, { max: 1, applicationName: 'blokum-worker-test-admin' });
+      try {
+        // Wait for test connections (including background database activity) to exit.
+        // Never signal or forcibly terminate PostgreSQL processes in test teardown.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await admin.db.execute(sql.raw(`DROP DATABASE IF EXISTS "${name}"`));
+            break;
+          } catch (error) {
+            const pg = error as { code?: string; cause?: { code?: string } } | null;
+            if (attempt >= 20 || (pg?.cause?.code ?? pg?.code) !== '55006') throw error;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+        }
+      } finally {
+        await admin.close();
+      }
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   /** A real file made by ffmpeg: a test picture of `seconds` length, as a video (MP4) or a GIF. */
   const upload = async (id: string, kind: 'VIDEO' | 'GIF', seconds: number) => {

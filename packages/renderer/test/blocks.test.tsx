@@ -294,6 +294,15 @@ describe('B-02…B-05, B-07: медиаблоки', () => {
     expect(lottie.destroy).toHaveBeenCalled();
   });
 
+  it('S-04 · анимация в заливке фигуры с собственным фокусом и непрозрачностью', async () => {
+    const v = live([make('shape', { style: { fills: [{ kind: 'media', media: { source: 'media', id: 'lottie0001' }, fit: 'contain', focal: { x: 0.1, y: 0.7 }, scale: 1, opacity: 0.5 }] } })]);
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(lottie.created[0]).toMatchObject({ src: '/m/lottie0001.lottie', layout: { fit: 'contain', align: [0.1, 0.7] } });
+    expect(v.host.querySelector<HTMLElement>('.bk-fill canvas')?.parentElement?.style.opacity).toBe('0.5');
+    v.unmount();
+    expect(lottie.destroy).toHaveBeenCalled();
+  });
+
   it('B-07: анимированный WebP — картинкой, WebM с прозрачностью — видео', () => {
     expect(render(<BlockView block={make('animation', { props: { media: { source: 'media', id: 'stiker0001' } }, a11y: { alt: 'Олень' } })} />).querySelector('img')?.getAttribute('alt')).toBe('Олень');
     expect(render(<BlockView block={make('animation', { props: { media: { source: 'media', id: 'video-alfa' } } })} />, { media: kinds }).querySelector('video')).not.toBeNull();

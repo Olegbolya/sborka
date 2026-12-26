@@ -12,7 +12,7 @@ import { MediaCatalog } from '../../lib/editor/media';
 import { IdbQueue, browserSaverDeps, loadProject } from '../../lib/editor/remote';
 import { InspectorFocus } from '../../lib/editor/focus';
 import { BlockPicker } from '../../lib/editor/picker';
-import { Saver } from '../../lib/editor/saver';
+import { type QueuedDraft, Saver } from '../../lib/editor/saver';
 import { type EditorStore, createEditorStore } from '../../lib/editor/store';
 import { getTheme } from '../../lib/themes/api';
 import { stableJson } from '../../lib/themes/stable';
@@ -44,11 +44,12 @@ const isTyping = (t: EventTarget | null): boolean => {
 };
 
 /** P3.1 · the editor of one project: loads the draft, owns the store and the saver, wires keys and the window events. */
-export function Editor({ projectId }: { projectId: string }) {
+export function Editor({ projectId, initialPreview = false }: { projectId: string; initialPreview?: boolean }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [recovery, setRecovery] = useState<{ projectId: string; drafts: QueuedDraft[]; choose: (draft: QueuedDraft | null) => void } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [status, setStatus] = useState<Loaded['status']>('DRAFT');
-  const [dialog, setDialog] = useState<'preview' | 'history' | 'logic' | 'scenarios' | 'theme' | null>(null);
+  const [dialog, setDialog] = useState<'preview' | 'history' | 'logic' | 'scenarios' | 'theme' | null>(initialPreview ? 'preview' : null);
   const [lessons, setLessons] = useState(false);
   // «Пройти урок» в подсказке пустого экрана просит открыть панель уроков.
   useEffect(() => {
@@ -65,6 +66,7 @@ export function Editor({ projectId }: { projectId: string }) {
   useEffect(() => {
     let cancelled = false;
     let saverRef: Saver | null = null;
+    let finishRecovery: ((draft: QueuedDraft | null) => void) | undefined;
     void (async () => {
       try {
         const p = await loadProject(projectId);
@@ -81,16 +83,30 @@ export function Editor({ projectId }: { projectId: string }) {
           if (s.docVersion !== prev.docVersion && !suppress.current) saver.changed(s.doc);
         });
         // E-17: changes that were not sent last time (no network, page closed) are put back and sent.
-        const queued = await queue.get(projectId);
+        const drafts = await queue.list(projectId);
+        if (cancelled) return;
+        const serverDocument = JSON.stringify(p.document);
+        const pending = drafts.filter((draft) => JSON.stringify(draft.document) !== serverDocument);
+        const alreadySaved = drafts.filter((draft) => !pending.includes(draft));
+        await Promise.all(alreadySaved.map((draft) => queue.remove(projectId, draft)));
+        if (cancelled) return;
+        let queued: QueuedDraft | null = pending[0] ?? null;
+        if (queued && (pending.length > 1 || queued.baseRevision !== p.draftVersionNumber)) {
+          // Do not start the saver until the owner explicitly selects one of the offline branches.
+          queued = await new Promise<QueuedDraft | null>((resolve) => {
+            finishRecovery = resolve;
+            setRecovery({ projectId, drafts: pending, choose: resolve });
+          });
+          if (cancelled) return;
+          setRecovery(null);
+        }
         let restored = false;
-        if (queued && JSON.stringify(queued.document) !== JSON.stringify(p.document)) {
+        if (queued) {
           suppress.current = true;
           store.getState().replaceDocument(queued.document);
           suppress.current = false;
           saver.restore(queued);
           restored = true;
-        } else if (queued) {
-          await queue.remove(projectId);
         }
         if (cancelled) return;
         setStatus(p.status);
@@ -113,6 +129,7 @@ export function Editor({ projectId }: { projectId: string }) {
     })();
     return () => {
       cancelled = true;
+      finishRecovery?.(null);
       saverRef?.dispose();
     };
   }, [projectId]);
@@ -124,14 +141,15 @@ export function Editor({ projectId }: { projectId: string }) {
   // TH-03: a theme the creator changed since the draft was saved reaches the draft when it is opened (a published
   // version changes only at the next publication).
   useEffect(() => {
-    if (!store) return;
+    if (!store || !saver) return;
+    const generation = saver.documentGeneration;
     const themeId = store.getState().doc.theme.themeId;
     if (!themeId) return;
     let cancelled = false;
     void getTheme(themeId).then(
       (t) => {
         const current = store.getState().doc.theme;
-        if (cancelled || current.themeId !== t.id || stableJson(current.tokens) === stableJson(t.tokens)) return;
+        if (cancelled || !saver.isCurrentDocument(generation) || current.themeId !== t.id || stableJson(current.tokens) === stableJson(t.tokens)) return;
         store.getState().apply(applyTheme(t.id, t.tokens), { label: `Тема «${t.name}» обновлена` });
         flash(`Тема «${t.name}» изменилась — оформление сборки обновлено. Ваши правки блоков сохранены.`, 'ok');
       },
@@ -140,7 +158,7 @@ export function Editor({ projectId }: { projectId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [store, flash]);
+  }, [store, saver, flash]);
 
   // E-17: network events and leaving the page.
   useEffect(() => {
@@ -280,6 +298,26 @@ export function Editor({ projectId }: { projectId: string }) {
           <p role="alert">{failure}</p>
           <a href="/cabinet/projects">Вернуться к сборкам</a>
         </div>
+      </main>
+    );
+  }
+  if (recovery?.projectId === projectId) {
+    return (
+      <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 24 }}>
+        <section style={{ width: 'min(100%, 520px)' }} aria-labelledby="draft-recovery-title">
+          <h1 id="draft-recovery-title">Выберите несохранённый черновик</h1>
+          <p>Черновики на этом устройстве не совпадают с серверной версией. Те, которые вы не выберете, останутся здесь.</p>
+          <ol>
+            {recovery.drafts.map((draft) => (
+              <li key={draft.snapshotId ?? 'legacy'}>
+                <button type="button" onClick={() => recovery.choose(draft)}>{draft.document.meta.title}</button>
+                {' · исходная версия '}{draft.baseRevision}
+                {draft.queuedAt ? ` · ${new Date(draft.queuedAt).toLocaleString('ru-RU')}` : ' · дата неизвестна'}
+              </li>
+            ))}
+          </ol>
+          <button type="button" onClick={() => recovery.choose(null)}>Открыть серверную версию и оставить черновики</button>
+        </section>
       </main>
     );
   }

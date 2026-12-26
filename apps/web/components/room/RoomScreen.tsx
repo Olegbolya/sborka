@@ -4,6 +4,7 @@ import { type Block } from '@blokum/schema';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText, isApiError, upload } from '../../lib/api-browser';
 import { type PlayOpen, fontFaceCSS } from '../../lib/play/api';
+import { type Proof, proofHeaders, readProof, saveProof } from '../../lib/play/client';
 import { RoomChime, badgedTitle, isNotable, notificationBody } from '../../lib/play/room-notify';
 import { type RoomMessage, type RoomScores, type RoomStateAnswer, type RoomTaskCard } from '../../lib/play/room-sync';
 import { askCaptcha } from '../../lib/play/smart-captcha';
@@ -18,6 +19,8 @@ interface RoomView {
   maxMembers: number;
   members: number;
   full: boolean;
+  passwordRequired?: true;
+  ageRequired?: true;
   me: { id: string; name: string; status: 'IN_GAME' | 'LEFT' | 'EXCLUDED' } | null;
   startedAt: string;
   /** D-23 · the stage of the game the organizer named; null — none. */
@@ -54,6 +57,14 @@ const initials = (name: string): string =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join('');
+
+function memberCount(view: RoomView): string {
+  const services = view.list.filter((member) => member.status === 'IN_GAME' && member.isService).length;
+  const total = `${view.members} ${plural(view.members, 'участник', 'участника', 'участников')}`;
+  if (!services) return total;
+  const players = view.members - services;
+  return `${total} · ${players} ${plural(players, 'игрок', 'игрока', 'игроков')} и ${services} ${plural(services, 'служебный участник', 'служебных участника', 'служебных участников')}`;
+}
 
 function Counter({ n }: { n: number }) {
   return (
@@ -229,24 +240,28 @@ function ScoresCard({ scores, meId }: { scores: RoomScores | null; meId: string 
   );
 }
 
-function RoomGame({ code, source, onStatus, onFeed, cards }: { code: string; source: string | null; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
+function RoomGame({ code, source, proof, onAccessError, onStatus, onFeed, cards }: { code: string; source: string | null; proof: Proof; onAccessError: (message: string) => void; onStatus: (answer: RoomStateAnswer) => void; onFeed: (feed: FeedProps | null) => void; cards: RoomRenderState }) {
   const [view, setView] = useState<PlayOpen | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<{ title: string; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    api<PlayOpen>(`/rooms/${encodeURIComponent(code)}/play`).then(
+    api<PlayOpen>(`/rooms/${encodeURIComponent(code)}/play`, { headers: proofHeaders(proof) }).then(
       (v) => {
         if (cancelled) return;
         setView(v);
         onFeed(feedOf(v));
       },
-      (e: unknown) => !cancelled && setError(errorText(e)),
+      (e: unknown) => {
+        if (cancelled) return;
+        if (isApiError(e) && (e.code === 'PASSWORD_REQUIRED' || e.code === 'AGE_REQUIRED')) onAccessError(errorText(e));
+        else setError(errorText(e));
+      },
     );
     return () => {
       cancelled = true;
     };
-  }, [code, onFeed]);
+  }, [code, onAccessError, onFeed, proof]);
   if (error)
     return (
       <p role="alert" className="rm-error" data-testid="room-game-error">
@@ -264,7 +279,7 @@ function RoomGame({ code, source, onStatus, onFeed, cards }: { code: string; sou
   return (
     <div className="rm-game" data-testid="room-game">
       {fonts && <style dangerouslySetInnerHTML={{ __html: fonts }} />}
-      <Player view={view} proof={{}} source={source} onBlocked={setBlocked} room={{ code, onStatus, cards }} />
+      <Player view={view} proof={proof} source={source} onBlocked={setBlocked} room={{ code, onStatus, cards }} />
     </div>
   );
 }
@@ -416,6 +431,10 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
   const primed = useRef(false);
   const [name, setName] = useState('');
   const [agree, setAgree] = useState(false);
+  const [password, setPassword] = useState('');
+  const [age18, setAge18] = useState(false);
+  const [proof, setProof] = useState<Proof>({});
+  const proofKey = `room:${code}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -429,6 +448,15 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
       if (isApiError(e) && e.status === 404) setMissing(true);
     }
   }, [code]);
+
+  useEffect(() => { setProof(readProof(proofKey)); }, [proofKey]);
+
+  const resetProof = useCallback((message: string) => {
+    saveProof(proofKey, {});
+    setProof({});
+    setError(message);
+    void refresh();
+  }, [proofKey, refresh]);
 
   useEffect(() => {
     let stopped = false;
@@ -454,11 +482,16 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
   const join = async (body: { name?: string; consent?: boolean }) => {
     setBusy(true);
     setError(null);
-    const payload: Record<string, unknown> = { ...body, ...(source ? { source } : {}) };
+    const payload: Record<string, unknown> = { ...body, ...proof, ...(password ? { password } : {}), ...(age18 ? { age18 } : {}), ...(source ? { source } : {}) };
     try {
       for (;;) {
         try {
-          setView(await api<RoomView>(`/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', body: payload }));
+          const { unlock, ...joined } = await api<RoomView & { unlock?: string }>(`/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', body: payload });
+          const saved = { ...(unlock ? { unlock } : {}), ...(payload.age18 === true ? { age18: true } : {}) };
+          setProof(saved);
+          saveProof(proofKey, saved);
+          setPassword('');
+          setView(joined);
           return;
         } catch (e) {
           // TS-13 · many entries from this address: the captcha is asked once, then the entry is sent again with its token.
@@ -472,6 +505,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
             return;
           }
           setError(errorText(e));
+          if (isApiError(e) && (e.code === 'PASSWORD_REQUIRED' || e.code === 'AGE_REQUIRED')) resetProof(errorText(e));
           if (isApiError(e) && (e.code === 'ROOM_FULL' || e.code === 'ROOM_FINISHED')) void refresh();
           return;
         }
@@ -697,7 +731,10 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
 
   const me = view.me;
   const finished = view.status === 'FINISHED';
-  playing.current = me?.status === 'IN_GAME' && !finished;
+  const needsPassword = view.passwordRequired === true && !proof.unlock;
+  const needsAge = view.ageRequired === true && !proof.age18;
+  const needsAccess = !finished && (needsPassword || needsAge);
+  playing.current = me?.status === 'IN_GAME' && !finished && !needsAccess;
   if (playing.current && me && cards) {
     return (
       <div className="rm-playing" data-testid="room-page">
@@ -705,7 +742,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
           <div className="rm-bar-text">
             <strong>{view.title}</strong>
             <span>
-              <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{view.members} {plural(view.members, 'участник', 'участника', 'участников')}</span>
+              <span data-testid="room-me">Вы в игре как «{me.name}».</span> <span data-testid="room-members-count">{memberCount(view)}</span>
             </span>
             {(stage === undefined ? view.stage : stage) && (
               <span className="rm-stage" data-testid="room-stage">
@@ -736,6 +773,8 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
         <RoomGame
           code={code}
           source={source}
+          proof={proof}
+          onAccessError={resetProof}
           cards={cards}
           onFeed={setFeedProps}
           onStatus={(answer) => {
@@ -778,7 +817,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
 
       {me?.status === 'EXCLUDED' ? (
         <ExcludedView code={code} name={me.name} meId={me.id} onBack={() => void refresh()} />
-      ) : me ? (
+      ) : me && !needsAccess ? (
         <>
           <p className="rm-hello" data-testid="room-me">
             {finished ? `Игра завершена. Вы играли как «${me.name}».` : me.status === 'LEFT' ? `Вы вышли из игры. Ваше имя — «${me.name}».` : `Вы в игре как «${me.name}».`}
@@ -800,7 +839,7 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
         <p className="rm-note" data-testid="room-finished">
           Игра завершена — войти в неё уже нельзя.
         </p>
-      ) : view.full ? (
+      ) : view.full && !me ? (
         <p className="rm-note" data-testid="room-full">
           В игре уже {view.maxMembers} {plural(view.maxMembers, 'участник', 'участника', 'участников')} — мест больше нет.
         </p>
@@ -810,9 +849,12 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
           data-testid="room-join"
           onSubmit={(e) => {
             e.preventDefault();
-            void join({ name, consent: agree });
+            void join(me ? {} : { name, consent: agree });
           }}
         >
+          {needsPassword && <label className="rm-field"><span>Пароль игры</span><input type="password" value={password} required onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" /></label>}
+          {needsAge && <label className="rm-check"><input type="checkbox" checked={age18} required onChange={(e) => setAge18(e.target.checked)} />Мне есть 18 лет</label>}
+          {!me && <>
           <label className="rm-field">
             <span>Как вас называть в игре</span>
             <input value={name} maxLength={NAME_MAX} autoComplete="nickname" required minLength={2} onChange={(e) => setName(e.target.value)} placeholder="Имя или ник" data-testid="room-name" />
@@ -826,7 +868,8 @@ export function RoomScreen({ code, source = null }: { code: string; source?: str
               </a>
             </span>
           </label>
-          <button type="submit" className="rm-btn" disabled={busy || !agree || name.trim().length < 2} data-testid="room-enter">
+          </>}
+          <button type="submit" className="rm-btn" disabled={busy || (!me && (!agree || name.trim().length < 2)) || (needsPassword && !password) || (needsAge && !age18)} data-testid="room-enter">
             {busy ? 'Входим…' : 'Войти в игру'}
           </button>
           <p className="rm-note">Регистрация не нужна. Этот браузер запомнит вас: если закроете вкладку, вернётесь тем же участником.</p>

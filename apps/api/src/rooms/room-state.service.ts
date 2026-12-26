@@ -396,11 +396,11 @@ export class RoomStateService {
   }
 
   /** PL-28 · the project of the room for its member: the version published when the game began, without the key of answers. */
-  async playOf(code: string, cookie: string | undefined) {
+  async playOf(code: string, cookie: string | undefined, proof: { unlock?: string | undefined; age18?: boolean }) {
     const room = await this.rooms.roomByCode(code);
     await this.member(room, cookie);
     await this.play.playable(room.projectId);
-    return this.play.openFor(room.projectId, room.versionId);
+    return this.play.openFor(room.projectId, room.versionId, proof);
   }
 }
 

@@ -95,7 +95,11 @@ export class AccountController {
   /** D-10: get current user profile. */
   @Get()
   async getProfile(@CurrentUser() user: RequestUser) {
-    return this.account.getProfile(user.id);
+    const profile = await this.account.getProfile(user.id);
+    // The isolated app validates the runtime and registers the routes before serving requests.
+    return this.config.accountExport && profile.status === 'ACTIVE'
+      ? { ...profile, backgroundExportAvailable: true as const }
+      : profile;
   }
 
   /** D-10: update display name. */

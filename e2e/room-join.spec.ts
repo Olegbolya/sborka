@@ -11,12 +11,12 @@ import { nextButton, openEditor, seedProject, serverDraft, textBlock } from './h
 const SHOTS = 'e2e/__screenshots__';
 const PHONE = { width: 390, height: 844 };
 
-async function publishedGame(page: Page): Promise<string> {
+async function publishedGame(page: Page, title = 'Тридцать дней до предательства'): Promise<string> {
   const origin = new URL(page.url()).origin;
   const { id } = await seedProject(page, (d) => {
     d.screens[0]!.blocks.push(textBlock('zagolovok_1', 'Тридцать дней', 20, 40, 340, 60), nextButton('dalshe_1', 'Дальше', 200));
     (d.settings as { room?: unknown }).room = { enabled: true, maxMembers: 10, journal: 'organizer' };
-  }, 'Тридцать дней до предательства');
+  }, title);
   const call = (path: string, data?: unknown) => page.request.fetch(`/api/v1/projects/${id}${path}`, { method: data === undefined ? 'POST' : 'PATCH', headers: { origin }, ...(data === undefined ? {} : { data }) });
   expect((await call('/operator-info', { name: 'ИП Петрова Анна Сергеевна', email: 'anna@studio.ru', purpose: 'Проведение игры', retentionPeriod: '1 месяц' })).ok()).toBe(true);
   expect((await call('/dpa-accept')).ok()).toBe(true);
@@ -41,6 +41,46 @@ async function enter(page: Page, link: string, name: string): Promise<void> {
 }
 
 test.describe('PL-27 · PL-29 · комната совместной игры', () => {
+  test('PL-08 · PL-09 · пароль и подтверждение возраста открывают комнату и запускают игру', async ({ page, browser }, info) => {
+    await loginAndOnboard(page, freshUser('Организатор'));
+    const id = await publishedGame(page, 'Игра с ограниченным доступом');
+    const origin = new URL(page.url()).origin;
+    const access = await page.request.patch(`/api/v1/projects/${id}/access-settings`, { headers: { origin }, data: { password: 'Пароль тестовой игры', age18: true } });
+    expect(access.ok(), await access.text()).toBe(true);
+    const started = await page.request.post(`/api/v1/projects/${id}/rooms`, { headers: { origin } });
+    expect(started.ok(), await started.text()).toBe(true);
+    const { code } = await started.json() as { code: string };
+    const viewport = info.project.use.viewport ?? PHONE;
+    const ctx = await browser.newContext({
+      baseURL: info.project.use.baseURL!, locale: 'ru-RU', viewport,
+      hasTouch: viewport.width === PHONE.width, isMobile: viewport.width === PHONE.width,
+    });
+    const guest = { ctx, page: await ctx.newPage() };
+    await guest.page.goto(`/g/${code}`);
+    await guest.page.getByTestId('room-name').fill('Участник');
+    await guest.page.getByTestId('room-consent').check();
+    const enter = guest.page.getByTestId('room-enter');
+    const password = guest.page.getByLabel('Пароль игры');
+    await expect(enter).toBeDisabled();
+    await password.fill('Неверный тестовый пароль');
+    await expect(enter).toBeDisabled();
+    await guest.page.getByLabel('Мне есть 18 лет').check();
+    const refused = guest.page.waitForResponse(response => response.url().endsWith(`/rooms/${code}/join`) && response.request().method() === 'POST');
+    await enter.click();
+    expect((await refused).ok()).toBe(false);
+    await expect(guest.page.getByTestId('room-error')).toContainText(/парол/i);
+    await expect(guest.page.getByTestId('room-members-count')).toHaveText('0 участников');
+    await expect(guest.page.getByTestId('room-game')).toHaveCount(0);
+    await password.fill('Пароль тестовой игры');
+    const passage = guest.page.waitForResponse((response) => response.url().endsWith(`/play/${id}/sessions`) && response.request().method() === 'POST');
+    await guest.page.getByTestId('room-enter').click();
+    expect((await passage).status()).toBe(201);
+    await expect(guest.page.getByTestId('room-game')).toBeVisible();
+    await guest.page.reload();
+    await expect(guest.page.getByTestId('room-game')).toBeVisible();
+    await guest.ctx.close();
+  });
+
   test('PL-27 · PL-29 · организатор начинает игру, 10 телефонов входят по ссылке — счётчик 10; тот же браузер — тот же участник; 11-й — отказ; после завершения вход закрыт', async ({ page, browser }, info) => {
     test.setTimeout(240_000);
     const baseURL = info.project.use.baseURL!;

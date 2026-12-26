@@ -7,6 +7,11 @@ set -euo pipefail
 
 DATABASE_URL="${DATABASE_URL:-postgresql://blokum:blokum@127.0.0.1:5432/blokum_test}"
 export DATABASE_URL
+# The opt-in browser acceptance uses only the disposable local PostgreSQL fixture.
+if [[ "${E2E_ACCOUNT_EXPORT:-0}" == 1 && "$DATABASE_URL" != 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test' ]]; then
+  echo "E2E_ACCOUNT_EXPORT requires the local blokum_test fixture" >&2
+  exit 1
+fi
 
 db_up() { (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; }
 redis_up() { (exec 3<>/dev/tcp/127.0.0.1/6379) 2>/dev/null; }
@@ -87,7 +92,29 @@ fi
 # ADR-133: плеер отдаёт только обработанные файлы (READY), поэтому вместе с API работает воркер — e2e проходит настоящий путь
 # «загрузка → обработка → показ». Антивируса в CI нет: обязательность сканеров выключена только здесь (в рабочей среде они обязательны).
 export MEDIA_REQUIRE_SCANNERS="${MEDIA_REQUIRE_SCANNERS:-0}"
+EXPORT_TMP=''
+WORKER_PID=''
+cleanup() {
+  if [[ -n "$WORKER_PID" ]]; then kill "$WORKER_PID" 2>/dev/null || true; fi
+  if [[ -n "$EXPORT_TMP" ]]; then rm -rf -- "$EXPORT_TMP"; fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if [[ "${E2E_ACCOUNT_EXPORT:-0}" == 1 ]]; then
+  EXPORT_TMP="$(mktemp -d /tmp/blokum-export-e2e.XXXXXXXX)"
+  ACCOUNT_EXPORT_ROOT="$EXPORT_TMP/account-exports"
+  mkdir -m 700 -- "$ACCOUNT_EXPORT_ROOT"
+  slot="$ACCOUNT_EXPORT_ROOT/.slot-0"
+  (umask 077; : > "$slot")
+  ACCOUNT_EXPORT_SLOT_DEV="$(stat -c '%d' -- "$slot")"
+  ACCOUNT_EXPORT_SLOT_INO="$(stat -c '%i' -- "$slot")"
+  export ACCOUNT_EXPORT_ENABLED=1 ACCOUNT_EXPORT_ROOT ACCOUNT_EXPORT_SLOT_DEV ACCOUNT_EXPORT_SLOT_INO
+fi
 pnpm --filter @blokum/worker start &
 WORKER_PID=$!
-trap 'kill "$WORKER_PID" 2>/dev/null || true' EXIT INT TERM
-pnpm --filter @blokum/api start
+if [[ "${E2E_ACCOUNT_EXPORT:-0}" == 1 ]]; then
+  NODE_ENV='test' pnpm --filter @blokum/api start
+else
+  pnpm --filter @blokum/api start
+fi

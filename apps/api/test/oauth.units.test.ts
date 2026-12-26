@@ -48,13 +48,16 @@ function makeDb(): MockDb {
   selectChain.where.mockReturnValue(selectChain);
   selectChain.limit.mockResolvedValue([]);
 
-  const insertChain = { values: vi.fn().mockResolvedValue(undefined) };
+  const insertChain = { values: vi.fn().mockReturnValue({
+    onConflictDoNothing: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'identity' }]) }),
+  }) };
   const deleteMock = { where: vi.fn().mockResolvedValue(undefined) };
 
   const db = {
     select: vi.fn().mockReturnValue(selectChain),
     insert: vi.fn().mockReturnValue(insertChain),
     delete: vi.fn().mockReturnValue(deleteMock),
+    transaction: vi.fn((run: (tx: Db) => unknown) => run(db)),
   } as unknown as Db;
 
   return { db, selectChain, insertChain, deleteMock };

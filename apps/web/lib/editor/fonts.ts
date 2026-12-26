@@ -64,7 +64,7 @@ function applyFaces(s: State): void {
 
 const fromOwn = (f: FontDto): EditorFont => ({
   id: f.id,
-  family: f.family,
+  family: f.displayName ?? f.family,
   hasCyrillic: f.hasCyrillic,
   source: 'mine',
   faces: Object.entries(f.styles).map(([style, v]) => ({ style, url: mediaUrl(v.mediaId) })),

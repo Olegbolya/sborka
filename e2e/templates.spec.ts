@@ -1,8 +1,9 @@
-import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createDb } from '../packages/db/dist/index.js';
 import { freshUser, loginAndOnboard } from './helpers/auth';
 import { player } from './helpers/build';
-import { nextButton, openEditor, openTab, screensList, seedProject, serverDraft, textBlock } from './helpers/editor';
+import { collapsePanels, nextButton, openEditor, openTab, screensList, seedProject, serverDraft, stage, textBlock } from './helpers/editor';
 
 /**
  * TPL-01, TPL-02, TPL-03, TPL-04, ME-01, ME-02, SC-06 · Шаблоны и мои элементы.
@@ -105,6 +106,79 @@ test.describe('TPL · шаблоны', () => {
     await page.getByLabel('Поиск шаблонов').fill('нет-такого-9731');
     await expect(page.getByTestId('template-no-match')).toBeVisible();
     await expect(page.getByTestId('template-empty-state')).toHaveCount(0);
+  });
+
+  test('TPL-02 · чужой экран с Lottie отображается на холсте и в предпросмотре без перезагрузки', async ({ page, browser, baseURL }) => {
+    const authorContext = await browser.newContext({ baseURL });
+    try {
+      const author = await authorContext.newPage();
+      await loginAndOnboard(author, freshUser('Автор шаблона'));
+      const mediaUpload = await author.request.post('/api/v1/media', {
+        headers: { origin: origin(author) },
+        multipart: { file: { name: 'snezhok.json', mimeType: 'application/json', buffer: readFileSync('apps/web/public/dev/snezhok.json') } },
+      });
+      expect(mediaUpload.ok(), await mediaUpload.text()).toBe(true);
+      const file = (await mediaUpload.json()) as { id: string; kind: string };
+      expect(file.kind).toBe('LOTTIE');
+      const fileURL = (id: string) => `/api/v1/media/${id}/file`;
+      await expect.poll(async () => (await author.request.get(fileURL(file.id))).status()).toBe(200);
+      const source = await seedProject(author, (d) => {
+        d.screens[0]!.blocks.push({ id: 'lottie_asset', type: 'animation', name: 'Снежок', frame: { x: 20, y: 30, w: 120, h: 120 }, props: { media: { source: 'media', id: file.id }, frame: 0 } });
+      }, 'Экран с Lottie');
+      const sourceScreen = (await serverDraft(author, source.id)).doc.screens[0]!.id;
+      await openEditor(author, source.id);
+      await author.getByTestId('tool-template-save').click();
+      await expect.poll(async () => (await mine(author)).length).toBe(1);
+      const template = (await mine(author))[0]!;
+      const target = await seedProject(page, (d) => void d.screens[0]!.blocks.push(nextButton('tpl_next', 'К шаблону')), 'Экран-получатель');
+      await openEditor(page, target.id);
+      // Publish only the synthetic fixture. The target editor is already open with its initial catalog loaded.
+      const db = createDb(process.env.DATABASE_URL ?? 'postgresql://blokum:blokum@127.0.0.1:5432/blokum_test');
+      try {
+        await db.pool.query('update templates set is_system = true, published_at = now() where id = $1', [template.id]);
+      } finally {
+        await db.close();
+      }
+      let reloads = 0;
+      page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) reloads++; });
+      await openTab(page, 'Шаблоны');
+      await page.getByTestId(`template-screens-${template.id}`).click();
+      const catalogRefresh = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'GET' && url.pathname === '/api/v1/media' && url.searchParams.get('limit') === '100';
+      });
+      await page.getByTestId(`template-screen-${sourceScreen}`).click();
+      await expect.poll(async () => (await serverDraft(page, target.id)).doc.screens.length).toBe(2);
+      const inserted = (await serverDraft(page, target.id)).doc.screens[1]!.blocks[0] as { id: string; props: { media: { id: string } } };
+      const copied = inserted.props.media.id;
+      expect(copied).not.toBe(file.id);
+      const refreshed = await catalogRefresh;
+      expect(refreshed.ok()).toBe(true);
+      const catalog = (await refreshed.json()) as { items: Array<{ id: string; kind: string }> };
+      expect(catalog.items).toContainEqual(expect.objectContaining({ id: copied, kind: 'LOTTIE' }));
+      expect(catalog.items.some(item => item.id === file.id)).toBe(false);
+      const served = await page.request.get(fileURL(copied));
+      expect(served.ok(), await served.text()).toBe(true);
+      expect(served.headers()['content-type']).toContain('application/json');
+      expect(await served.json()).toMatchObject({ nm: 'Снежок' });
+      const painted = async (root: Locator) => {
+        const canvas = root.locator(`[data-block-id="${inserted.id}"] canvas.bk-lottie`);
+        await expect(canvas).toBeVisible();
+        await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => {
+          const blank = document.createElement('canvas');
+          blank.width = node.width; blank.height = node.height;
+          return node.width > 0 && node.height > 0 && node.toDataURL() !== blank.toDataURL();
+        })).toBe(true);
+      };
+      await collapsePanels(page);
+      await painted(stage(page));
+      const g = await player(page);
+      await g.frame.getByRole('button', { name: 'К шаблону' }).click();
+      await painted(g.frame);
+      expect(reloads).toBe(0);
+    } finally {
+      await authorContext.close();
+    }
   });
 
   test('TPL-02 · мои шаблоны: вставить один экран, переименовать, обложка, удалить', async ({ page }, info) => {

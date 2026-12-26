@@ -30,12 +30,18 @@ jobs:
     # ADR-188: проверки идут на своём сервере (раннер GitHub), каждая — в контейнере со своими PostgreSQL и Redis (infra/ci).
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: verify-checkout
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/verify-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: verify-checkout
           persist-credentials: false
           fetch-depth: 0
       - name: Скрипты репозитория разбираются
@@ -53,6 +59,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: e2e-${{ matrix.key }}-checkout
     strategy:
       fail-fast: false
       matrix:
@@ -67,18 +76,32 @@ jobs:
             perf: true
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
+        env:
+          CHECKOUT: e2e-${{ matrix.key }}-checkout
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/$CHECKOUT"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: e2e-${{ matrix.key }}-checkout
           persist-credentials: false
       - name: Установка зависимостей, браузер и сборка
         run: bash infra/ci/run.sh 'pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm build'
       - name: E2E
-        run: bash infra/ci/run.sh 'pnpm e2e ${{ matrix.projects }}'
+        run: bash infra/ci/run.sh 'pnpm e2e ${{ matrix.projects }} --grep-invert "P-01:"'
+      - name: Фоновая выгрузка через кабинет (локальный API)
+        if: matrix.perf
+        run: bash infra/ci/run.sh 'E2E_ACCOUNT_EXPORT=1 pnpm e2e --project=export-acceptance --workers=1 --output=test-results-export'
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-export
+      - name: Замеры частиц (без параллельных тестов)
+        run: bash infra/ci/run.sh 'pnpm e2e e2e/animations.spec.ts ${{ matrix.projects }} --grep "P-01:" --workers=1 --output=test-results-particles'
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-particles
       - name: Замеры скорости (после всех тестов, одни)
         if: matrix.perf
-        run: bash infra/ci/run.sh 'pnpm e2e --project=perf-390 --no-deps --output=test-results-perf'
+        run: bash infra/ci/run.sh 'pnpm e2e --project=perf-390 --no-deps --workers=1 --output=test-results-perf'
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-perf
       - name: Отчёт и скриншоты (только при падении — квота хранилища, ADR-175)
@@ -87,11 +110,15 @@ jobs:
         with:
           name: e2e-report-${{ matrix.key }}-${{ github.sha }}
           path: |
-            playwright-report/
-            playwright-report-perf/
-            test-results/
-            test-results-perf/
-            e2e/__screenshots__/
+            e2e-${{ matrix.key }}-checkout/playwright-report/
+            e2e-${{ matrix.key }}-checkout/playwright-report-perf/
+            e2e-${{ matrix.key }}-checkout/playwright-report-particles/
+            e2e-${{ matrix.key }}-checkout/test-results/
+            e2e-${{ matrix.key }}-checkout/test-results-perf/
+            e2e-${{ matrix.key }}-checkout/test-results-particles/
+            e2e-${{ matrix.key }}-checkout/test-results-export/
+            e2e-${{ matrix.key }}-checkout/playwright-report-export/
+            e2e-${{ matrix.key }}-checkout/e2e/__screenshots__/
           retention-days: 3
           if-no-files-found: ignore
 
@@ -101,12 +128,18 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra-checkout
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/infra-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: infra-checkout
           persist-credentials: false
       - name: shellcheck
         run: bash infra/ci/run.sh 'shellcheck -x infra/*.sh infra/test/*.sh infra/ci/*.sh scripts/*.sh'
@@ -118,6 +151,12 @@ jobs:
           fi
       - name: nginx -t для шаблона
         run: bash infra/ci/run.sh 'bash infra/test/check-nginx.sh'
+      - name: Запрет выкладки устаревшего коммита (локальный Git)
+        run: bash infra/test/deploy-main-tip.sh
+      - name: Изоляция ключа выкладки (подставной SSH)
+        run: bash infra/test/deploy-key.sh
+      - name: Проверка контракта нагрузочного теста табло
+        run: bash infra/ci/run.sh 'node --test infra/test/board-response.test.mjs'
       - name: deploy.sh трогает только процессы Блокума
         run: |
           if grep -nE 'pm2 (restart|delete|stop|kill|reload) (all|bst)' infra/deploy.sh; then echo "::error::deploy.sh не должен трогать чужие процессы PM2"; exit 1; fi
@@ -129,12 +168,18 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: secrets-checkout
     steps:
       - name: Вернуть права рабочей папки (после прерванного запуска)
+        working-directory: ${{ github.workspace }}
         run: |
-          if [ -d "$GITHUB_WORKSPACE" ]; then docker run --rm -v "$GITHUB_WORKSPACE":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
+          checkout="$GITHUB_WORKSPACE/secrets-checkout"
+          if [ -d "$checkout" ]; then docker run --rm -v "$checkout":/w ubuntu:24.04 chown -R "$(id -u):$(id -g)" /w; fi
       - uses: actions/checkout@v4
         with:
+          path: secrets-checkout
           persist-credentials: false
           fetch-depth: 0
       - name: gitleaks по всей истории

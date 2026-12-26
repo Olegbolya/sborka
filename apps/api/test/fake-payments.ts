@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 /** Поддельный сервер ЮKassa: платежи в памяти, ответы того же вида, что у API v3. */
 export function fakeYooKassa() {
+  const refunds = new Map<string, { id: string; payment_id: string; status: string; amount: { value: string; currency: string } }>();
   const payments = new Map<string, { id: string; status: string; amount: { value: string; currency: string }; metadata: Record<string, unknown> }>();
   const calls: Array<{ method: string; url: string; headers: Record<string, string>; body: unknown }> = [];
   let seq = 0;
@@ -25,10 +26,17 @@ export function fakeYooKassa() {
       const p = payments.get(m[1]!);
       return p ? json(200, p) : json(404, { type: 'error', code: 'not_found' });
     }
-    if (u.endsWith('/refunds')) return json(200, { id: `rf-${++seq}`, status: 'succeeded' });
+    if (u.endsWith('/refunds')) {
+      const id = `refund-test-${++seq}`;
+      const refund = { id, status: 'succeeded', ...(body as { payment_id: string; amount: { value: string; currency: string } }) };
+      refunds.set(id, refund);
+      return json(200, refund);
+    }
+    const refundId = /\/refunds\/([^/]+)$/.exec(u)?.[1];
+    if (refundId) return refunds.has(refundId) ? json(200, refunds.get(refundId)) : json(404, {});
     return json(500, {});
   });
-  return { impl: impl as unknown as typeof fetch, payments, calls };
+  return { impl: impl as unknown as typeof fetch, payments, refunds, calls };
 }
 
 export const OPTS = { login: 'blokker-test', password1: 'pass-one', password2: 'pass-two', password3: 'pass-three' };

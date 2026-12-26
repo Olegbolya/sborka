@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { BadRequestException, HttpException, Inject, Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
@@ -9,7 +9,7 @@ import { and, eq, isNull, sql, sum } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
 import { createId } from '@blokum/schema';
 import { DB, MEDIA_QUEUE } from '../tokens.js';
-import { servedKey } from './storage.js';
+import { mediaStoragePrefix, servedKey } from './storage.js';
 import { checkSignature, SignatureError } from './signatures.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { checkFileSize, checkStorageQuota, QuotaError, storageNotice } from './entitlements.js';
@@ -137,15 +137,32 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (totalBytes > largest) {
       throw makeError('FILE_TOO_LARGE', `Файл больше допустимого на вашем тарифе: ${Math.ceil(totalBytes / 1024 / 1024)} МБ, можно до ${Math.floor(largest / 1024 / 1024)} МБ`);
     }
-    await this.purgeStaleUploads(Date.now(), ownerId);
-    const open = await this.openSessions(ownerId);
-    if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
-    await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0));
     const sessionId = createId();
     const sessionPath = this.uploadPath(ownerId, sessionId);
-    await mkdir(path.dirname(sessionPath), { recursive: true });
-    await writeFile(sessionPath, Buffer.alloc(0));
-    await writeFile(`${sessionPath}.json`, JSON.stringify({ totalBytes, createdAt: Date.now() }));
+    const partialMeta = `${sessionPath}.json.partial`;
+    let created = false;
+    let published = false;
+    try {
+      await this.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + ownerId}))`);
+        await this.purgeOwnerUploads(ownerId, Date.now());
+        const open = await this.openSessions(ownerId);
+        if (open.length >= MAX_OPEN_UPLOADS) throw makeError('TOO_MANY_UPLOADS', 'Уже идут три загрузки. Дождитесь их окончания и повторите.');
+        await this.checkQuota(ownerId, totalBytes + open.reduce((n, o) => n + o.totalBytes, 0), tx, limits);
+        await mkdir(path.dirname(sessionPath), { recursive: true });
+        await writeFile(sessionPath, Buffer.alloc(0), { flag: 'wx' });
+        created = true;
+        await writeFile(partialMeta, JSON.stringify({ totalBytes, createdAt: Date.now() }), { flag: 'wx' });
+        await rename(partialMeta, `${sessionPath}.json`);
+        published = true;
+      });
+    } catch (e) {
+      if (created) {
+        const paths = [sessionPath, partialMeta, ...(published ? [`${sessionPath}.json`] : [])];
+        await Promise.allSettled(paths.map(file => rm(file, { force: true })));
+      }
+      throw e;
+    }
     return sessionId;
   }
 
@@ -212,11 +229,47 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     let removed = 0;
     for (const owner of owners) {
       if (!/^[A-Za-z0-9_-]{6,64}$/.test(owner)) continue;
-      for (const s of await this.openSessions(owner)) {
-        if (now - s.createdAt < STALE_UPLOAD_MS) continue;
-        await this.dropSession(owner, s.id);
-        removed += 1;
+      removed += await this.db.transaction(async tx => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'media-quota:' + owner}))`);
+        return this.purgeOwnerUploads(owner, now);
+      });
+    }
+    return removed;
+  }
+
+  /** Called with the owner lock held, so a new session cannot publish during cleanup. */
+  private async purgeOwnerUploads(owner: string, now: number): Promise<number> {
+    let removed = 0;
+    for (const session of await this.openSessions(owner)) {
+      if (now - session.createdAt < STALE_UPLOAD_MS) continue;
+      await this.dropSession(owner, session.id);
+      removed += 1;
+    }
+
+    // A restart between creating the temporary file and publishing its
+    // metadata leaves no session to enumerate. Keep unknown entries intact.
+    const dir = path.dirname(this.uploadPath(owner, 'probe0'));
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const orphans = new Set(names.flatMap(name => {
+      const match = /^session_([A-Za-z0-9_-]{6,64})(?:\.json\.partial)?$/.exec(name);
+      return match ? [match[1]!] : [];
+    }));
+    const inspect = (file: string) => lstat(file).catch((e: unknown) => {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    });
+    for (const id of orphans) {
+      const file = this.uploadPath(owner, id);
+      if (await inspect(`${file}.json`)) continue;
+      const candidates = [file, `${file}.json.partial`];
+      const info = await Promise.all(candidates.map(inspect));
+      if (info.every(entry => !entry) || info.some(entry =>
+        entry && (!entry.isFile() || entry.nlink !== 1 || now - entry.mtimeMs < STALE_UPLOAD_MS),
+      )) continue;
+      for (const [i, candidate] of candidates.entries()) {
+        if (info[i]) await rm(candidate, { force: true });
       }
+      removed += 1;
     }
     return removed;
   }
@@ -264,11 +317,11 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
    */
   async fileOf(ownerId: string, mediaId: string): Promise<{ path: string; mime: string }> {
     const [row] = await this.db
-      .select({ mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
     if (!row || row.status === 'BLOCKED' || row.status === 'REJECTED') throw makeError('NOT_FOUND', 'Медиафайл не найден');
-    return { path: this.storage.getPath(servedKey(ownerId, mediaId, row.variants)), mime: row.mime };
+    return { path: this.storage.getPath(servedKey(ownerId, mediaId, row.variants, row.storagePrefix)), mime: row.mime };
   }
 
   /** P4.4/D-08: Delete media — block if in use unless confirm=true. */
@@ -278,7 +331,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     confirm: boolean,
   ): Promise<{ deleted: boolean; usages: MediaUsage[] }> {
     const [row] = await this.db
-      .select({ id: schema.media.id, variants: schema.media.variants })
+      .select({ id: schema.media.id, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
     if (!row) throw makeError('NOT_FOUND', 'Медиафайл не найден');
@@ -288,13 +341,19 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return { deleted: false, usages };
     }
 
-    await this.db.update(schema.media).set({ deletedAt: new Date() }).where(eq(schema.media.id, mediaId));
+    const [removed] = await this.db.update(schema.media).set({ deletedAt: new Date() })
+      .where(and(eq(schema.media.id, mediaId), eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)))
+      .returning({ held: schema.media.legalHold });
+    if (!removed) throw makeError('NOT_FOUND', 'Медиафайл не найден');
+    // Remove the listing, but retain the bytes until the hold is lifted and retention runs.
+    if (removed.held) return { deleted: true, usages: [] };
     // Вместе с исходником уходят перекодированный файл и его варианты по ширине (лежат рядом, имя начинается с id).
-    const keys = new Set<string>([`${ownerId}/${mediaId}`, servedKey(ownerId, mediaId, row.variants)]);
+    const prefix = mediaStoragePrefix(ownerId, row.storagePrefix);
+    const keys = new Set<string>([`${prefix}/${mediaId}`, servedKey(ownerId, mediaId, row.variants, row.storagePrefix)]);
     for (const v of Object.values((row.variants ?? {}))) {
       if (typeof v !== 'string') continue;
       const name = path.basename(v);
-      if (name === mediaId || name.startsWith(`${mediaId}.`) || name.startsWith(`${mediaId}_`)) keys.add(`${ownerId}/${name}`);
+      if (name === mediaId || name.startsWith(`${mediaId}.`) || name.startsWith(`${mediaId}_`)) keys.add(`${prefix}/${name}`);
     }
     for (const key of keys) await this.storage.delete(key);
 
@@ -374,14 +433,16 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The bytes already taken; throws when this file does not fit. */
-  private async checkQuota(ownerId: string, fileBytes: number): Promise<number> {
-    const [result] = await this.db
+  private async checkQuota(
+    ownerId: string, fileBytes: number, db: Pick<Db, 'select'> = this.db, limits?: Parameters<typeof checkStorageQuota>[2],
+  ): Promise<number> {
+    const [result] = await db
       .select({ total: sum(schema.media.bytes) })
       .from(schema.media)
       .where(and(eq(schema.media.ownerId, ownerId), isNull(schema.media.deletedAt)));
     const used = Number(result?.total ?? 0);
     try {
-      checkStorageQuota(used, fileBytes, await this.entitlements.limitsOf(ownerId));
+      checkStorageQuota(used, fileBytes, limits ?? await this.entitlements.limitsOf(ownerId));
     } catch (e) {
       if (e instanceof QuotaError) throw makeError(e.code, e.message);
       throw e;

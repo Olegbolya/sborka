@@ -280,6 +280,85 @@ test.describe('E-18 · конфликт двух вкладок', () => {
     return { id, second };
   }
 
+  test('E-17/E-18 · старый и новый локальные черновики требуют выбора и не теряются при открытии серверной версии', async ({ page }) => {
+    const { id } = await seedProject(page);
+    const { doc, revision } = await serverDraft(page, id);
+    await page.evaluate(async ({ id, doc, revision }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('blokum-editor', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('drafts');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('drafts', 'readwrite');
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+        const store = tx.objectStore('drafts');
+        store.put({ baseRevision: revision, document: { ...doc, meta: { ...doc.meta, title: 'Старый локальный' } } }, id);
+        store.put({
+          baseRevision: revision, snapshotId: 'another-tab',
+          document: { ...doc, meta: { ...doc.meta, title: 'Новый локальный' } },
+        }, [id, 'another-tab']);
+      });
+      db.close();
+    }, { id, doc, revision });
+
+    const choose = page.getByRole('heading', { name: 'Выберите несохранённый черновик' });
+    await page.goto(`/app/projects/${id}/edit`);
+    await expect(choose).toBeVisible();
+    await expect(page.getByTestId('editor')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Старый локальный' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Новый локальный' })).toBeVisible();
+    await page.getByRole('button', { name: 'Открыть серверную версию и оставить черновики' }).click();
+    await expect(page.getByLabel('Название сборки')).toHaveValue(doc.meta.title);
+    expect((await serverDraft(page, id)).revision).toBe(revision);
+
+    await page.reload();
+    await expect(choose).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Новый локальный' })).toBeVisible();
+    await page.getByRole('button', { name: 'Старый локальный' }).click();
+    await expect(page.getByLabel('Название сборки')).toHaveValue('Старый локальный');
+    await expect(saveStatus(page)).toHaveText('Сохранено');
+    await expect.poll(async () => (await serverDraft(page, id)).doc.meta.title).toBe('Старый локальный');
+
+    await page.reload();
+    await expect(choose).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Новый локальный' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Старый локальный' })).toHaveCount(0);
+  });
+
+  test('E-17/E-18 · две вкладки сохраняют независимые несохранённые правки', async ({ page, context }) => {
+    const { id } = await seedProject(page);
+    const original = await serverDraft(page, id);
+    const second = await context.newPage();
+    const blockSaves = (route: Route) => (route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.fallback());
+    for (const tab of [page, second]) {
+      await tab.route('**/api/v1/projects/*/draft', blockSaves);
+      await openEditor(tab, id);
+    }
+    await page.getByLabel('Название сборки').fill('Локальная правка первой вкладки');
+    await second.getByLabel('Название сборки').fill('Локальная правка второй вкладки');
+    for (const tab of [page, second]) await expect(saveStatus(tab)).toHaveAttribute('data-status', 'offline');
+    expect(await serverDraft(page, id)).toEqual(original);
+
+    const recovery = await context.newPage();
+    const choose = recovery.getByRole('heading', { name: 'Выберите несохранённый черновик' });
+    const firstDraft = recovery.getByRole('button', { name: 'Локальная правка первой вкладки' });
+    const secondDraft = recovery.getByRole('button', { name: 'Локальная правка второй вкладки' });
+    await recovery.goto(`/app/projects/${id}/edit`);
+    await expect(choose).toBeVisible();
+    await expect(secondDraft).toBeVisible();
+    await firstDraft.click();
+    await expect(recovery.getByLabel('Название сборки')).toHaveValue('Локальная правка первой вкладки');
+    await expect(saveStatus(recovery)).toHaveText('Сохранено');
+    expect((await serverDraft(recovery, id)).doc.meta.title).toBe('Локальная правка первой вкладки');
+    await recovery.reload();
+    await expect(choose).toBeVisible();
+    await expect(secondDraft).toBeVisible();
+    await expect(firstDraft).toHaveCount(0);
+  });
+
   test('E-18 · «Загрузить свежую»: вторая вкладка показывает версию первой, сервер не тронут', async ({ page }) => {
     const { id, second } = await twoTabs(page);
     await second.getByRole('button', { name: 'Загрузить свежую' }).click();

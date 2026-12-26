@@ -92,6 +92,16 @@ export class YooKassaProvider implements PaymentProvider {
     return { id: p.id, status, amountKop: kopecks(p.amount.value), orderId };
   }
 
+  async confirmsRefund(refundId: string, payment: ProviderPayment): Promise<boolean> {
+    if (!/^[0-9a-zA-Z-]{10,64}$/.test(refundId)) return false;
+    const res = await this.call('GET', `/refunds/${refundId}`);
+    if (res.status === 404) return false;
+    if (!res.ok) throw await this.refusal(res, 'Не удалось проверить возврат');
+    const r = (await res.json()) as { id?: string; payment_id?: string; status?: string; amount?: YooAmount } | null;
+    return r?.id === refundId && r.payment_id === payment.id && r.status === 'succeeded'
+      && r.amount?.currency === 'RUB' && r.amount.value === rubles(payment.amountKop);
+  }
+
   async refund(input: RefundInput): Promise<{ refundId: string; status: string }> {
     const res = await this.call('POST', '/refunds', { payment_id: input.providerPaymentId, amount: { value: rubles(input.amountKop), currency: 'RUB' } }, input.idempotenceKey);
     if (!res.ok) throw await this.refusal(res, 'Платёжный сервис отказал в возврате');

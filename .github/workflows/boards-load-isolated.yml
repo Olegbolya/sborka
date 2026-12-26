@@ -1,0 +1,58 @@
+name: Нагрузка табло в изолированном CI
+on:
+  push:
+    branches: ['codex/board-load-isolated-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boards-load-isolated-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boards:
+    name: 50 клиентов табло на точном checkout
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: boards-load-isolated-checkout
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: boards-load-isolated-checkout
+          persist-credentials: false
+      - name: Запустить замер внутри контейнера без SSH
+        run: |
+          bash infra/ci/run.sh '
+            git rev-parse --verify HEAD > /tmp/boards-exact-sha
+            test "$(cat /tmp/boards-exact-sha)" = "${{ github.sha }}"
+            pnpm install --frozen-lockfile
+            pnpm build
+            work=$(mktemp -d /tmp/blokum-boards-ci.XXXXXXXX)
+            install -m 755 infra/load/boards-isolated.sh "$work/boards-isolated.sh"
+            install -m 644 infra/load/board.js infra/load/board-response.js "$work/"
+            curl --fail --silent --show-error --location --max-time 60 \
+              https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \
+              | tar -xz -C "$work" --strip-components=1 k6-v0.54.0-linux-amd64/k6
+            chown -R postgres:postgres "$work"
+            set +e
+            sudo -u postgres env -i HOME=/var/lib/postgresql LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin \
+              bash "$work/boards-isolated.sh" --checkout /work "$(cat /tmp/boards-exact-sha)"
+            result=$?
+            set -e
+            if [ -f "$work/summary.json" ]; then
+              jq "{http_req_duration: .metrics.http_req_duration, http_req_failed: .metrics.http_req_failed, http_reqs: .metrics.http_reqs, checks: .metrics.checks, vus: .metrics.vus, vus_max: .metrics.vus_max}" "$work/summary.json" | tee boards-load-result.json
+            fi
+            exit "$result"
+          '
+      - name: Сохранить только метрики синтетического теста
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: boards-load-${{ github.sha }}
+          path: boards-load-isolated-checkout/boards-load-result.json
+          retention-days: 3
+          if-no-files-found: ignore

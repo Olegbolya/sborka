@@ -161,7 +161,9 @@ export class RoomVotesService {
       if (locked?.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — начать голосование уже нельзя.');
       const [open] = await tx.select({ id: schema.roomVotes.id }).from(schema.roomVotes).where(and(eq(schema.roomVotes.roomId, room.id), eq(schema.roomVotes.blockId, block.id), eq(schema.roomVotes.status, 'OPEN')));
       if (open) throw fail(409, 'VOTE_OPEN', 'Это голосование уже идёт — закройте его, чтобы начать новое.');
-      const rows = await tx.select().from(schema.roomMembers).where(eq(schema.roomMembers.roomId, room.id));
+      const members = schema.roomMembers;
+      const rows = await tx.select().from(members).where(eq(members.roomId, room.id))
+        .orderBy(asc(members.joinedAt), asc(members.id));
       // AC-21 · the list of candidates is seen by everybody: a filter by a secret role would tell who holds it, so it is refused.
       const wanted = p.role.trim().toLocaleLowerCase('ru-RU');
       const named = wanted === '' ? undefined : (doc.settings.room?.roles ?? []).find((r) => r.name.toLocaleLowerCase('ru-RU') === wanted);

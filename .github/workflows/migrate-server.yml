@@ -56,25 +56,26 @@ jobs:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           [ -n "$KEY" ] || { echo "::error::Нет секрета DEPLOY_SSH_KEY"; exit 1; }
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/blokum-migrate.XXXXXX")"
+          printf '%s\n' "$KEY" > "$keyfile"
+          printf 'DEPLOY_KEY_PATH=%s\n' "$keyfile" >> "$GITHUB_ENV"
       - name: Скрипты на оба сервера
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-          $SSH "deploy@$FROM" 'cat > /tmp/blokum-send.sh' < infra/migrate/send.sh
-          $SSH "deploy@$TO" 'cat > /tmp/blokum-receive.sh' < infra/migrate/receive.sh
+          SSH=(ssh -i "$DEPLOY_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20)
+          "${SSH[@]}" "deploy@$FROM" 'cat > /tmp/blokum-send.sh' < infra/migrate/send.sh
+          "${SSH[@]}" "deploy@$TO" 'cat > /tmp/blokum-receive.sh' < infra/migrate/receive.sh
       - name: Проверка обоих серверов
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-          echo "── старый сервер $FROM"; $SSH "deploy@$FROM" 'bash /tmp/blokum-send.sh check'
-          echo "── новый сервер $TO"; $SSH "deploy@$TO" 'bash /tmp/blokum-receive.sh check'
+          SSH=(ssh -i "$DEPLOY_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20)
+          echo "── старый сервер $FROM"; "${SSH[@]}" "deploy@$FROM" 'bash /tmp/blokum-send.sh check'
+          echo "── новый сервер $TO"; "${SSH[@]}" "deploy@$TO" 'bash /tmp/blokum-receive.sh check'
       - name: Перенос
         if: inputs.mode == 'move'
         env:
@@ -82,22 +83,27 @@ jobs:
           TO: ${{ inputs.to }}
         run: |
           set -o pipefail
-          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15"
-          $SSH "deploy@$FROM" 'bash /tmp/blokum-send.sh send' | $SSH "deploy@$TO" 'bash /tmp/blokum-receive.sh receive'
+          SSH=(ssh -i "$DEPLOY_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15)
+          "${SSH[@]}" "deploy@$FROM" 'bash /tmp/blokum-send.sh send' | "${SSH[@]}" "deploy@$TO" 'bash /tmp/blokum-receive.sh receive'
           echo "::notice title=Перенос завершён::Блоккер работает на $TO. Дальше: A-записи домена на $TO, затем на новом сервере sudo bash /home/deploy/blokum/setup/infra/server-setup.sh"
       - name: Перенос сорвался — Блоккер снова работает на старом сервере
-        if: failure() && inputs.mode == 'move'
+        if: failure() && env.DEPLOY_KEY_PATH != '' && inputs.mode == 'move'
         env:
           FROM: ${{ inputs.from }}
         run: |
-          ssh -i "$HOME/.ssh/deploy_key" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "deploy@$FROM" 'export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; PATH="$(dirname "$(nvm which 22)"):$PATH"; pm2 start blokum-api blokum-worker >/dev/null && pm2 save >/dev/null && echo "✓ blokum-api и blokum-worker снова запущены"'
+          ssh -i "$DEPLOY_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "deploy@$FROM" 'export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; PATH="$(dirname "$(nvm which 22)"):$PATH"; pm2 start blokum-api blokum-worker >/dev/null && pm2 save >/dev/null && echo "✓ blokum-api и blokum-worker снова запущены"'
           echo "::error title=Перенос не завершён::Старый сервер снова принимает данные, домен не менять. Причина — в шаге «Перенос»."
       - name: Убрать скрипты
-        if: always()
+        if: always() && env.DEPLOY_KEY_PATH != ''
         env:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
         run: |
-          SSH="ssh -i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-          $SSH "deploy@$FROM" 'rm -f /tmp/blokum-send.sh' || true
-          $SSH "deploy@$TO" 'rm -f /tmp/blokum-receive.sh' || true
+          SSH=(ssh -i "$DEPLOY_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20)
+          "${SSH[@]}" "deploy@$FROM" 'rm -f /tmp/blokum-send.sh' || true
+          "${SSH[@]}" "deploy@$TO" 'rm -f /tmp/blokum-receive.sh' || true
+
+      - name: Удалить временный ключ
+        if: always()
+        run: |
+          if [ -n "${DEPLOY_KEY_PATH:-}" ]; then rm -f -- "$DEPLOY_KEY_PATH"; fi

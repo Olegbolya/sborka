@@ -300,8 +300,8 @@ export function Player({ view, proof, source, onBlocked, room }: { view: PlayOpe
               Пройти заново
             </button>
           )}
-          {!passage.completing && boot.view.board && (
-            <a className="pl-again" href={boardHref(boot.view.board.code)} target="_blank" rel="noopener" data-testid="play-end-board">
+          {!passage.completing && passage.boardLink && (
+            <a className="pl-again" href={boardHref(passage.boardLink.code)} target="_blank" rel="noopener" data-testid="play-end-board">
               Открыть табло
             </a>
           )}
@@ -327,7 +327,7 @@ export function Player({ view, proof, source, onBlocked, room }: { view: PlayOpe
           ← Назад
         </button>
       )}
-      <PlayFooter slug={boot.view.slug} watermark={boot.view.watermark} ageRating={boot.view.ageRating ?? null} buildSimilar={boot.view.buildSimilar ?? null} copyable={boot.view.copyable === true} board={!passage.completing && (!passage.screen || passage.screen.kind === 'result') ? (boot.view.board ?? null) : null} />
+      <PlayFooter slug={boot.view.slug} watermark={boot.view.watermark} ageRating={boot.view.ageRating ?? null} buildSimilar={boot.view.buildSimilar ?? null} copyable={boot.view.copyable === true} board={!passage.completing && (!passage.screen || passage.screen.kind === 'result') ? passage.boardLink : null} />
     </Artboard>
   );
 }

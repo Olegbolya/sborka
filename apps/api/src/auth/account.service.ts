@@ -1,3 +1,4 @@
+import { revokeAccountExports } from './account-export-revoke.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, or, notInArray } from 'drizzle-orm';
@@ -64,6 +65,10 @@ export interface ExportData {
   consentHistory: ConsentSummary[];
   /** P9.8 · D-10 · ADR-131 · everything else the service keeps about the person (as the administrator's export has it). */
   projects: Array<{ id: string; title: string; status: string; createdAt: Date; publishedAt: Date | null }>;
+  themes: Array<Pick<typeof schema.themes.$inferSelect, 'id' | 'name' | 'tokens' | 'coverMediaId' | 'isDefault' | 'createdAt' | 'updatedAt' | 'deletedAt'>>;
+  templates: Array<Pick<typeof schema.templates.$inferSelect, 'id' | 'name' | 'category' | 'document' | 'coverMediaId' | 'sourceProjectId' | 'createdAt' | 'deletedAt'>>;
+  savedElements: Array<Pick<typeof schema.savedElements.$inferSelect, 'id' | 'name' | 'fragment' | 'coverMediaId' | 'createdAt' | 'deletedAt'>>;
+  fonts: Array<Pick<typeof schema.fonts.$inferSelect, 'id' | 'family' | 'displayName' | 'styles' | 'hasCyrillic' | 'license' | 'createdAt' | 'deletedAt'>>;
   orders: Array<{ id: string; kind: string; status: string; amountKop: number; createdAt: Date; paidAt: Date | null }>;
   supportQuestions: Array<{ id: string; text: string; createdAt: Date; messages: Array<{ fromSupport: boolean; text: string; createdAt: Date }> }>;
   vk: { peerId: string; linkedAt: Date } | null;
@@ -263,6 +268,26 @@ export class AccountService {
         .select({ id: schema.projects.id, title: schema.projects.title, status: schema.projects.status, createdAt: schema.projects.createdAt, publishedAt: schema.projects.publishedAt })
         .from(schema.projects)
         .where(eq(schema.projects.ownerId, userId)),
+      themes: await this.db
+        .select({ id: schema.themes.id, name: schema.themes.name, tokens: schema.themes.tokens, coverMediaId: schema.themes.coverMediaId,
+          isDefault: schema.themes.isDefault, createdAt: schema.themes.createdAt, updatedAt: schema.themes.updatedAt, deletedAt: schema.themes.deletedAt })
+        .from(schema.themes)
+        .where(and(eq(schema.themes.ownerId, userId), eq(schema.themes.isSystem, false))),
+      templates: await this.db
+        .select({ id: schema.templates.id, name: schema.templates.name, category: schema.templates.category, document: schema.templates.document,
+          coverMediaId: schema.templates.coverMediaId, sourceProjectId: schema.templates.sourceProjectId, createdAt: schema.templates.createdAt, deletedAt: schema.templates.deletedAt })
+        .from(schema.templates)
+        .where(and(eq(schema.templates.ownerId, userId), eq(schema.templates.isSystem, false))),
+      savedElements: await this.db
+        .select({ id: schema.savedElements.id, name: schema.savedElements.name, fragment: schema.savedElements.fragment,
+          coverMediaId: schema.savedElements.coverMediaId, createdAt: schema.savedElements.createdAt, deletedAt: schema.savedElements.deletedAt })
+        .from(schema.savedElements)
+        .where(eq(schema.savedElements.ownerId, userId)),
+      fonts: await this.db
+        .select({ id: schema.fonts.id, family: schema.fonts.family, displayName: schema.fonts.displayName, styles: schema.fonts.styles,
+          hasCyrillic: schema.fonts.hasCyrillic, license: schema.fonts.license, createdAt: schema.fonts.createdAt, deletedAt: schema.fonts.deletedAt })
+        .from(schema.fonts)
+        .where(eq(schema.fonts.ownerId, userId)),
       orders: await this.db
         .select({ id: schema.orders.id, kind: schema.orders.kind, status: schema.orders.status, amountKop: schema.orders.amountKop, createdAt: schema.orders.createdAt, paidAt: schema.orders.paidAt })
         .from(schema.orders)
@@ -281,10 +306,13 @@ export class AccountService {
   async deleteAccount(userId: string): Promise<void> {
     const now = new Date();
     await this.db.transaction(async (tx) => {
-      await tx
+      const [deleted] = await tx
         .update(schema.users)
         .set({ status: 'DELETED', deletedAt: now })
-        .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)));
+        .where(and(eq(schema.users.id, userId), isNull(schema.users.deletedAt)))
+        .returning({ id: schema.users.id });
+      if (!deleted) return;
+      await revokeAccountExports(tx, userId);
 
       // Close all published/draft projects immediately (A-05: сборки снимаются сразу).
       await tx
@@ -313,22 +341,25 @@ export class AccountService {
     if (user.status !== 'DELETED' || !user.deletedAt) {
       throw new ForbiddenException({ error: { code: 'NOT_DELETED', message: 'Аккаунт не удалён' } });
     }
-    const graceCutoff = new Date(user.deletedAt.getTime() + DELETE_GRACE_DAYS * 24 * 60 * 60 * 1000);
+    const deletedAt = user.deletedAt;
+    const graceCutoff = new Date(deletedAt.getTime() + DELETE_GRACE_DAYS * 24 * 60 * 60 * 1000);
     if (new Date() > graceCutoff) {
       throw new ForbiddenException({ error: { code: 'GRACE_PERIOD_EXPIRED', message: 'Срок восстановления истёк' } });
     }
 
     await this.db.transaction(async (tx) => {
-      await tx
+      const [restored] = await tx
         .update(schema.users)
         .set({ status: 'ACTIVE', deletedAt: null })
-        .where(eq(schema.users.id, userId));
+        .where(and(eq(schema.users.id, userId), eq(schema.users.status, 'DELETED'), eq(schema.users.deletedAt, deletedAt)))
+        .returning({ id: schema.users.id });
+      if (!restored) throw new ForbiddenException({ error: { code: 'NOT_DELETED', message: 'Аккаунт не удалён' } });
 
       await tx
         .update(schema.projects)
         .set({ status: 'DRAFT', deletedAt: null })
         // Review P11.7-1, В-3: what the moderators took down stays taken down; only what the deletion closed comes back.
-        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED'), notInArray(schema.projects.moderationStatus, ['FLAGGED', 'BLOCKED'])));
+        .where(and(eq(schema.projects.ownerId, userId), eq(schema.projects.status, 'CLOSED'), eq(schema.projects.deletedAt, deletedAt), notInArray(schema.projects.moderationStatus, ['FLAGGED', 'BLOCKED'])));
     });
   }
 
@@ -338,7 +369,7 @@ export class AccountService {
     const user = rows[0];
     if (!user) throw new NotFoundException();
     if (user.totpSecretEnc) {
-      throw new ConflictException({ error: { code: 'TOTP_ALREADY_ENABLED', message: 'TOTP уже настроен' } });
+      throw new ConflictException({ error: { code: 'TOTP_ALREADY_ENABLED', message: 'Второй шаг уже настроен' } });
     }
     const secret = this.totpSvc.generateSecret();
     const encrypted = this.totpSvc.encryptSecret(secret);
@@ -369,7 +400,7 @@ export class AccountService {
   async disableTotp(userId: string, rawCode: unknown, ip?: string): Promise<void> {
     const rows = await this.db.select({ totpSecretEnc: schema.users.totpSecretEnc, role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
     if (!rows[0]?.totpSecretEnc) {
-      throw new BadRequestException({ error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP не настроен' } });
+      throw new BadRequestException({ error: { code: 'TOTP_NOT_ENABLED', message: 'Второй шаг не настроен' } });
     }
     // Review P11.7-1, В-4: a stolen session must not switch the second step off. For the staff it is required at all: a new
     // authenticator is set up only through another administrator.

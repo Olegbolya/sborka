@@ -66,6 +66,8 @@ export interface RoomPublicView {
   maxMembers: number;
   members: number;
   full: boolean;
+  passwordRequired?: true;
+  ageRequired?: true;
   me: { id: string; name: string; status: MemberStatus } | null;
   /** When the game began: «создан …» of a service member without its own caption (PL-31). */
   startedAt: string;
@@ -141,8 +143,6 @@ export class RoomsService {
     // D-25 · the plan decides whether the game is on at all and how many games of the owner go at once.
     const allowance = await this.entitlements.roomsAllowance(project.ownerId, projectId, now);
     if (!allowance.enabled) throw fail(402, 'PLAN_LIMIT', `«Совместная игра» недоступна на тарифе «${allowance.planTitle}». Перейдите на другой тариф на странице «Тариф и оплата» — и начните игру.`);
-    const [going] = await this.db.select({ n: count() }).from(schema.rooms).where(and(eq(schema.rooms.organizerId, userId), eq(schema.rooms.status, 'ACTIVE')));
-    if ((going?.n ?? 0) >= allowance.concurrent) throw fail(402, 'PLAN_LIMIT', `На тарифе «${allowance.planTitle}» одновременно идёт не больше ${allowance.concurrent} ${plural(allowance.concurrent, 'игры', 'игры', 'игр')}. Завершите одну из них или перейдите на другой тариф.`);
     const limit = await this.entitlements.roomMembersLimit(project.ownerId, projectId, now);
     const maxMembers = Math.min(room.maxMembers ?? limit, limit);
     const roomId = createId();
@@ -163,6 +163,9 @@ export class RoomsService {
       lastSeenAt: now,
     }));
     const created = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'rooms-owner:' + userId}))`);
+      const [going] = await tx.select({ n: count() }).from(schema.rooms).where(and(eq(schema.rooms.organizerId, userId), eq(schema.rooms.status, 'ACTIVE')));
+      if ((going?.n ?? 0) >= allowance.concurrent) throw fail(402, 'PLAN_LIMIT', `На тарифе «${allowance.planTitle}» одновременно идёт не больше ${allowance.concurrent} ${plural(allowance.concurrent, 'игры', 'игры', 'игр')}. Завершите одну из них или перейдите на другой тариф.`);
       const [row] = await tx.insert(schema.rooms).values({ id: roomId, code: this.newCode(), projectId, versionId: p.versionId, organizerId: userId, maxMembers, startedAt: now }).returning();
       const members = service.length ? await tx.insert(schema.roomMembers).values(service).returning() : [];
       return { row: row!, members };
@@ -251,9 +254,10 @@ export class RoomsService {
    * nick (2–30 characters, not caught by the stop words) and the consent (B-20); the entries from one address are limited per hour, past
    * the limit with SmartCaptcha (TS-13); the places are counted under a lock of the room, so a crowd at the QR never goes over the limit.
    */
-  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null }> {
+  async join(code: string, body: { name?: unknown; consent?: unknown; captchaToken?: unknown; source?: unknown; password?: unknown; unlock?: unknown; age18?: unknown }, cookie: string | undefined, ip: string, now = new Date()): Promise<{ view: RoomPublicView; key: string | null; unlock: string | undefined }> {
     const room = await this.roomByCode(code);
     if (room.status !== 'ACTIVE') throw fail(403, 'ROOM_FINISHED', 'Игра завершена — войти в неё уже нельзя.');
+    const unlock = await this.play.requireRoomAccess(room.projectId, body, ip);
     const known = await this.memberByCookie(room, cookie);
     if (known) {
       if (known.status === 'EXCLUDED') throw fail(403, 'EXCLUDED', 'Вас исключили из этой игры.');
@@ -264,10 +268,8 @@ export class RoomsService {
         await this.db.insert(schema.roomEntries).values({ id: createId(), roomId: room.id, memberId: known.id, kind: 'RETURNED', ipHash: hashIp(ip, now, 64), createdAt: now });
         await this.rules.fire(room.id, { kind: 'joined', actor: known.id, subject: known.id }, now);
       }
-      return { view: await this.view(code, cookie, now), key: null };
+      return { view: await this.view(code, cookie, now), key: null, unlock };
     }
-    // The project may have been blocked or unpublished since the game began: nobody new comes in then.
-    await this.play.playable(room.projectId);
     if (body.consent !== true) throw fail(400, 'CONSENT_REQUIRED', 'Отметьте согласие на обработку персональных данных — без него войти в игру нельзя.');
     const name = normalizeName(body.name);
     if (name.length < NAME_MIN || name.length > NAME_MAX) throw fail(400, 'INVALID_NAME', `Имя — от ${NAME_MIN} до ${NAME_MAX} знаков.`);
@@ -305,7 +307,7 @@ export class RoomsService {
     const token = `${memberId}.${key}`;
     await this.countEntry(room.projectId, body.source, now).catch(() => undefined);
     await this.rules.fire(room.id, { kind: 'joined', actor: memberId, subject: memberId }, now);
-    return { view: await this.view(code, token, now), key: token };
+    return { view: await this.view(code, token, now), key: token, unlock };
   }
 
   /** PL-29 · «Покинуть игру»: the member is «вышел из игры» at once; the same browser may come back by «Вернуться в игру». */
@@ -381,7 +383,7 @@ export class RoomsService {
   }
 
   private async publicView(room: RoomRow, me: MemberRow | null, now: Date): Promise<RoomPublicView> {
-    const [project] = await this.db.select({ title: schema.projects.title }).from(schema.projects).where(eq(schema.projects.id, room.projectId));
+    const [project] = await this.db.select({ title: schema.projects.title, settings: schema.projects.settings }).from(schema.projects).where(eq(schema.projects.id, room.projectId));
     const members = await this.membersOf(room.id);
     const summary = this.summaryOf(room, members, now);
     const places = members.filter((m) => !m.isService).length;
@@ -395,6 +397,8 @@ export class RoomsService {
       maxMembers: room.maxMembers,
       members: summary.members,
       full: places >= room.maxMembers,
+      ...(project?.settings.passwordHash ? { passwordRequired: true as const } : {}),
+      ...(project?.settings.age18 === true ? { ageRequired: true as const } : {}),
       me: me ? { id: me.id, name: me.name, status: me.status as MemberStatus } : null,
       startedAt: room.startedAt.toISOString(),
       stage: room.stage,

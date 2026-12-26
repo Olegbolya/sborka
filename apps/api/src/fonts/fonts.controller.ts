@@ -6,6 +6,7 @@ import {
   HttpCode,
   Body,
   Param,
+  Patch,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -50,6 +51,11 @@ export class FontsController {
   @Get()
   list(@CurrentUser() user: RequestUser) {
     return this.fonts.list(user.id);
+  }
+
+  @Patch(':id')
+  rename(@Param('id') id: string, @Body() body: { name?: unknown } | null, @CurrentUser() user: RequestUser) {
+    return this.fonts.rename(user.id, id, body?.name);
   }
 
   /** TH-04 · удалить шрифт. */

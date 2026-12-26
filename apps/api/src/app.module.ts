@@ -1,7 +1,10 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, Reflector } from '@nestjs/core';
 import { type Alerts, type Logger } from '@blokum/observability';
-import { type Db } from '@blokum/db';
+import { type Db, type DbHandle } from '@blokum/db';
+import { ACCOUNT_EXPORT_RESPONSES, AccountExportController } from './auth/account-export.controller.js';
+import { ACCOUNT_EXPORT_RUNTIME, AccountExportLifecycle, type AccountExportRuntime } from './auth/account-export-lifecycle.js';
+import { bindAccountExportRuntime } from './auth/account-export-runtime.js';
 import { type ApiConfig } from './config.js';
 import { HealthController, type HealthProbes } from './health/health.controller.js';
 import { AllExceptionsFilter } from './observability/exception.filter.js';
@@ -61,6 +64,8 @@ export interface AppDeps {
   alerts: Alerts;
   probes: HealthProbes;
   db: Db;
+  /** Explicit handle for isolated export testing. Must back the same database. */
+  accountExportHandle?: DbHandle;
   /** Needed only when phone login is on (`config.phoneLogin`). */
   otpSender?: OtpSender;
   captchaVerifier?: CaptchaVerifier;
@@ -89,6 +94,12 @@ export interface AppDeps {
 export class AppModule {
   static register(config: ApiConfig, deps: AppDeps): DynamicModule {
     const production = process.env.NODE_ENV === 'production';
+    const exportSettings = config.accountExport;
+    const exportHandle = deps.accountExportHandle;
+    if (exportSettings && production) throw new Error('Background export is not enabled for production');
+    if (exportSettings && (!exportHandle || exportHandle.db !== deps.db)) {
+      throw new Error('Background export requires the application database handle');
+    }
     // A-03: in production a real mail service is required; until the owner picks one (00-OWNER-DECISIONS §8) there is
     // none, and confirming an address answers «почта не подключена» instead of crashing the API at start.
     const emailSender: EmailSender | null = deps.emailSender !== undefined ? deps.emailSender : production ? null : new DevEmailSender();
@@ -105,6 +116,7 @@ export class AppModule {
         AccountController,
         AdminLoginController,
         ...(production ? [] : [DevOAuthController]),
+        ...(exportSettings ? [AccountExportController] : []),
         ...(deps.extraControllers ?? []),
       ],
       providers: [
@@ -115,6 +127,22 @@ export class AppModule {
         LegalDocumentService,
         ConsentService,
         AccountService,
+        ...(exportSettings && exportHandle ? [
+          {
+            provide: ACCOUNT_EXPORT_RUNTIME,
+            inject: [AccountService],
+            useFactory: (account: AccountService) => bindAccountExportRuntime(exportHandle, account, {
+              root: exportSettings.root,
+              pin: { dev: BigInt(exportSettings.slotDev), ino: BigInt(exportSettings.slotIno) },
+            }),
+          },
+          {
+            provide: ACCOUNT_EXPORT_RESPONSES,
+            inject: [ACCOUNT_EXPORT_RUNTIME],
+            useFactory: (runtime: AccountExportRuntime) => runtime.responses,
+          },
+          AccountExportLifecycle,
+        ] : []),
         AccountMergeService,
         TotpService,
         AuditLogService,

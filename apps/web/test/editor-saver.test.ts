@@ -10,6 +10,7 @@ import {
   type QueuedDraft,
   type SaveFailure,
   SaveError,
+  sameQueuedDraft,
   Saver,
   type SaverDeps,
   withWholeScreenHeights,
@@ -17,7 +18,7 @@ import {
 
 const doc = (title: string): ProjectDocument => createDocument({ title });
 
-function setup(revision = 5) {
+function setup(revision = 5, shared?: DraftQueue) {
   const queue = new Map<string, QueuedDraft>();
   const timers: Array<{ fn: () => void; ms: number; id: number; live: boolean }> = [];
   let online = true;
@@ -27,15 +28,17 @@ function setup(revision = 5) {
   const authLost = vi.fn();
   const q: DraftQueue = {
     put: (id, d) => Promise.resolve(void queue.set(id, d)),
-    get: (id) => Promise.resolve(queue.get(id) ?? null),
-    remove: (id) => Promise.resolve(void queue.delete(id)),
+    remove: (id, expected) => {
+      if (sameQueuedDraft(queue.get(id), expected)) queue.delete(id);
+      return Promise.resolve();
+    },
   };
   const deps: SaverDeps = {
     send: (_id, d, ifMatch, keepalive) => {
       sent.push({ title: d.meta.title, ifMatch, keepalive });
       return next ? next() : Promise.resolve(++revCounter);
     },
-    queue: q,
+    queue: shared ?? q,
     online: () => online,
     setTimer: (fn, ms) => {
       const t = { fn, ms, id: timers.length, live: true };
@@ -68,6 +71,220 @@ function setup(revision = 5) {
     okNext: () => (next = null),
   };
 }
+
+function sharedQueue() {
+  const entries = new Map<string, QueuedDraft>();
+  const key = (id: string, draft: QueuedDraft) => JSON.stringify([id, draft.snapshotId]);
+  const queue: DraftQueue = {
+    put: (id, draft) => Promise.resolve(void entries.set(key(id, draft), structuredClone(draft))),
+    remove: (id, expected) => {
+      const k = key(id, expected);
+      if (sameQueuedDraft(entries.get(k), expected)) entries.delete(k);
+      return Promise.resolve();
+    },
+  };
+  return { queue, titles: () => [...entries.values()].map((draft) => draft.document.meta.title).sort() };
+}
+
+it('E-18 · перезагрузка при конфликте восстановленного снимка не оставляет его копий', async () => {
+  const shared = sharedQueue();
+  const draft = { document: doc('Старая версия'), baseRevision: 4, snapshotId: 'original' };
+  await shared.queue.put('p1', draft);
+  for (const accept of [false, true]) {
+    const { saver, failNext } = setup(5, shared.queue);
+    failNext({ kind: 'conflict', currentRevision: 5 });
+    saver.restore(structuredClone(draft));
+    await saver.flush();
+    saver.leaving();
+    expect(shared.titles()).toEqual(['Старая версия']);
+    if (accept) await saver.acceptServerVersion(5);
+    saver.dispose();
+  }
+  expect(shared.titles()).toEqual([]);
+});
+
+it('E-17/E-18 · сохранение в другой вкладке не удаляет офлайн-правку', async () => {
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
+  first.setOnline(false);
+  first.saver.changed(doc('Правка первой вкладки'));
+  await first.saver.flush();
+  first.saver.dispose();
+
+  second.saver.changed(doc('Правка второй вкладки'));
+  await second.saver.flush();
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(shared.titles()).toEqual(['Правка первой вкладки']);
+});
+
+it('E-17 · успешный pagehide/keepalive удаляет только отправленный снимок', async () => {
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
+  first.setOnline(false);
+  first.saver.changed(doc('Первая вкладка без сети'));
+  await first.saver.flush();
+
+  second.saver.changed(doc('Вторая вкладка при закрытии'));
+  second.saver.leaving();
+  await second.saver.flush();
+  expect(second.sent).toEqual([{ title: 'Вторая вкладка при закрытии', ifMatch: '5', keepalive: true }]);
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(shared.titles()).toEqual(['Первая вкладка без сети']);
+});
+
+it('E-18 · 409 на pagehide сохраняет обе вкладки; «Загрузить свежую» не стирает чужую', async () => {
+  const shared = sharedQueue();
+  const first = setup(5, shared.queue);
+  const second = setup(5, shared.queue);
+  first.setOnline(false);
+  first.saver.changed(doc('Первая вкладка без сети'));
+  await first.saver.flush();
+  second.failNext({ kind: 'conflict', currentRevision: 6 });
+  second.saver.changed(doc('Вторая вкладка с конфликтом'));
+  second.saver.leaving();
+  await second.saver.flush();
+  expect(second.saver.state).toMatchObject({ status: 'conflict', revision: 6 });
+  expect(shared.titles()).toEqual(['Вторая вкладка с конфликтом', 'Первая вкладка без сети']);
+
+  await second.saver.acceptServerVersion(6);
+  expect(second.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(shared.titles()).toEqual(['Первая вкладка без сети']);
+});
+
+it.each([false, true])('E-18 · правка во время задержанной записи 409 переживает уход (keepalive=%s)', async (keepalive) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let conflictWrite: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => (conflictWrite = resolve));
+  let calls = 0;
+  let committed: QueuedDraft | undefined;
+  let tail = Promise.resolve();
+  const queue: DraftQueue = {
+    put: (_id, draft) => {
+      const block = ++calls === (keepalive ? 2 : 1);
+      if (block) conflictWrite?.();
+      tail = tail.then(async () => {
+        if (block) await gate;
+        committed = structuredClone(draft);
+      });
+      return tail;
+    },
+    remove: () => Promise.resolve(),
+  };
+  const first = setup(5, queue);
+  first.failNext({ kind: 'conflict', currentRevision: 6 });
+  first.saver.changed(doc('Первая правка'));
+  if (keepalive) first.saver.leaving();
+  const finished = first.saver.flush();
+  await pending;
+
+  try {
+    expect(first.saver.state).toMatchObject({ status: 'conflict', revision: 6 });
+    first.saver.changed(doc('Последняя принятая правка'));
+    if (keepalive) {
+      first.saver.leaving();
+      first.saver.dispose();
+    }
+  } finally {
+    release();
+  }
+  await finished;
+  if (!keepalive) {
+    first.saver.leaving();
+    first.saver.dispose();
+  }
+  await tail;
+  expect(first.sent).toEqual([{ title: 'Первая правка', ifMatch: '5', keepalive }]);
+  expect(committed).toMatchObject({ baseRevision: 5, document: { meta: { title: 'Последняя принятая правка' } } });
+
+  const reopened = setup(6);
+  reopened.failNext({ kind: 'conflict', currentRevision: 6 });
+  reopened.saver.restore(committed!);
+  await reopened.saver.flush();
+  expect(reopened.sent).toEqual([{ title: 'Последняя принятая правка', ifMatch: '5', keepalive: false }]);
+  expect(reopened.saver.state.status).toBe('conflict');
+});
+
+it('E-18 · позднее завершение записи не возвращает закрытый конфликт', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let tail = Promise.resolve();
+  let committed: QueuedDraft | undefined;
+  const queue: DraftQueue = {
+    put: (_id, draft) => {
+      tail = tail.then(async () => {
+        await gate;
+        committed = draft;
+      });
+      return tail;
+    },
+    remove: (_id, expected) => {
+      tail = tail.then(() => {
+        if (sameQueuedDraft(committed, expected)) committed = undefined;
+      });
+      return tail;
+    },
+  };
+  const tab = setup(5, queue);
+  tab.failNext({ kind: 'conflict', currentRevision: 6 });
+  tab.saver.changed(doc('Локальная правка'));
+  const saving = tab.saver.flush();
+  let accepted: Promise<void>;
+  try {
+    await vi.waitFor(() => expect(tab.saver.state.status).toBe('conflict'));
+    accepted = tab.saver.acceptServerVersion(6);
+  } finally {
+    release();
+  }
+  await Promise.all([saving, accepted]);
+  expect(tab.saver.state).toMatchObject({ status: 'saved', revision: 6 });
+  expect(committed).toBeUndefined();
+});
+
+it('E-18 · принятие серверной версии блокирует поздние правки до и после очистки', async () => {
+  let release!: () => void;
+  const cleanup = new Promise<void>((resolve) => (release = resolve));
+  let removeStarted!: () => void;
+  const removing = new Promise<void>((resolve) => (removeStarted = resolve));
+  const put = vi.fn(() => Promise.resolve());
+  const tab = setup(5, { put, remove: () => { removeStarted(); return cleanup; } });
+  tab.failNext({ kind: 'conflict', currentRevision: 6 });
+  tab.saver.changed(doc('Старый документ'));
+  await tab.saver.flush();
+  const generation = tab.saver.documentGeneration;
+  const lateCallback = () => {
+    if (tab.saver.isCurrentDocument(generation)) tab.saver.changed(doc('Старая асинхронная операция'));
+  };
+
+  const installed = vi.fn(() => expect(tab.saver.isCurrentDocument(tab.saver.documentGeneration)).toBe(false));
+  const accepted = tab.saver.acceptServerVersion(6, installed);
+  await removing;
+  try {
+    tab.saver.changed(doc('Событие из старого документа в паузе'));
+    lateCallback();
+    tab.saver.leaving();
+    await tab.saver.flush();
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(tab.sent).toHaveLength(1);
+    expect(installed).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await accepted;
+  expect(installed).toHaveBeenCalledTimes(1);
+  lateCallback(); // an async template/preview operation from the discarded generation must still be ignored
+  await tab.saver.flush();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(tab.sent).toHaveLength(1);
+
+  expect(tab.saver.isCurrentDocument(tab.saver.documentGeneration)).toBe(true);
+  tab.okNext();
+  tab.saver.changed(doc('Новая правка'));
+  await tab.saver.flush();
+  expect(tab.sent[1]).toEqual({ title: 'Новая правка', ifMatch: '6', keepalive: false });
+});
 
 describe('E-17 · автосохранение', () => {
   let s: ReturnType<typeof setup>;
@@ -229,7 +446,7 @@ describe('E-17 · автосохранение', () => {
           if (ifMatch !== '*' && Number(ifMatch) !== server) return Promise.reject(new SaveError({ kind: 'conflict', currentRevision: server }));
           return Promise.resolve(++server);
         },
-        queue: { put: () => Promise.resolve(), get: () => Promise.resolve(null), remove: () => Promise.resolve() },
+        queue: { put: () => Promise.resolve(), remove: () => Promise.resolve() },
         online: () => true,
         setTimer: (fn) => timers.push({ fn, live: true }) - 1,
         clearTimer: (h) => void (timers[h as number]!.live = false),

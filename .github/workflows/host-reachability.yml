@@ -3,6 +3,8 @@ name: Связь с сервером
 # Ручной запуск перед переездом на новый сервер: Actions → «Связь с сервером» → Run workflow → адрес.
 # Проверяет из GitHub (оттуда идёт деплой), открываются ли SSH (22), HTTP (80) и HTTPS (443). Ключи и секреты не нужны.
 on:
+  schedule:
+    - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       host:
@@ -15,6 +17,7 @@ permissions:
 jobs:
   probe:
     name: Порты 22, 80, 443
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 5
     steps:
@@ -33,3 +36,21 @@ jobs:
           OUT="$OUT приветствие SSH: ${banner:-не пришло за 25 с}"
           echo "$OUT"
           echo "::notice title=Связь с $HOST::$OUT"
+          if [ "$HOST" = mybst.ru ]; then
+            curl -fsS --connect-timeout 5 --max-time 15 -o /dev/null -w 'BST API: HTTP %{http_code}\n' https://mybst.ru/api/health
+          fi
+
+  public-health:
+    name: Публичный сайт и API
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 3
+    steps:
+      - name: Проверка через публичный HTTPS
+        run: |
+          set -euo pipefail
+          for endpoint in healthz api/v1/health; do
+            if ! curl -fsS --retry 2 --retry-delay 5 --connect-timeout 5 --max-time 15 "https://blokker.ru/$endpoint" | jq -e '.status == "ok"' >/dev/null; then
+              echo "::error::Публичная проверка /$endpoint не прошла"
+              exit 1
+            fi
+          done

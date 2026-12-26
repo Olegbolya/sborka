@@ -268,7 +268,7 @@ function SearchEverywhere({ words, onMedia }: { words: readonly string[]; onMedi
                   <ul className="ed-list" aria-label={`Экраны шаблона «${t.name}»`}>
                     {opened.screens.map((sc) => (
                       <li key={sc.id}>
-                        <button type="button" className="ed-item" data-testid={`search-template-screen-${sc.id}`} onClick={() => insertScreen(opened, sc.id)} title="Вставить экран после текущего">
+                        <button type="button" className="ed-item" data-testid={`search-template-screen-${sc.id}`} onClick={() => void insertScreen(opened, sc.id)} title="Вставить экран после текущего">
                           <span className="name">Вставить экран «{sc.name}»</span>
                         </button>
                       </li>

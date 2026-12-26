@@ -21,14 +21,34 @@ command -v age >/dev/null || { echo "Нет программы age" >&2; exit 2;
 command -v pg_dump >/dev/null || { echo "Нет pg_dump" >&2; exit 2; }
 
 # Ключевые таблицы, по которым сверяется восстановление.
-TABLES="users projects project_versions participant_sessions answers media audit_log moderation_actions"
+# shellcheck source=infra/backup-db-counts.sh
+source "$(dirname "$0")/backup-db-counts.sh"
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 NAME="blokum-$STAMP.dump.age"
-TMP="$BACKUP_DIR/.$NAME.partial"
-trap 'rm -f "$TMP" "$BACKUP_DIR/.$NAME.counts.partial"' EXIT
+STAGE="$BACKUP_DIR/.$NAME.partial"
+# A second job with the same timestamp must not replace an already published set.
+mkdir -m 700 -- "$STAGE"
+for suffix in '' .counts .sha256; do
+  if [ -e "$BACKUP_DIR/$NAME$suffix" ] || [ -L "$BACKUP_DIR/$NAME$suffix" ]; then rmdir -- "$STAGE"; echo "Имя копии уже занято: $NAME" >&2; exit 1; fi
+done
+TMP="$STAGE/$NAME"
+cleanup_stage() {
+  rm -f -- "$TMP" "$TMP.counts" "$TMP.sha256" || return
+  if [ ! -f "$BACKUP_DIR/$NAME" ]; then
+    rm -f -- "$BACKUP_DIR/$NAME.counts" "$BACKUP_DIR/$NAME.sha256" || return
+  fi
+  # Release the timestamp lock only after all orphan sidecars are gone.
+  rmdir -- "$STAGE"
+}
+cleanup_on_exit() {
+  local status="$1"
+  cleanup_stage || true
+  exit "$status"
+}
+trap 'cleanup_on_exit "$?"' EXIT
 
 # Один снимок базы для счётчиков и для дампа: сессия psql держит транзакцию открытой, пока идёт pg_dump.
 coproc SNAP { psql -qAtX -v ON_ERROR_STOP=1 "$DATABASE_URL"; }
@@ -36,7 +56,7 @@ exec 3>&"${SNAP[1]}" 4<&"${SNAP[0]}"
 printf '%s\n' 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;' 'SELECT pg_export_snapshot();' >&3
 IFS= read -r SNAPSHOT <&4
 SQL=""
-for t in $TABLES; do SQL="${SQL}${SQL:+ || ' ' || }'$t=' || (SELECT count(*) FROM public.$t)::text"; done
+for t in $BACKUP_DB_TABLES; do SQL="${SQL}${SQL:+ || ' ' || }'$t=' || (SELECT count(*) FROM public.$t)::text"; done
 printf 'SELECT %s;\n' "$SQL" >&3
 IFS= read -r COUNTS <&4
 
@@ -47,10 +67,15 @@ exec 3>&- 4<&-
 wait "${SNAP_PID:-}" 2>/dev/null || true
 
 [ -s "$TMP" ] || { echo "Копия пустая — что-то пошло не так" >&2; exit 1; }
-printf '%s\n' "$COUNTS" | tr ' ' '\n' >"$BACKUP_DIR/.$NAME.counts.partial"
-( cd "$BACKUP_DIR" && mv ".$NAME.partial" "$NAME" && sha256sum "$NAME" >"$NAME.sha256" && mv ".$NAME.counts.partial" "$NAME.counts" )
+printf '%s\n' "$COUNTS" | tr ' ' '\n' >"$TMP.counts"
+read_backup_db_counts "$TMP.counts" >/dev/null || { echo "Некорректный список контрольных таблиц" >&2; exit 1; }
+( cd "$STAGE" && sha256sum "$NAME" >"$NAME.sha256" )
+chmod 600 "$TMP" "$TMP.counts" "$TMP.sha256"
+# The final .dump.age filename is the commit marker, not a new file format.
+mv -- "$TMP.counts" "$TMP.sha256" "$BACKUP_DIR/"
+mv -- "$TMP" "$BACKUP_DIR/$NAME"
 trap - EXIT
-chmod 600 "$BACKUP_DIR/$NAME" "$BACKUP_DIR/$NAME.sha256" "$BACKUP_DIR/$NAME.counts"
+cleanup_stage
 echo "Копия: $BACKUP_DIR/$NAME ($(du -h "$BACKUP_DIR/$NAME" | cut -f1)); строк: $COUNTS"
 
 # Хранение: остаются последние KEEP копий со своими файлами сверки.

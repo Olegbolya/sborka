@@ -217,8 +217,13 @@ describe('B-28, TR-18, AC-24 · голосование за участника �
     // The others do not see the exclusion in the journal of the organizer, and the crowd keeps playing.
     expect((await state(code, people[0]!.key)).events.some((e) => e.kind === 'MEMBER_STATUS')).toBe(false);
     // An excluded member does not count among those who play: a new vote offers the rest only.
+    // Persist a join order different from the row insertion order.
+    for (const [index, person] of people.entries()) {
+      await db.db.update(schema.roomMembers).set({ joinedAt: new Date(Date.UTC(2020, 0, 4 - index)) })
+        .where(eq(schema.roomMembers.id, person.id));
+    }
     const next = await open(owner, id, code);
-    expect(next.candidates.map((c) => c.name)).toEqual(['Аня', 'Вера', 'Глеб']);
+    expect(next.candidates.map((c) => c.name)).toEqual(['Глеб', 'Вера', 'Аня']);
     // Return: the member plays again, points stay as they were reset.
     await call(owner.cookie, 'post', `/projects/${id}/rooms/${code}/member-status`, { memberId: people[1]!.id, mode: 'return' }).expect(200);
     expect((await state(code, people[1]!.key)).me.status).toBe('IN_GAME');

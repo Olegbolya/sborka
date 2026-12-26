@@ -2,6 +2,7 @@
 // Запуск: k6 run -e BASE_URL=https://blokker.ru -e CODES=код1,код2 infra/load/board.js
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { boardResponseOk, BOARD_THRESHOLDS } from './board-response.js';
 
 const BASE = (__ENV.BASE_URL || 'http://127.0.0.1:3100').replace(/\/$/, '');
 const API = `${BASE}${__ENV.API_PREFIX || '/api/v1'}`;
@@ -11,7 +12,7 @@ const DURATION = __ENV.DURATION || '2m';
 
 export const options = {
   scenarios: { boards: { executor: 'constant-vus', vus: VUS, duration: DURATION } },
-  thresholds: { http_req_duration: ['p(95)<300'], http_req_failed: ['rate<0.01'] },
+  thresholds: BOARD_THRESHOLDS,
 };
 
 export function setup() {
@@ -20,7 +21,7 @@ export function setup() {
 
 export default function () {
   const code = CODES[(__VU - 1) % CODES.length];
-  const res = http.get(`${API}/board/${code}`);
-  check(res, { 'табло отвечает': (r) => r.status === 200 });
+  const res = http.get(`${API}/board/${encodeURIComponent(code)}`, { redirects: 0 });
+  check(res, { 'табло возвращает рейтинг': boardResponseOk });
   sleep(4);
 }

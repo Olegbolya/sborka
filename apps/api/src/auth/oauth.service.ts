@@ -4,6 +4,7 @@ import { BlockedIdentitiesService } from '../admin/blocked-identities.service.js
 import { FeatureFlagsService } from '../admin/feature-flags.service.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Db, schema } from '@blokum/db';
+import { createId } from '@blokum/schema';
 import type { ApiConfig } from '../config.js';
 import { API_CONFIG, DB, OAUTH_STATE_STORE } from '../tokens.js';
 import type { OAuthStateData, OAuthStateStore } from './oauth-state.js';
@@ -45,10 +46,6 @@ function generateCodeVerifier(): string {
 
 function computeCodeChallenge(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
-}
-
-function generateId(): string {
-  return createHash('sha256').update(Math.random().toString() + Date.now()).digest('hex').slice(0, 24);
 }
 
 function generateState(): string {
@@ -122,7 +119,7 @@ export class OAuthService {
     await this.blocked?.assertFree(provider === 'vk' ? 'VK' : 'YANDEX', providerUserId, 'LOGIN', ip);
     const user = await this.findOrCreateUser(provider, providerUserId, displayName);
     // AD-01: an administrator or a moderator needs the second factor; no session before it.
-    if (user.status === 'ACTIVE' && this.mfa.required(user)) return { mfa: this.mfa.begin(user.id), user };
+    if (user.status === 'ACTIVE' && this.mfa.required(user)) return { mfa: await this.mfa.begin(user.id), user };
     const token = await this.sessions.create(user.id, { ip, ua });
     return { token, user };
   }
@@ -205,7 +202,7 @@ export class OAuthService {
       .from(schema.authIdentities)
       .where(and(eq(schema.authIdentities.userId, userId), eq(schema.authIdentities.provider, PROVIDER_ENUM[provider])));
     if (same) return { error: 'taken' };
-    await this.db.insert(schema.authIdentities).values({ id: generateId(), userId, provider: PROVIDER_ENUM[provider], providerUserId });
+    await this.db.insert(schema.authIdentities).values({ id: createId(24), userId, provider: PROVIDER_ENUM[provider], providerUserId });
     await this.audit.log({ actorId: userId, action: 'IDENTITY_LINKED', targetType: 'user', targetId: userId, meta: { provider } });
     return { linked: provider };
   }
@@ -343,10 +340,19 @@ export class OAuthService {
 
     // AD-07: the first administrators (ADMIN_ACCOUNTS) can always get in; for others the door is shut while registration is off.
     if (!listed) await this.flags?.require('REGISTRATION_ENABLED', 'Регистрация новых пользователей временно закрыта. Попробуйте позже.');
-    const id = generateId();
+    const id = createId(24);
     const role = listed ? 'ADMIN' : 'USER';
-    await this.db.insert(schema.users).values({ id, displayName, role, status: 'ACTIVE' });
-    await this.db.insert(schema.authIdentities).values({ id: generateId(), userId: id, provider: providerEnum, providerUserId });
+    const linked = await this.db.transaction(async (tx) => {
+      await tx.insert(schema.users).values({ id, displayName, role, status: 'ACTIVE' });
+      const [created] = await tx.insert(schema.authIdentities)
+        .values({ id: createId(24), userId: id, provider: providerEnum, providerUserId })
+        .onConflictDoNothing({ target: [schema.authIdentities.provider, schema.authIdentities.providerUserId] })
+        .returning({ id: schema.authIdentities.id });
+      if (created) return true;
+      await tx.delete(schema.users).where(eq(schema.users.id, id));
+      return false;
+    });
+    if (!linked) return this.findOrCreateUser(provider, providerUserId, displayName);
     if (listed) await this.audit.log({ actorId: id, action: 'ROLE_ADMIN_BY_ACCOUNT', targetType: 'user', targetId: id });
     return { id, role, status: 'ACTIVE', displayName, phoneE164: null };
   }

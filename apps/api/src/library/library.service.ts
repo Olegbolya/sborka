@@ -57,12 +57,12 @@ export class LibraryService {
   /** LB-02 · the file of an active item for a signed-in person (the editor shows it; the player uses the address of the published project). */
   async fileOf(itemId: string): Promise<{ path: string; mime: string }> {
     const [row] = await this.db
-      .select({ ownerId: schema.media.ownerId, mediaId: schema.media.id, mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ ownerId: schema.media.ownerId, mediaId: schema.media.id, mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.libraryItems)
       .innerJoin(schema.media, eq(schema.media.id, schema.libraryItems.mediaId))
       .where(and(eq(schema.libraryItems.id, itemId), eq(schema.libraryItems.active, true), isNull(schema.media.deletedAt)));
     if (!row || !row.ownerId || row.status === 'BLOCKED' || row.status === 'REJECTED') throw fail(404, 'NOT_FOUND', 'Файл библиотеки не найден');
-    return { path: this.storage.getPath(servedKey(row.ownerId, row.mediaId, row.variants)), mime: row.mime };
+    return { path: this.storage.getPath(servedKey(row.ownerId, row.mediaId, row.variants, row.storagePrefix)), mime: row.mime };
   }
 
   /** LB-02 · the active fonts of the library (all, or those with these numbers). */
@@ -89,11 +89,11 @@ export class LibraryService {
     const mediaId = row?.styles[style]?.mediaId;
     if (!mediaId) throw fail(404, 'NOT_FOUND', 'Шрифт библиотеки не найден');
     const [m] = await this.db
-      .select({ ownerId: schema.media.ownerId, mime: schema.media.mime, status: schema.media.status, variants: schema.media.variants })
+      .select({ ownerId: schema.media.ownerId, mime: schema.media.mime, status: schema.media.status, storagePrefix: schema.media.storagePrefix, variants: schema.media.variants })
       .from(schema.media)
       .where(and(eq(schema.media.id, mediaId), isNull(schema.media.deletedAt)));
     if (!m || !m.ownerId || m.status === 'BLOCKED' || m.status === 'REJECTED') throw fail(404, 'NOT_FOUND', 'Шрифт библиотеки не найден');
-    return { path: this.storage.getPath(servedKey(m.ownerId, mediaId, m.variants)), mime: m.mime };
+    return { path: this.storage.getPath(servedKey(m.ownerId, mediaId, m.variants, m.storagePrefix)), mime: m.mime };
   }
 
   /** LB-01 · список активных коллекций. */

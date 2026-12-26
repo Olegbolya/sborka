@@ -34,7 +34,7 @@ const newestOf = (files: Copy[]): Copy | null => files.reduce<Copy | null>((a, f
 
 /**
  * Review P11.7-3, В-4 · `02-ARCHITECTURE.md` §9: the administrator hears when the nightly copy of the database was not made — the cron
- * job of `infra/backup.sh` itself only writes to its log. The newest `blokum-*.dump.age` in `BACKUP_DIR` is looked at once an hour.
+ * job of `infra/backup.sh` itself only writes to its log. Once an hour we look for the newest dump with both nonempty sidecar files.
  * P0.7 (N-03, review P11.7-3 В-5) · the same for the nightly copy of the media (`infra/backup-media.sh`): the newest finished
  * snapshot `BACKUP_DIR/media/media-*` (the one with its MANIFEST.sha256).
  * ADR-185 · the second copy on the owner's spare server: `infra/backup-offsite.sh` marks every sent copy in
@@ -57,7 +57,19 @@ export function startBackupWatch(opts: {
     (async (dir: string) => {
       const { readdir, stat } = await import('node:fs/promises');
       const names = (await readdir(dir)).filter((n) => /^blokum-.*\.dump\.age$/.test(n));
-      return Promise.all(names.map(async (name) => ({ name, mtimeMs: (await stat(`${dir}/${name}`)).mtimeMs })));
+      const done = await Promise.all(names.map(async (name) => {
+        const path = `${dir}/${name}`;
+        try {
+          const [dump, checksum, counts] = await Promise.all([stat(path), stat(`${path}.sha256`), stat(`${path}.counts`)]);
+          if (![dump, checksum, counts].every((file) => file.isFile() && file.size > 0)) return null;
+          return { name, mtimeMs: dump.mtimeMs };
+        } catch (e) {
+          // A writer or retention job may publish or remove the set during this scan.
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+          throw e;
+        }
+      }));
+      return done.filter((c): c is Copy => c !== null);
     });
   const listMedia =
     opts.listMedia ??
@@ -82,25 +94,26 @@ export function startBackupWatch(opts: {
       );
       return done.filter((c): c is Copy => c !== null);
     });
-  const listOffsite =
-    opts.listOffsite ??
-    (async (dir: string) => {
-      const { readFile, stat } = await import('node:fs/promises');
-      try {
-        await stat(`${dir}/offsite`);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-        throw e;
-      }
-      try {
-        const file = `${dir}/offsite/last-ok`;
-        const [st, name] = await Promise.all([stat(file), readFile(file, 'utf8')]);
-        return [{ name: name.trim(), mtimeMs: st.mtimeMs }];
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        throw e;
-      }
-    });
+  const listOffsite = async (dir: string, complete: Copy[]): Promise<Copy[] | null> => {
+    const { readFile, stat } = await import('node:fs/promises');
+    try {
+      await stat(`${dir}/offsite`);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
+    try {
+      const file = `${dir}/offsite/last-ok`;
+      const [st, name] = await Promise.all([stat(file), readFile(file, 'utf8')]);
+      // A successful retry updates last-ok, not the age of the encrypted
+      // dump. Match the already scanned complete set, never a path from the marker.
+      const sent = complete.find((copy) => copy.name === name.trim());
+      return sent ? [{ name: sent.name, mtimeMs: Math.min(sent.mtimeMs, st.mtimeMs) }] : [];
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+  };
   const late = (files: Copy[]): string | null => {
     const newest = newestOf(files);
     const age = newest ? now() - newest.mtimeMs : Infinity;
@@ -110,7 +123,8 @@ export function startBackupWatch(opts: {
   const check = async (): Promise<void> => {
     if (!opts.dir) return;
     try {
-      const db = late(await list(opts.dir));
+      const complete = await list(opts.dir);
+      const db = late(complete);
       if (db) await opts.alerts.raise('backup-missing', 'Ночная копия базы не сделана', `Последняя копия — ${db}. Журнал: ~/logs/backup.log на сервере.`, 'critical');
       const media = late(await listMedia(opts.dir));
       if (media)
@@ -120,7 +134,7 @@ export function startBackupWatch(opts: {
           `Последняя копия — ${media}. Журнал: ~/logs/backup.log на сервере. Если копий нет совсем — один раз запустить на сервере sudo bash /home/deploy/blokum/setup/infra/server-setup.sh (ставит rsync и задание копии медиа).`,
           'critical',
         );
-      const sent = await listOffsite(opts.dir);
+      const sent = opts.listOffsite ? await opts.listOffsite(opts.dir) : await listOffsite(opts.dir, complete);
       const offsite = sent && late(sent);
       if (offsite)
         await opts.alerts.raise(
